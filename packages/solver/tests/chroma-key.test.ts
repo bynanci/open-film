@@ -278,6 +278,14 @@ describe("clip chroma key edits", () => {
         ),
       ).toThrow(/chroma key|flat export/i);
     }
+    expect(() =>
+      applyTimelineCommand(
+        keyed,
+        [video, { ...video, id: replace.assetId, state: { locked: true } }],
+        replace,
+        context,
+      ),
+    ).toThrow(/locked/i);
     const substituted = applyTimelineCommand(
       keyed,
       [video, { ...video, id: replace.assetId }],

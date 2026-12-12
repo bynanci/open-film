@@ -943,6 +943,8 @@ function replace(
     );
   if (asset.state.rejected)
     fail(`Asset "${asset.name}" is rejected. Unreject it before replacement.`);
+  if (clip.chromaKey && asset.state.locked)
+    fail("A chroma key cannot be applied to a locked replacement source.");
   if (clip.chromaKey && asset.mediaType !== "video")
     fail(
       "Remove the chroma key before replacing this clip with non-video media.",
