@@ -544,6 +544,13 @@ and in the long-range v1.0 readiness record.
       open. Do not enable an M4 writer/authority switch or reimplement completed
       M1-02/M1-03 from bounded proofs. Keep versions independent.
 
+- [x] Export [Storytelling N-10 video coverage](docs/en/storytelling.md) from
+      a saved cut in Export or with `openfilm storytelling coverage`. Keep
+      unresolved beats in the document and require a fresh review before
+      download. The optional local CLI check verifies the selected binary
+      digest and validates the report against the exported ranges. It grants
+      no edit authority and does not inspect media contents.
+
 - [x] **Native evidence tooling:** add bounded runtime intake and target staging,
       plus versioned pre-trust identity, final-byte snapshots and external candidate
       binding to reconstructed contribution/security evidence. See the

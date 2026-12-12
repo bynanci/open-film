@@ -1,4 +1,18 @@
 export default {
+  storytelling: {
+    title: "Storytelling 影片涵蓋檢查",
+    help: "檢查已儲存的剪輯中，哪些故事段落能對應到單一影片來源區間。可將 JSON 交給 Storytelling 審閱，包含尚未對應的段落。",
+    privacy:
+      "檔案包含段落標題、意圖與時間資訊。分享前請先檢查文字。檔案不含媒體，也不會修改專案。",
+    prepare: "檢查影片涵蓋範圍",
+    download: "下載涵蓋範圍 JSON",
+    loading: "正在檢查已儲存的剪輯…",
+    failed:
+      "無法建立涵蓋資料。請檢查已儲存的剪輯，使用 1 至 512 個段落，並確認標題與意圖簡短且不含路徑或連結。",
+    stale: "專案或已儲存的剪輯已變更。請重新檢查涵蓋範圍再下載。",
+    summary: "已對應 {mapped} 段・未對應 {unresolved} 段",
+    unresolved: "下列段落需要一個正常速度且來源時間明確的影片片段。",
+  },
   nleHandoff: {
     captionLanguage: "預渲染字幕語言",
     captionDefault: "第一個已儲存字幕軌",
