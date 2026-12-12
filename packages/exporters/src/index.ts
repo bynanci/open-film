@@ -877,3 +877,7 @@ export type {
   HandoffItem,
   HandoffPlan,
 } from "./handoff.js";
+export {
+  buildStorytellingCoverage,
+  type StorytellingCoverageDocument,
+} from "./storytelling.js";

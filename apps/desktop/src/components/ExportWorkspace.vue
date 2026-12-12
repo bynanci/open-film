@@ -14,6 +14,7 @@ import {
   type ProjectSettings,
 } from "@openfilm/core";
 import NleHandoff from "./NleHandoff.vue";
+import StorytellingCoverage from "./StorytellingCoverage.vue";
 import LocalDownload from "./LocalDownload.vue";
 import CaptionExport from "./CaptionExport.vue";
 import { useI18n } from "vue-i18n";
@@ -1089,6 +1090,11 @@ onUnmounted(() => {
       :project-id="projectId"
       :composition="composition"
       :busy="busy"
+    />
+    <StorytellingCoverage
+      :project-id="projectId"
+      :composition="composition"
+      :busy="isProfileBusy"
     />
     <NleHandoff
       :project-id="projectId"

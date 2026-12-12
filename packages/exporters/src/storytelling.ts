@@ -1,0 +1,282 @@
+// SPDX-License-Identifier: Apache-2.0
+import type {
+  Clip,
+  Composition,
+  MediaAsset,
+  Story,
+  StoryBeat,
+} from "@openfilm/core";
+
+type Seconds = { numerator: string; denominator: string };
+type UnitRef = { unit_id: string; revision: 1 };
+type AssetRef = { asset_id: string; revision: 1 };
+type Mapping =
+  | { unit_ref: UnitRef; status: "unresolved"; reason: string }
+  | {
+      unit_ref: UnitRef;
+      status: "mapped";
+      asset_ref: AssetRef;
+      source_range: { start: Seconds; end: Seconds };
+    };
+
+/** Closed N-10 input for storytelling render-video-coverage. All IDs are snapshot-local. */
+export interface StorytellingCoverageDocument {
+  schema_version: 1;
+  coverage_id: string;
+  narrative_document: {
+    schema_version: 1;
+    document_id: string;
+    document_revision: 1;
+    purpose: string;
+    audience: string;
+    units: {
+      id: string;
+      revision: 1;
+      origin: "supplied_observation";
+      text: string;
+      based_on: [];
+    }[];
+    relations: [];
+    variants: [
+      {
+        id: string;
+        name: string;
+        kind: "spoken_outline";
+        beats: { id: string; unit_ref: UnitRef; text: string }[];
+      },
+    ];
+  };
+  variant_id: string;
+  selected_unit_refs: UnitRef[];
+  asset_catalog: {
+    catalog_id: string;
+    revision: 1;
+    assets: (AssetRef & { duration: Seconds })[];
+  };
+  mappings: Mapping[];
+}
+
+const MAX_U64 = (1n << 64n) - 1n;
+const MAX_BYTES = 1_048_576;
+type Fraction = { n: bigint; d: bigint };
+
+// Use the persisted decimal spelling, including scientific notation. Avoid
+// accumulating binary rounding when an omitted out point is derived from length.
+function seconds(value: number): Fraction | undefined {
+  if (!Number.isFinite(value) || value < 0) return;
+  const [coefficient, power = "0"] = String(value).split("e");
+  const digits = coefficient!.split(".")[1]?.length ?? 0;
+  const exponent = Number(power) - digits;
+  return {
+    n:
+      BigInt(coefficient!.replace(".", "")) *
+      10n ** BigInt(Math.max(0, exponent)),
+    d: 10n ** BigInt(Math.max(0, -exponent)),
+  };
+}
+
+function add(a: Fraction, b: Fraction): Fraction {
+  return { n: a.n * b.d + b.n * a.d, d: a.d * b.d };
+}
+
+function rational({ n, d }: Fraction): Seconds | undefined {
+  let a = n,
+    b = d;
+  while (b) [a, b] = [b, a % b];
+  n /= a;
+  d /= a;
+  if (n > MAX_U64 || d > MAX_U64) return;
+  return { numerator: String(n), denominator: String(d) };
+}
+
+function sourceWindow(clip: Clip, asset: MediaAsset, total: Fraction) {
+  if (
+    asset.mediaType !== "video" ||
+    asset.duration === undefined ||
+    clip.coverage ||
+    clip.layout ||
+    clip.motion ||
+    (clip.transform?.speed !== undefined && clip.transform.speed !== 1)
+  )
+    return;
+  const available = seconds(asset.duration);
+  const at = seconds(clip.timelineStart);
+  const span = seconds(clip.timelineDuration);
+  const from = seconds(clip.sourceIn === undefined ? 0 : clip.sourceIn);
+  if (!available || !at || !span?.n || !from) return;
+  const stop = add(at, span);
+  if (stop.n * total.d > total.n * stop.d) return;
+  const to = add(from, span);
+  if (to.n * available.d > available.n * to.d) return;
+  if (clip.sourceOut !== undefined) {
+    const out = seconds(clip.sourceOut);
+    if (!out || out.n * to.d !== to.n * out.d) return;
+  }
+  const start = rational(from),
+    end = rational(to),
+    duration = rational(available);
+  if (start && end && duration) return { start, end, duration };
+}
+
+function beatText(beat: StoryBeat): string {
+  const { title, intent } = beat;
+  if (
+    typeof title !== "string" ||
+    !title.trim() ||
+    (intent !== undefined && typeof intent !== "string")
+  )
+    throw new Error("Storytelling coverage requires valid beat text.");
+  const text = intent?.trim() ? [title, intent].join("\n") : title;
+  // The CLI expects Unicode scalar values. Reject paths and URIs even when
+  // pasted into prose, without echoing that prose into the error message.
+  if (
+    text.length > 16384 ||
+    [...text].length > 8192 ||
+    /[\uD800-\uDFFF]|\\|\/\S|\b(?:file|https?):/iu.test(text)
+  )
+    throw new Error(
+      "Storytelling beat text exceeds its limit or contains unsafe content.",
+    );
+  return text;
+}
+
+/**
+ * Declare one unit per authored beat in story order. A valid declaration can
+ * contain unresolved rows. Only the receiving validator reports readiness.
+ */
+export function buildStorytellingCoverage(
+  story: Story,
+  composition: Composition,
+  assets: readonly MediaAsset[],
+): {
+  document: StorytellingCoverageDocument;
+  mapped: number;
+  unresolved: number;
+} {
+  if (!story.id?.trim() || story.id !== composition.storyId)
+    throw new Error("Storytelling coverage requires the timeline's own story.");
+  if (story.beats.length < 1 || story.beats.length > 512)
+    throw new Error("Storytelling coverage requires 1 to 512 beats.");
+
+  const beatIds = new Set(story.beats.map((beat) => beat.id));
+  if (
+    beatIds.size !== story.beats.length ||
+    story.beats.some((beat) => !beat.id?.trim())
+  )
+    throw new Error("Storytelling coverage requires unique nonempty beat IDs.");
+
+  // Ignore sound and title tracks. Never infer ownership from selected asset
+  // names, matching IDs or timeline position. An extra visible owner is ambiguous.
+  const candidates = new Map<string, Clip | undefined>();
+  for (const track of composition.tracks) {
+    if (
+      track.visible === false ||
+      (track.type !== "video" && track.type !== "overlay")
+    )
+      continue;
+    for (const clip of track.clips) {
+      if (!clip.beatId || !beatIds.has(clip.beatId)) continue;
+      const primary = track.type === "video" && track.timing !== "overlay";
+      candidates.set(
+        clip.beatId,
+        primary && !candidates.has(clip.beatId) ? clip : undefined,
+      );
+    }
+  }
+
+  // Keep only referenced assets. The catalog can be much larger than the cut.
+  const wanted = new Set<string>();
+  for (const clip of candidates.values())
+    if (clip?.assetId?.trim()) wanted.add(clip.assetId);
+  const byId = new Map<string, MediaAsset | undefined>();
+  for (const asset of assets)
+    if (wanted.has(asset.id))
+      byId.set(asset.id, byId.has(asset.id) ? undefined : asset);
+
+  const variantId = "openfilm-outline";
+  const document: StorytellingCoverageDocument = {
+    schema_version: 1,
+    coverage_id: "openfilm-coverage",
+    narrative_document: {
+      schema_version: 1,
+      document_id: "openfilm-story",
+      document_revision: 1,
+      purpose: "Review video source coverage for each story beat.",
+      audience: "Story editors",
+      units: [],
+      relations: [],
+      variants: [
+        {
+          id: variantId,
+          name: "Story beats",
+          kind: "spoken_outline",
+          beats: [],
+        },
+      ],
+    },
+    variant_id: variantId,
+    selected_unit_refs: [],
+    asset_catalog: { catalog_id: "openfilm-catalog", revision: 1, assets: [] },
+    mappings: [],
+  };
+  const aliases = new Map<string, AssetRef>();
+  const total = seconds(composition.duration);
+  const encoder = new TextEncoder();
+  const tooLarge = () =>
+    new Error("Storytelling coverage exceeds the 1 MiB input limit.");
+  let textBytes = 0;
+  let mapped = 0;
+  for (const [index, beat] of story.beats.entries()) {
+    const text = beatText(beat);
+    // The unit and its spoken beat both carry the text. Bound their size
+    // before materializing a potentially much larger JSON string.
+    textBytes += 2 * encoder.encode(JSON.stringify(text)).length;
+    if (textBytes > MAX_BYTES) throw tooLarge();
+    const unit_ref: UnitRef = { unit_id: "unit-" + (index + 1), revision: 1 };
+    document.narrative_document.units.push({
+      id: unit_ref.unit_id,
+      revision: 1,
+      origin: "supplied_observation",
+      text,
+      based_on: [],
+    });
+    document.narrative_document.variants[0].beats.push({
+      id: "beat-" + (index + 1),
+      unit_ref,
+      text,
+    });
+    document.selected_unit_refs.push(unit_ref);
+
+    const clip = candidates.get(beat.id);
+    const asset = clip && byId.get(clip.assetId);
+    const range = clip && asset && total && sourceWindow(clip, asset, total);
+    if (!asset || !range) {
+      document.mappings.push({
+        unit_ref,
+        status: "unresolved",
+        reason:
+          "This beat has no single verifiable primary video source range.",
+      });
+      continue;
+    }
+    let asset_ref = aliases.get(asset.id);
+    if (!asset_ref) {
+      asset_ref = { asset_id: "video-" + (aliases.size + 1), revision: 1 };
+      aliases.set(asset.id, asset_ref);
+      document.asset_catalog.assets.push({
+        ...asset_ref,
+        duration: range.duration,
+      });
+    }
+    document.mappings.push({
+      unit_ref,
+      status: "mapped",
+      asset_ref,
+      source_range: { start: range.start, end: range.end },
+    });
+    mapped++;
+  }
+  if (encoder.encode(JSON.stringify(document)).length > MAX_BYTES)
+    throw tooLarge();
+  return { document, mapped, unresolved: story.beats.length - mapped };
+}

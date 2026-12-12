@@ -1,4 +1,20 @@
 export default {
+  storytelling: {
+    title: "Storytelling video coverage",
+    help: "Check which story beats have one clear video source range in the saved cut. Storytelling can review the JSON, including unresolved beats.",
+    privacy:
+      "The file includes beat titles, intent and timing. Review this text before sharing. No media is included, and the project stays unchanged.",
+    prepare: "Review video coverage",
+    download: "Download coverage JSON",
+    loading: "Checking the saved cut…",
+    failed:
+      "Could not prepare coverage. Check the saved cut and use 1–512 beats with short titles and notes free of paths or links.",
+    stale:
+      "The project or saved cut changed. Review coverage again before downloading.",
+    summary: "{mapped} mapped · {unresolved} unresolved",
+    unresolved:
+      "These beats need a single video clip at normal speed with known source timing.",
+  },
   nleHandoff: {
     captionLanguage: "Caption burn-in language",
     captionDefault: "First saved caption track",
