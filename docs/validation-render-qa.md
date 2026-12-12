@@ -492,9 +492,10 @@ staleness interval to `nil` when `HOMEBREW_NO_AUTO_UPDATE` is enabled;
 An inherited runner-image API cache is therefore a strong explanation to test,
 not an established observation of this runner's rejected fields.
 
-The Render QA admission step now sets `HOMEBREW_CACHE` to a job-private directory under
-`${{ runner.temp }}/openfilm-render-qa-homebrew`. Missing metadata is acquired
-there, with `HOMEBREW_NO_AUTO_UPDATE` and every exact version, formula, bottle,
+The Render QA admission step now sets `HOMEBREW_CACHE` to a job-private directory
+named `openfilm-render-qa-homebrew` under the runner's temporary directory
+(`runner.temp`). Missing metadata is acquired there, with `HOMEBREW_NO_AUTO_UPDATE`
+and every exact version, formula, bottle,
 license, installed-identity and filter check preserved. No global cache is
 deleted, no `brew update` runs, and no alternate-version fallback is allowed.
 Admission failures identify rejected field names and only bounded, canonical

@@ -1,6 +1,6 @@
 // Modified by OpenFilm contributors on 2026-10-23. See LICENSE and NOTICE.
 
-import { rm, mkdtemp, mkdir, writeFile } from "node:fs/promises";
+import { rm, mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
@@ -575,6 +575,58 @@ describe("Creative Variants Application Service", () => {
       }),
     ).rejects.toMatchObject({ code: "timeline.pinConflict" });
     expect(app.project).toEqual(before);
+  });
+
+  it("rejects an image replacement for a keyed clip before storing a draft and accepts another video", async () => {
+    app.catalog.upsertAsset({
+      ...app.catalog.getAsset("asset-2")!,
+      mediaType: "video",
+    });
+    const clip = app.project.timelines[0]!.tracks[0]!.clips[1]!;
+    clip.chromaKey = {
+      version: 1,
+      color: "#00ff00",
+      similarity: 0.25,
+      blend: 0.08,
+    };
+    app.project.schemaVersion = "1.5.0";
+    await app.save();
+
+    const before = structuredClone(app.project);
+    const manifest = join(app.directory, "project.json");
+    const disk = await readFile(manifest);
+    const replace = () =>
+      app.creativeVariants.createVariant({
+        name: "New foreground",
+        intent: "Replace the keyed video",
+        scope: { type: "section", targetBeatId: "beat-2" },
+        modifications: {
+          replaceAssetIds: [{ fromAssetId: "asset-2", toAssetId: "asset-4" }],
+        },
+      });
+    await expect(replace()).rejects.toThrow(
+      /chroma key requires a flat video source/,
+    );
+    expect(app.project).toEqual(before);
+    expect(await readFile(manifest)).toEqual(disk);
+    expect(await app.creativeVariants.listVariants()).toEqual([]);
+    await expect(
+      readFile(join(app.directory, "cache", "creative-variants.json")),
+    ).rejects.toMatchObject({ code: "ENOENT" });
+
+    app.catalog.upsertAsset({
+      ...app.catalog.getAsset("asset-4")!,
+      mediaType: "video",
+    });
+    const variant = await replace();
+    const derived = app.project.timelines.find(
+      (c) => c.id === variant.derivedCompositionId,
+    );
+    expect(derived?.tracks[0]!.clips[1]).toMatchObject({
+      assetId: "asset-4",
+      chromaKey: clip.chromaKey,
+    });
+    expect(await app.creativeVariants.listVariants()).toEqual([variant]);
   });
 
   it("previews variant impact and proves section isolation before creation", () => {

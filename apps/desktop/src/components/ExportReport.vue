@@ -82,6 +82,7 @@ const manualFeatures = computed(() => {
     "title style": "titleStyle",
     "audio automation": "audioAutomation",
     "overlay timing": "overlayTiming",
+    "chroma key": "chromaKey",
     look: "look",
   };
   const required = new Set(

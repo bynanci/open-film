@@ -2,6 +2,33 @@
 // Apache-2.0 grants; current OpenFilm first-party code is Apache-2.0. See LICENSE/NOTICE.
 export default {
   editor: {
+    chromaKey: {
+      title: "Chroma key",
+      showClip: "Show clip in Record",
+      compatibility:
+        "Applying a key requires project format 1.5.0. Older apps cannot reopen the project, even after Undo.",
+      setup:
+        "Remove a screen color to reveal a background on another video layer behind this clip.",
+      recordHint:
+        "For a live preview, choose Record in Expert mode before adjusting the key.",
+      green: "Green",
+      blue: "Blue",
+      color: "Key color",
+      similarity: "Similarity",
+      blend: "Edge softness",
+      tuning:
+        "Increase similarity to remove more shades. Soften the edge to blend the outline.",
+      preview: "Preview only in Record. Apply to keep these changes.",
+      draft: "Draft only. Apply to keep these changes.",
+      invalid:
+        "Enter a similarity from 0.01 to 1 and an edge softness from 0 to 1.",
+      locked: "Unlock the clip, track and source to edit the key.",
+      unavailable:
+        "Use an available, supported video that has not been rejected.",
+      apply: "Apply key",
+      cancel: "Cancel",
+      remove: "Remove key",
+    },
     soundTiming: {
       mappedAutomation:
         "Reset the mapped envelope before editing independent sound timing.",
@@ -982,6 +1009,28 @@ export default {
       coverageRoleOverlay: "B-roll overlay",
       proposeCoverage: "Propose coverage",
       applyCoverage: "Apply coverage proposal",
+    },
+    chromaSampler: {
+      open: "Sample from video",
+      help: "Select the screen color in the paused source frame. Use the arrow keys to move and Enter to choose.",
+      pick: "Choose this pixel as the key color",
+      failed:
+        "The frame is unavailable. Wait for the video to load and try again.",
+      transparent: "Transparent pixel",
+    },
+    chromaBackground: {
+      title: "Background layer",
+      hint: "Choose a photo or a video at least as long as this clip. The new layer starts with the clip and has no sound. Edit it separately after adding it.",
+      search: "Search the library",
+      browse: "Browse",
+      loading: "Loading media…",
+      failed: "Could not load the library. Try Browse again.",
+      asset: "Background media",
+      choose: "Choose a background…",
+      empty: "No eligible media on this page. Try another page or search.",
+      previous: "Previous page",
+      next: "Next page",
+      add: "Add background",
     },
     continuity: {
       title: "Continuity & emotional diagnostics",

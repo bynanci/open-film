@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CaptionTrack, MediaAsset } from "@openfilm/core";
+import { ProjectCatalog } from "@openfilm/catalog";
 import { applyTimelineCommand, type TimelineCommand } from "@openfilm/solver";
 import {
   OpenFilmApplication,
@@ -165,6 +166,163 @@ async function fixture() {
 }
 
 describe("durable timeline editor", () => {
+  it("adds a catalog photo outside the beat as a separate retry-safe background edit", async () => {
+    const { app, editor } = await fixture();
+    const keyed = await editor.edit("timeline", {
+      baseRevision: editor.get("timeline").revision,
+      commands: [
+        {
+          type: "clip.chromaKey.set",
+          clipId: "video-clip",
+          chromaKey: {
+            version: 1,
+            color: "#00ff00",
+            similarity: 0.25,
+            blend: 0.08,
+          },
+        },
+      ],
+    });
+    expect(keyed.assets.some((a) => a.id === "outside")).toBe(false);
+    const request = {
+      baseRevision: keyed.revision,
+      requestId: "add-photo-behind-speaker",
+      commands: [
+        {
+          type: "chromaKey.background.add" as const,
+          clipId: "backdrop",
+          foregroundClipId: "video-clip",
+          assetId: "outside",
+        },
+      ],
+    };
+    const saved = await editor.edit("timeline", request);
+    expect((await editor.edit("timeline", request)).composition).toEqual(
+      saved.composition,
+    );
+    expect(saved.composition.tracks[0]).toMatchObject({
+      type: "overlay",
+      timing: "overlay",
+      clips: [
+        {
+          id: "backdrop",
+          assetId: "outside",
+          timelineStart: 0,
+          timelineDuration: 8,
+        },
+      ],
+    });
+    expect(saved.composition.tracks.slice(1)).toEqual(keyed.composition.tracks);
+    expect(saved.story).toEqual(keyed.story);
+    const undone = await editor.undo("timeline", saved.revision);
+    expect(undone.composition).toEqual(keyed.composition);
+    const redone = await editor.redo("timeline", undone.revision);
+    expect(redone.composition).toEqual(saved.composition);
+    app.close();
+    applications.delete(app);
+    const reopened = await OpenFilmApplication.open(app.directory);
+    applications.add(reopened);
+    expect(new TimelineEditor(reopened).get("timeline").composition).toEqual(
+      saved.composition,
+    );
+  });
+
+  it("persists keyed video, undoes and redoes it, and clears only the key after reopening", async () => {
+    const { app, editor, path } = await fixture();
+    const before = editor.get("timeline");
+    const chromaKey = {
+      version: 1,
+      color: "#11aA33",
+      similarity: 0.12,
+      blend: 0.04,
+    } as const;
+    const command = {
+      type: "clip.chromaKey.set",
+      clipId: "video-clip",
+      chromaKey,
+    } as const;
+    const saved = await editor.edit("timeline", {
+      baseRevision: before.revision,
+      commands: [command],
+    });
+    expect(app.project.schemaVersion).toBe("1.5.0");
+    expect(saved.composition.tracks[0]!.clips[0]).toMatchObject({
+      ...before.composition.tracks[0]!.clips[0],
+      chromaKey,
+      userOverrides: { isUserPinned: true },
+    });
+    expect(saved.assets).toEqual(before.assets);
+    const bytes = await readFile(path);
+    await expect(
+      editor.edit("timeline", {
+        baseRevision: saved.revision,
+        commands: [{ type: "replace", clipId: "video-clip", assetId: "photo" }],
+      }),
+    ).rejects.toThrow(/chroma key/i);
+    expect(await readFile(path)).toEqual(bytes);
+
+    const undone = await editor.undo("timeline", saved.revision);
+    expect(undone.composition).toEqual(before.composition);
+    expect(app.project.schemaVersion).toBe("1.5.0");
+    const redone = await editor.redo("timeline", undone.revision);
+    expect(redone.composition).toEqual(saved.composition);
+    app.close();
+    applications.delete(app);
+    const reopened = await OpenFilmApplication.open(app.directory);
+    applications.add(reopened);
+    const newEditor = new TimelineEditor(reopened);
+    const restored = newEditor.get("timeline");
+    expect(restored.composition).toEqual(saved.composition);
+    const cleared = await newEditor.edit("timeline", {
+      baseRevision: restored.revision,
+      commands: [{ ...command, chromaKey: null }],
+    });
+    expect(cleared.composition.tracks[0]!.clips[0]).not.toHaveProperty(
+      "chromaKey",
+    );
+    expect(cleared.composition.tracks[0]!.clips[0]).toMatchObject(
+      before.composition.tracks[0]!.clips[0]!,
+    );
+    const disk = JSON.parse(await readFile(path, "utf8"));
+    expect(disk.schemaVersion).toBe("1.5.0");
+    expect(disk.timelines[0]).toEqual(cleared.composition);
+  });
+
+  it("checks keyed clips against catalog media on save and reopen", async () => {
+    const { app, path } = await fixture();
+    const bytes = await readFile(path);
+    app.project.schemaVersion = "1.5.0";
+    const track = app.project.timelines[0]!.tracks[0]!;
+    const key = {
+      version: 1,
+      color: "#00ff00",
+      similarity: 0.13,
+      blend: 0.05,
+    } as const;
+    track.clips[1]!.chromaKey = key;
+    await expect(app.save()).rejects.toThrow(/flat video source/);
+    expect(await readFile(path)).toEqual(bytes);
+    delete track.clips[1]!.chromaKey;
+    track.clips[0]!.chromaKey = key;
+    await app.save();
+    app.close();
+    applications.delete(app);
+    const keyedBytes = await readFile(path);
+    const catalog = new ProjectCatalog(app.directory);
+    try {
+      catalog.upsertAsset({
+        ...catalog.getAsset("video")!,
+        mediaType: "image",
+      });
+    } finally {
+      catalog.close();
+    }
+    await expect(OpenFilmApplication.open(app.directory)).rejects.toThrow(
+      /flat video source/,
+    );
+    expect(await readFile(path)).toEqual(keyedBytes);
+  });
+
   it("accepts and durably persists validated visual keyframe edits", async () => {
     const { app, editor, path } = await fixture();
     const before = editor.get("timeline");
@@ -514,6 +672,34 @@ describe("durable timeline editor", () => {
         { type: "trim", clipId: "video-clip", sourceIn: 2, sourceOut: 99 },
         { type: "transform", clipId: "video-clip", scale: -1 },
         { type: "transform", clipId: "video-clip" },
+        { type: "clip.chromaKey.set", clipId: "video-clip" },
+        {
+          type: "clip.chromaKey.set",
+          clipId: "video-clip",
+          chromaKey: null,
+          unexpected: true,
+        },
+        {
+          type: "clip.chromaKey.set",
+          clipId: "photo-clip",
+          chromaKey: {
+            version: 1,
+            color: "#00ff00",
+            similarity: 0.1,
+            blend: 0.05,
+          },
+        },
+        {
+          type: "clip.chromaKey.set",
+          clipId: "video-clip",
+          chromaKey: {
+            version: 1,
+            color: "#00ff00",
+            similarity: 0.1,
+            blend: 0.05,
+            unexpected: true,
+          },
+        },
         {
           type: "clip.animation.set",
           clipId: "photo-clip",

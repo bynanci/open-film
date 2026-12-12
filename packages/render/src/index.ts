@@ -103,6 +103,7 @@ import {
   resolveClipGeometry,
   resolveFilmLook,
   resolvePrimaryColor,
+  assertChromaKeySources,
   assertPrimaryColorSettings,
   validateFilmLook,
   filmLookMatrix,
@@ -118,6 +119,7 @@ import {
   clipAnimationMaxFrame,
   validateClipAnimation,
   type ClipAnimationProperty,
+  type ChromaKeyV1,
   type Clip,
   type ClipAnimationV1,
   type Composition,
@@ -190,6 +192,30 @@ export interface RenderOptions {
 export const RENDER_CAPTION_CUE_LIMIT = 5_000;
 const defaults: RenderSettings = { width: 1280, height: 720, frameRate: 30 };
 const number = (value: number): string => String(Number(value.toFixed(8)));
+
+/**
+ * Apply the validated key in decoded SDR RGB, before grading. FFmpeg colorkey
+ * replaces alpha. Multiply its matte by the source alpha so a translucent
+ * subject stays translucent, then let fades and opacity act on that result.
+ * All labels use the renderer's internal sequence number, never a clip ID.
+ */
+function chromaKeyFilters(
+  key: ChromaKeyV1 | undefined,
+  suffix: number,
+): string[] {
+  if (!key) return [];
+  const color = `0x${key.color.slice(1)}`;
+  return [
+    "format=rgba",
+    [
+      `split=3[foreground${suffix}][alphaSource${suffix}][keySource${suffix}]`,
+      `[alphaSource${suffix}]alphaextract[sourceAlpha${suffix}]`,
+      `[keySource${suffix}]colorkey=color=${color}:similarity=${number(key.similarity)}:blend=${number(key.blend)},alphaextract[keyAlpha${suffix}]`,
+      `[sourceAlpha${suffix}][keyAlpha${suffix}]blend=all_mode=multiply[combinedAlpha${suffix}]`,
+      `[foreground${suffix}][combinedAlpha${suffix}]alphamerge`,
+    ].join(";"),
+  ];
+}
 
 function animationHasTrack(
   animation: ClipAnimationV1 | undefined,
@@ -408,6 +434,7 @@ export function validateRenderClipCapabilities(
   > = {},
 ): void {
   const assetMap = new Map(assets.map((asset) => [asset.id, asset]));
+  assertChromaKeySources(composition, (id) => assetMap.get(id));
   const timebase =
     options.audioMixContext?.timebase ?? resolveProjectTimebase(defaults);
   const coverage =
@@ -1050,7 +1077,13 @@ export class FFmpegRenderer {
             }),
           );
 
-          if (hasAudio(asset)) {
+          // Even a silent first input can change amix's channel layout. Keep
+          // zero-volume visuals (e.g. a video backing plate) out of the mix,
+          // and only allocate split outputs that an audible clip will use.
+          const audibleClips = clips.filter(
+            (clip) => clip.transform?.volume !== 0,
+          );
+          if (audibleClips.length && hasAudio(asset)) {
             args.push(
               "-threads",
               "1",
@@ -1063,14 +1096,14 @@ export class FFmpegRenderer {
               localPath(asset.uri),
             );
             const audioInput = inputIndex++;
-            const audioLabels = clips.map(
+            const audioLabels = audibleClips.map(
               (_, index) => `sharedAudio${audioInput}_${index}`,
             );
             filters.push(
-              `[${audioInput}:a]asplit=${clips.length}${audioLabels.map((label) => `[${label}]`).join("")}`,
+              `[${audioInput}:a]asplit=${audibleClips.length}${audioLabels.map((label) => `[${label}]`).join("")}`,
             );
-            ranges.forEach((range, index) =>
-              sharedLegacyAudio.set(range.clip, {
+            audibleClips.forEach((clip, index) =>
+              sharedLegacyAudio.set(clip, {
                 input: audioInput,
                 label: audioLabels[index]!,
               }),
@@ -1201,12 +1234,16 @@ export class FFmpegRenderer {
           // AAC packet seeking can change decoded samples at cut boundaries.
           // Keep audio on an unseeked input while the video decoder seeks.
           // At source time zero both streams can share the bounded input.
+          const legacyAudio =
+            !audioPlan &&
+            !videoOnly &&
+            clip.transform?.volume !== 0 &&
+            hasAudio(asset);
           const separateAudioInput =
-            seekInputRange && sourceIn > 0 && !videoOnly && hasAudio(asset);
+            seekInputRange && sourceIn > 0 && legacyAudio;
           const sharedAudio = sharedLegacyAudio.get(clip);
           const disableVideoInputAudio =
-            seekInputRange &&
-            (separateAudioInput || videoOnly || !hasAudio(asset));
+            seekInputRange && (separateAudioInput || !legacyAudio);
           if (
             (clip.layout || clip.motion) &&
             (track.type !== "video" || asset.mediaType !== "image")
@@ -1266,6 +1303,7 @@ export class FFmpegRenderer {
               ? []
               : [
                   ...(await previewVideoFilters(asset, options.signal)),
+                  ...chromaKeyFilters(clip.chromaKey, suffix),
                   ...primaryColorFilters(
                     resolvePrimaryColor(composition, clip).correction,
                   ),
@@ -1404,7 +1442,7 @@ export class FFmpegRenderer {
             }
           }
           if (!audioOnly) pendingTitles.push(addTitle);
-          if (!audioPlan && !videoOnly && hasAudio(asset)) {
+          if (legacyAudio) {
             const label = `audio${suffix}`;
             const audioFilters = [
               `atrim=start=${number(sourceIn)}:end=${number(sourceOut)}`,

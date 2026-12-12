@@ -211,6 +211,7 @@ export default {
         titles: "標題與疊加畫面",
         look: "影片風格",
         primaryColor: "基礎色彩",
+        chromaKey: "色鍵去背",
         photoLayout: "照片版面與保護區域",
         photoMotion: "照片運鏡",
         titleStyle: "字卡字體與版面",

@@ -1,4 +1,8 @@
-import { PROJECT_SCHEMA_VERSION, type OpenFilmProject } from "./models.js";
+import {
+  CHROMA_KEY_PROJECT_SCHEMA_VERSION,
+  PROJECT_SCHEMA_VERSION,
+  type OpenFilmProject,
+} from "./models.js";
 import { CLIP_ANIMATION_PROJECT_SCHEMA_VERSION } from "./clip-animation.js";
 import { ProjectValidationError, validateProject } from "./validation.js";
 
@@ -39,6 +43,7 @@ export function supportedProjectVersions(): readonly string[] {
     "1.2.0",
     "1.3.0",
     CLIP_ANIMATION_PROJECT_SCHEMA_VERSION,
+    CHROMA_KEY_PROJECT_SCHEMA_VERSION,
   ];
 }
 

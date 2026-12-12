@@ -1582,6 +1582,118 @@ it("bakes v2 ambient and Bezier photo recipes through the normal fidelity handof
   ).toEqual(hashes);
 });
 
+it("binds the reviewed chroma key to the source and bakes it once in the opaque precomp", async () => {
+  const { root, app, composition, image } = await fixture();
+  const path = join(root, "red.png");
+  await runProcess("ffmpeg", [
+    "-v",
+    "error",
+    "-f",
+    "lavfi",
+    "-i",
+    "color=c=red:s=160x90",
+    "-frames:v",
+    "1",
+    "-threads",
+    "1",
+    "-y",
+    path,
+  ]);
+  const background = await inspectMedia({
+    path,
+    name: "red.png",
+    uri: pathToFileURL(path).href,
+  });
+  background.contentHash = await hashFile(path);
+  app.catalog.upsertAsset(background);
+  const clip = composition.tracks[0]!.clips[0]!;
+  const hash = await hashFile(image);
+  composition.graphicScenes = [];
+  composition.captionTracks = [];
+  clip.locked = false;
+  app.project.timelines = [composition];
+  await app.save();
+  const editor = app.timelineEditor;
+  const keyEdit = (color: string) =>
+    ({
+      type: "clip.chromaKey.set",
+      clipId: clip.id,
+      chromaKey: { version: 1, color, similarity: 0.25, blend: 0.08 },
+    }) as const;
+  const initial = await editor.edit(composition.id, {
+    baseRevision: editor.get(composition.id).revision,
+    commands: [
+      keyEdit("#00ff00"),
+      {
+        type: "chromaKey.background.add",
+        foregroundClipId: clip.id,
+        clipId: "background",
+        assetId: background.id,
+      },
+    ],
+  });
+  const mode = "preserve-visual-fidelity";
+  const previous = app.reviewHandoff(composition.id, { mode });
+  const request = {
+    projectId: previous.projectId,
+    compositionId: composition.id,
+    mode: previous.plan.mode,
+    revision: previous.revision,
+  };
+  const updated = await editor.edit(composition.id, {
+    baseRevision: initial.revision,
+    commands: [keyEdit("#0000ff")],
+  });
+  await expect(app.exportHandoff(request)).rejects.toThrow(
+    /stale handoff revision/iu,
+  );
+  const review = app.reviewHandoff(composition.id, { mode });
+  expect(review.plan.visualRanges).toEqual([{ startFrame: 0, endFrame: 32 }]);
+  const publication = await app.exportHandoff({
+    ...request,
+    revision: review.revision,
+  });
+  const file = (name: string) =>
+    app.handoff.file(
+      publication.id,
+      publication.files.findIndex((item) => item.name === name),
+    );
+  const timeline = JSON.parse(
+    await readFile(await file("timeline.otio"), "utf8"),
+  );
+  const metadata = timeline.metadata.openfilm;
+  expect(metadata.originalComposition).toEqual(updated.composition);
+  expect(JSON.stringify(metadata.composition)).not.toContain('"chromaKey"');
+  expect(metadata.compatibility.metadataOnlyEdits).not.toContainEqual(
+    expect.objectContaining({
+      features: expect.arrayContaining(["chroma key"]),
+    }),
+  );
+  // The synthetic foreground is solid blue. Only the newly reviewed key
+  // should expose the red plate in the opaque handoff.
+  const { stdout } = await runProcess("ffmpeg", [
+    "-v",
+    "error",
+    "-i",
+    await file("media/precomp-0.mp4"),
+    "-frames:v",
+    "1",
+    "-vf",
+    "scale=1:1",
+    "-pix_fmt",
+    "rgb24",
+    "-f",
+    "rawvideo",
+    "-",
+  ]);
+  expect(stdout).toHaveLength(3);
+  expect(stdout[0]).toBeGreaterThan(240);
+  expect(stdout[1]).toBeLessThan(12);
+  expect(stdout[2]).toBeLessThan(12);
+  expect(await hashFile(path)).toBe(background.contentHash);
+  expect(await hashFile(image)).toBe(hash);
+});
+
 it("does not inherit primary color or the film look again on already rendered precomps", async () => {
   const { app, composition } = await fixture();
   composition.defaultLook = { version: 1, preset: "retro", strength: 0.8 };

@@ -2,6 +2,28 @@
 // Apache-2.0 grants; current OpenFilm first-party code is Apache-2.0. See LICENSE/NOTICE.
 export default {
   editor: {
+    chromaKey: {
+      title: "色鍵去背",
+      showClip: "在成片中顯示此剪輯",
+      compatibility:
+        "套用色鍵後，專案會使用 1.5.0 格式。即使復原操作，舊版應用程式仍無法開啟此專案。",
+      setup: "移除指定的幕色，讓另一條影片軌上的背景從這個剪輯下方透出。",
+      recordHint: "如需即時預覽，請先在專家模式中選取「成片」，再調整色鍵。",
+      green: "綠幕",
+      blue: "藍幕",
+      color: "去背顏色",
+      similarity: "顏色相似度",
+      blend: "邊緣柔化",
+      tuning: "提高相似度可移除更多相近色，柔化邊緣可讓輪廓自然融入背景。",
+      preview: "目前僅在「成片」中預覽。請套用以保留變更。",
+      draft: "目前為草稿。請套用以保留變更。",
+      invalid: "請輸入 0.01 至 1 的相似度，以及 0 至 1 的邊緣柔化值。",
+      locked: "請先解除剪輯、軌道和來源素材的鎖定，再編輯色鍵。",
+      unavailable: "請使用可存取、格式受支援且未被排除的影片。",
+      apply: "套用色鍵",
+      cancel: "取消",
+      remove: "移除色鍵",
+    },
     soundTiming: {
       mappedAutomation: "請先重設已映射的音量曲線，再調整獨立聲音時間。",
       title: "聲音時序",
@@ -912,6 +934,27 @@ export default {
       coverageRoleOverlay: "B-roll 疊加",
       proposeCoverage: "產生涵蓋提案",
       applyCoverage: "套用涵蓋提案",
+    },
+    chromaSampler: {
+      open: "從影片取色",
+      help: "在暫停的原始畫格中點選幕色。也可以用方向鍵移動，再按 Enter 選取。",
+      pick: "將此像素設為去背顏色",
+      failed: "目前無法擷取畫格。等影片載入後再試一次。",
+      transparent: "透明像素",
+    },
+    chromaBackground: {
+      title: "背景圖層",
+      hint: "選擇照片，或長度不短於目前片段的影片。新圖層會對齊片段起點並靜音，加入後可單獨編輯。",
+      search: "搜尋素材庫",
+      browse: "瀏覽",
+      loading: "正在載入素材…",
+      failed: "無法載入素材庫。請再按一次「瀏覽」。",
+      asset: "背景素材",
+      choose: "選擇背景…",
+      empty: "這一頁沒有適用的素材。請換頁或重新搜尋。",
+      previous: "上一頁",
+      next: "下一頁",
+      add: "加入背景",
     },
     continuity: {
       title: "連續性與情緒診斷",
