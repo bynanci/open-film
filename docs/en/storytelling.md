@@ -32,7 +32,7 @@ For a report, build the optional [Storytelling CLI at the pinned revision](https
 cargo +1.89.0 build --release --locked -p storytelling-cli
 ```
 
-With the trusted `target/release/storytelling` executable on your `PATH`, pass either the downloaded or CLI-generated document on standard input.
+Add the directory containing the trusted `target/release/storytelling` executable to your `PATH`. Return to the OpenFilm repository root. Pass the downloaded or CLI-generated document on standard input, adjusting its path as needed.
 
 ```sh
 storytelling render-video-coverage - < storytelling-coverage.json

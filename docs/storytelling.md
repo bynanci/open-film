@@ -32,7 +32,7 @@ pnpm --silent cli storytelling coverage --project film.openfilm > storytelling-c
 cargo +1.89.0 build --release --locked -p storytelling-cli
 ```
 
-將可信任的 `target/release/storytelling` 所在目錄加入 `PATH` 後，可透過標準輸入傳入下載或由 CLI 產生的文件。
+將可信任的 `target/release/storytelling` 所在目錄加入 `PATH` 後，回到 OpenFilm 儲存庫根目錄。依實際檔案位置調整路徑，透過標準輸入傳入下載或由 CLI 產生的文件。
 
 ```sh
 storytelling render-video-coverage - < storytelling-coverage.json

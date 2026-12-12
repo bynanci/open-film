@@ -32,7 +32,7 @@ pnpm --silent cli storytelling coverage --project film.openfilm > storytelling-c
 cargo +1.89.0 build --release --locked -p storytelling-cli
 ```
 
-信頼できる `target/release/storytelling` のあるディレクトリを `PATH` に追加し、ダウンロードした文書または CLI で生成した文書を標準入力から渡します。
+信頼できる `target/release/storytelling` のあるディレクトリを `PATH` に追加し、OpenFilm リポジトリのルートに戻ります。保存先に合わせてパスを変更し、ダウンロードした文書または CLI で生成した文書を標準入力から渡します。
 
 ```sh
 storytelling render-video-coverage - < storytelling-coverage.json
