@@ -230,6 +230,23 @@ physical observation.
 
 ## Editing and story workflow
 
+### Chroma key and workflow review (2026-12-12)
+
+- [x] Implement [#175](https://github.com/bynanci/open-film/issues/175)
+      clip-level [green and blue screens](docs/en/precision-editing.md)
+      with local source sampling, Record preview, explicit Apply, independent
+      background layers, Undo/Redo and FFmpeg compositing. The first saved key
+      uses [project schema 1.5.0](docs/en/project-format.md). Check generated
+      footage with `pnpm test:e2e tests/e2e/chroma-key.spec.ts`. Editable OTIO
+      preserves metadata and requires manual recreation in the target editor.
+- [x] Audit [#172](https://github.com/bynanci/open-film/issues/172) against
+      main `0c50424b`. The [checklist and evidence](docs/validation/workflow-safety-audit.md)
+      cover source analysis, durable Jobs, proposal acceptance, review and export.
+- [ ] Scope the four audit findings separately. Prioritize blocking stale Pipeline
+      approvals after an edit, then verify reuse against artifact hashes, recover
+      runs without a first Job and preserve source identity and maps on StoryPlan
+      replay. The audit alone changes no runtime behavior.
+
 ### Tobi-ishi workspace and control panels (merged in PR #119)
 
 - [x] Share local color, typography, original angular backing planes and lighting
