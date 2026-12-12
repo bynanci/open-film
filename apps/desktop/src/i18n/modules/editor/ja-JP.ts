@@ -2,6 +2,35 @@
 // Apache-2.0 grants; current OpenFilm first-party code is Apache-2.0. See LICENSE/NOTICE.
 export default {
   editor: {
+    chromaKey: {
+      title: "クロマキー",
+      showClip: "レコードでクリップを表示",
+      compatibility:
+        "キーを適用するとプロジェクト形式は 1.5.0 になります。元に戻しても旧版のアプリでは開けません。",
+      setup:
+        "指定した色を透過させ、このクリップの背面にある別の映像トラックの背景を表示します。",
+      recordHint:
+        "調整中の映像を見るには、先にエキスパートモードで「レコード」を選びます。",
+      green: "グリーン",
+      blue: "ブルー",
+      color: "キーの色",
+      similarity: "色の類似度",
+      blend: "境界のぼかし",
+      tuning:
+        "類似度を上げると、近い色も透過します。境界をぼかすと、輪郭が背景になじみます。",
+      preview:
+        "「レコード」でプレビュー中です。変更を残すにはキーを適用してください。",
+      draft: "下書きです。変更を残すにはキーを適用してください。",
+      invalid:
+        "類似度は 0.01～1、境界のぼかしは 0～1 の範囲で入力してください。",
+      locked:
+        "キーを編集するには、クリップ、トラック、ソースのロックを解除してください。",
+      unavailable:
+        "利用可能で除外されていない、対応形式の動画を使用してください。",
+      apply: "キーを適用",
+      cancel: "キャンセル",
+      remove: "キーを削除",
+    },
     soundTiming: {
       mappedAutomation:
         "独立した音声タイミングを編集する前に、保持された音量カーブをリセットしてください。",
@@ -986,6 +1015,30 @@ export default {
       coverageRoleOverlay: "Bロールオーバーレイ",
       proposeCoverage: "カバレッジ提案を作成",
       applyCoverage: "カバレッジ提案を適用",
+    },
+    chromaSampler: {
+      open: "動画から色を選ぶ",
+      help: "一時停止した元の映像から背景の色を選びます。矢印キーで移動し、Enter で選択できます。",
+      pick: "このピクセルをキーの色に設定",
+      failed:
+        "フレームを取得できません。動画の読み込み後に再試行してください。",
+      transparent: "透明なピクセル",
+    },
+    chromaBackground: {
+      title: "背景レイヤー",
+      hint: "写真か、選択中のクリップ以上の長さの動画を選びます。背景はクリップの開始位置に音声なしで追加され、個別に編集できます。",
+      search: "ライブラリを検索",
+      browse: "参照",
+      loading: "素材を読み込み中…",
+      failed:
+        "ライブラリを読み込めませんでした。もう一度「参照」を押してください。",
+      asset: "背景の素材",
+      choose: "背景を選択…",
+      empty:
+        "このページには使用できる素材がありません。別のページを開くか、検索してください。",
+      previous: "前のページ",
+      next: "次のページ",
+      add: "背景を追加",
     },
     continuity: {
       title: "連続性と感情の診断",

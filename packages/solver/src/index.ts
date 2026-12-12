@@ -813,6 +813,8 @@ function orderedAssets(plan: BeatPlan): MediaAsset[] {
 export {
   applyTimelineCommand,
   applyTimelineCommandInBatch,
+  eligibleBackground,
+  hasBackgroundLayer,
   suggestShortening,
   prepareShorteningPlan,
   shorteningCommands,

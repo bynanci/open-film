@@ -8,7 +8,7 @@ import {
 export function sourceColorStyle(
   primary: PrimaryColorCorrection | undefined,
   look: FilmLook | undefined,
-  ids: { primary: string; look: string },
+  ids: { chromaKey?: string; primary: string; look: string },
   bypassLook = false,
 ): { filter?: string } {
   const filter = (id: string) => {
@@ -17,6 +17,7 @@ export function sourceColorStyle(
     return `url(#${id})`;
   };
   const filters = [
+    ...(ids.chromaKey !== undefined ? [filter(ids.chromaKey)] : []),
     ...(isPrimaryColorActive(primary) ? [filter(ids.primary)] : []),
     ...(!bypassLook && isFilmLookActive(look) ? [filter(ids.look)] : []),
   ];

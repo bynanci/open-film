@@ -6,6 +6,7 @@ import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
   ApplicationError,
+  assertChromaKeySources,
   resolveProjectTimebase,
   createId,
   validateCreateVariantInput,
@@ -595,6 +596,9 @@ export class CreativeVariantService {
         origin: "automatic",
       },
     );
+
+    // Replaced clips retain their keys. Check sources before caching the draft.
+    assertChromaKeySources(derivedComp, (id) => this.app.catalog.getAsset(id));
 
     const variantRecord: CreativeVariant = {
       schemaVersion: "1.0.0",

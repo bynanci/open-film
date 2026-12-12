@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from "vitest";
+import { resolveCompatibility } from "@openfilm/exporters";
 import enUS from "../../apps/desktop/src/i18n/locales/en-US";
 import zhTW from "../../apps/desktop/src/i18n/locales/zh-TW";
 import jaJP from "../../apps/desktop/src/i18n/locales/ja-JP";
@@ -7,6 +8,41 @@ import { flattenMessages } from "../../apps/desktop/src/i18n/coverage";
 import { flatten, loadComponent, mountComponent } from "./helpers/vue-sfc-host";
 
 const catalogs = { "en-US": enUS, "zh-TW": zhTW, "ja-JP": jaJP };
+
+it.each(Object.entries(catalogs))(
+  "lists chroma key for manual recreation in %s",
+  (_locale, catalog) => {
+    const messages = flattenMessages(catalog);
+    const component = loadComponent(
+      "apps/desktop/src/components/ExportReport.vue",
+      {
+        "vue-i18n": {
+          useI18n: () => ({ t: (key: string) => messages[key] ?? key }),
+        },
+        "@openfilm/exporters": { resolveCompatibility },
+        "../export-warning.js": { classifyExportWarning: () => undefined },
+        "../i18n": { formatNumber: String },
+      },
+    );
+    const report = {
+      format: "otio",
+      advancedEdits: "metadata-only",
+      metadataOnlyEdits: [{ clipId: "subject", features: ["chroma key"] }],
+      warnings: [],
+    };
+    const mounted = mountComponent(component, { report, format: "otio" });
+    const manualEdits = flatten(mounted.root).filter(
+      (node) => node.tag === "li",
+    );
+    expect(manualEdits.map((node) => node.text)).toEqual([
+      catalog.media.compatibility.feature.chromaKey,
+    ]);
+    expect(catalog.nleHandoff.features.chromaKey).toEqual(
+      catalog.media.compatibility.feature.chromaKey,
+    );
+    mounted.unmount();
+  },
+);
 
 describe("export audio tail report", () => {
   it.each(Object.keys(catalogs) as (keyof typeof catalogs)[])(

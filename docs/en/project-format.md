@@ -210,14 +210,29 @@ schema v7. Projects without those receipts continue to open as before. See
 ## Validation and migration
 
 `validateProject` checks the current schema and structural/value constraints.
-`migrateProject` supports current 1.0.0 and a documented 0.1.0 draft with identical
-v1 field names; that draft may omit settings, in which case 1920 × 1080 / 30 fps
-is added. It does not mutate its input or infer unversioned/unknown formats.
+`migrateProject` supports schemas 1.0.0, 1.1.0, 1.2.0, 1.3.0, 1.4.0 and 1.5.0.
+The documented 0.1.0 draft uses the same v1 field names. Missing settings in
+that draft default to 1920 × 1080 at 30 fps. Migration leaves the input intact.
 Unknown future versions are rejected with a useful error.
 
 Opening a draft migrates it in memory; saving/closing persists the current
 manifest. Original media is never part of a schema migration. Back up a project
 before opening it with a version that introduces a format migration.
+
+## Chroma key and schema 1.5.0
+
+Saving the first [chroma key](precision-editing.md) raises the project schema
+to `1.5.0`. Undo and **Remove key** keep that version. Keep an earlier copy
+if you need to open the project in an older application. Existing projects
+without a key require no conversion.
+
+`Clip.chromaKey` is optional on flat video in a video or overlay track.
+Version 1 stores a `#RRGGBB` color, `similarity` from 0.01 to 1 and `blend`
+from 0 to 1. The renderer compares decoded SDR RGB before primary correction
+and Film Look, preserving source transparency. An added background uses an
+ordinary independent overlay track. JSON and OTIO metadata retain the key.
+Recreate the effect and check background audio in an external editor, or
+choose a rendered visual handoff and full mix. FCPXML and EDL reject the key.
 
 ## Timeline interchange
 

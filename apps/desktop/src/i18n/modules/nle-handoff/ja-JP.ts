@@ -44,6 +44,7 @@ export default {
       transition: "トランジション",
       transform: "位置と形状",
       look: "ルック",
+      chromaKey: "クロマキー",
       "user-pin": "ユーザー固定（外部では強制されません）",
       graphicScene: "グラフィック／アニメーション",
       caption: "字幕",

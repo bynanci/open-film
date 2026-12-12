@@ -30,6 +30,7 @@ import {
   sequenceTimeAt,
   timebaseKey,
   timebaseRate,
+  type ChromaKeyV1,
   type Clip,
   type ClipAnimationV1,
   type Composition,
@@ -43,6 +44,7 @@ import PhotoPresentationPreview from "./PhotoPresentationPreview.vue";
 import NativeTitlePreview from "./NativeTitlePreview.vue";
 import NativeCaptionPreview from "./NativeCaptionPreview.vue";
 import GraphicScenePreview from "./GraphicScenePreview.vue";
+import ChromaKeyFilter from "./ChromaKeyFilter.vue";
 import PrimaryColorFilter from "./PrimaryColorFilter.vue";
 import { sourceColorStyle } from "../source-color";
 import FilmLookFilter from "./FilmLookFilter.vue";
@@ -65,6 +67,11 @@ const props = defineProps<{
   /** Optional Film Look bypass view clipped to the left side of the Record preview. */
   splitWipePercent?: number;
   captionTrackId?: string | null;
+  /** A draft changes only the Record composite. Decoding and playback keep their owners. */
+  chromaKeyPreview?: {
+    clipId: string;
+    chromaKey: ChromaKeyV1 | null;
+  } | null;
   /** Ephemeral inspector preview; never mutates or persists the saved Composition. */
   clipAnimationPreview?: {
     clipId: string;
@@ -456,6 +463,7 @@ const comparisonVideos = new Map<string, HTMLVideoElement>();
 const banks = shallowRef<Resource[]>([]);
 const layers = shallowRef<Resource[]>([]);
 const audible = shallowRef<Resource[]>([]);
+const chromaFilterId = `record-chroma-${useId().replaceAll(":", "")}`;
 const primaryFilterId = `record-primary-${useId().replaceAll(":", "")}`;
 const filterId = `record-look-${useId().replaceAll(":", "")}`;
 let disposed = false;
@@ -991,6 +999,16 @@ function bankRole(resource: Resource) {
   const index = banks.value.indexOf(resource);
   return index < 0 ? undefined : index === 0 ? "current" : "next";
 }
+// The wipe bypasses Film Look only. Both sides use the same source matte.
+function chromaFilter(resource: Resource) {
+  const { asset, clip, trackIndex, clipIndex } = resource.entry;
+  if (asset.mediaType !== "video") return;
+  const preview = props.chromaKeyPreview;
+  const settings =
+    preview?.clipId === clip.id ? preview.chromaKey : clip.chromaKey;
+  if (settings)
+    return { id: `${chromaFilterId}-${trackIndex}-${clipIndex}`, settings };
+}
 function geometry(
   resource: Resource,
   bypassLook = props.bypassLook,
@@ -1012,6 +1030,7 @@ function geometry(
       resolvePrimaryColor(props.composition, entry.clip).correction,
       look,
       {
+        chromaKey: chromaFilter(resource)?.id,
         primary: `${primaryFilterId}${filterSuffix}-${entry.trackIndex}-${entry.clipIndex}`,
         look: `${filterId}${filterSuffix}-${entry.trackIndex}-${entry.clipIndex}`,
       },
@@ -1227,6 +1246,10 @@ defineExpose({
             }"
             @click="select(resource)"
           >
+            <ChromaKeyFilter
+              v-if="chromaFilter(resource)"
+              v-bind="chromaFilter(resource)!"
+            />
             <PrimaryColorFilter
               :id="`${primaryFilterId}-${resource.entry.trackIndex}-${resource.entry.clipIndex}`"
               :correction="

@@ -23,6 +23,7 @@ import {
   resolveTitleStyle,
   validateAudioAutomation,
   validateAudioTiming,
+  validateChromaKey,
   validateClipAnimation,
   validateClipCoverage,
   createCoverageProposal,
@@ -36,7 +37,7 @@ import {
   validateSilenceCutProposal,
   validateRhythmSnapProposal,
   promoteAudioProject,
-  promoteClipAnimationProject,
+  promoteVisualProject,
   validateFilmLook,
   validatePrimaryColorCorrection,
   MAX_TITLE_LENGTH,
@@ -625,10 +626,20 @@ function command(value: unknown, index: number): TimelineCommand {
         );
       break;
     }
+    case "clip.chromaKey.set":
+      fields.push("chromaKey");
+      if (data.chromaKey !== null)
+        nested(data.chromaKey, `${path}.chromaKey`, validateChromaKey);
+      break;
     case "clip.animation.set":
       fields.push("animation");
       if (data.animation !== null)
         nested(data.animation, `${path}.animation`, validateClipAnimation);
+      break;
+    case "chromaKey.background.add":
+      fields.push("assetId", "foregroundClipId");
+      nonempty(data.assetId, `${path}.assetId`);
+      nonempty(data.foregroundClipId, `${path}.foregroundClipId`);
       break;
     case "audio.add":
       fields.push(
@@ -1094,6 +1105,7 @@ function extractReferencedAssetIds(item: TimelineCommand): string[] {
     return graphicSceneAssetIds([item.scene]);
   if (
     item.type === "replace" ||
+    item.type === "chromaKey.background.add" ||
     item.type === "audio.add" ||
     item.type === "insert" ||
     item.type === "overwrite"
@@ -2704,7 +2716,7 @@ export class TimelineEditor {
         };
       }
       candidate = validateProject(
-        promoteClipAnimationProject(
+        promoteVisualProject(
           promoteAudioProject(
             promotePinnedProject({
               ...previousProject,

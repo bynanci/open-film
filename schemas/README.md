@@ -21,6 +21,13 @@ and event region radii use kilometers. Confidence and job progress are fractions
 zero to one; user ratings range from zero to five. Timestamps include an explicit
 timezone. Namespace plugin metadata keys to avoid collisions.
 
+`openfilm-project-1.5.0.schema.json` adds optional `clip.chromaKey` for flat
+video on `video` and `overlay` tracks. Version 1 requires a `#RRGGBB` color,
+`similarity` from 0.01 to 1 and `blend` from 0 to 1. The editor raises the
+project version to 1.5.0 when saving the first key. Removing or undoing it
+keeps that version. Readers supporting only older versions cannot open the
+updated manifest. Omit the field to keep the original alpha.
+
 Clip `locked` is an optional additive 1.0.0 field. Existing projects without it
 remain valid and no data conversion is needed. The lock protects clip identity,
 source selection, duration and effects; preceding edits may ripple its timeline
