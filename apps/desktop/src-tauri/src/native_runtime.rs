@@ -234,7 +234,33 @@ impl Default for NativeService {
         }))
     }
 }
+// The checkout runner owns a prestarted service. A packaged runtime always
+// requires verification, even when a valid benchmark event sink is present.
+fn checkout_allowed(expected: &str, debug: bool, benchmark_build: bool, benchmark: bool) -> bool {
+    expected == "unconfigured" && (debug || (benchmark_build && benchmark))
+}
+
 impl NativeService {
+    pub fn checkout_start(&self, benchmark: bool) -> Option<Value> {
+        if !checkout_allowed(
+            option_env!("OPENFILM_RUNTIME_MANIFEST_SHA256").unwrap_or("unconfigured"),
+            cfg!(debug_assertions),
+            cfg!(feature = "native-benchmark"),
+            benchmark,
+        ) {
+            return None;
+        }
+        Some(self.development_status())
+    }
+
+    fn development_status(&self) -> Value {
+        // RuntimeGate consults status during close. Keep it consistent with startup.
+        if let Ok(mut status) = self.0.status.lock() {
+            *status = json!({"state":"development"});
+        }
+        self.status()
+    }
+
     pub fn status(&self) -> Value {
         let mut value = self
             .0
@@ -555,6 +581,36 @@ mod tests {
             "runtime.hash"
         );
     }
+    #[test]
+    fn checkout_requires_a_dev_build_or_explicit_benchmark_with_recorder() {
+        for debug in [false, true] {
+            for build in [false, true] {
+                for enabled in [false, true] {
+                    assert!(!checkout_allowed(&"1".repeat(64), debug, build, enabled));
+                }
+            }
+        }
+        assert!(!checkout_allowed("unconfigured", false, false, true));
+        assert!(!checkout_allowed("unconfigured", false, true, false));
+        assert!(!checkout_allowed("unconfigured", false, false, false));
+        assert!(checkout_allowed("unconfigured", true, false, false));
+        assert!(checkout_allowed("unconfigured", false, true, true));
+    }
+
+    #[test]
+    fn checkout_close_retains_development_state_and_close_request() {
+        let service = NativeService::default();
+        assert_eq!(service.development_status()["state"], "development");
+        service.request_close();
+        let pending = service.status();
+        assert_eq!(pending["state"], "development");
+        let request = pending["closeRequestId"].as_u64().unwrap();
+        assert_eq!(service.development_status(), pending);
+        service.acknowledge_close(request).unwrap();
+        assert_eq!(service.status(), json!({"state":"development"}));
+        assert!(!service.has_child());
+    }
+
     #[test]
     fn rejects_unconfigured_runtime_before_execution() {
         assert!(verified_entries(Path::new("/missing"), "unconfigured", || false).is_err());

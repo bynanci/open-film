@@ -23,13 +23,20 @@ Build the release binary with the same Rust/Node/tool versions on both revisions
 ```sh
 pnpm install --frozen-lockfile
 pnpm build
-cargo build --release --locked --features tauri/custom-protocol --manifest-path apps/desktop/src-tauri/Cargo.toml
+cargo build --release --locked --features native-benchmark --manifest-path apps/desktop/src-tauri/Cargo.toml
 pnpm exec tsx scripts/native-benchmark/create-fixture.ts /absolute/new-fixture
 ```
 
-Build the front end before Cargo and enable `tauri/custom-protocol` so the
-shell embeds those files. Otherwise a checkout build can try to load the Vite
-development URL on port 1420. Leave Vite stopped during the measurement.
+Build the frontend before Cargo. The opt-in `native-benchmark` feature enables
+`tauri/custom-protocol` to embed the UI. Leave Vite stopped during the measurement.
+Run this checkout binary through the runner below. It starts and owns the local
+service on port 4310 before launching the shell.
+
+The release shell uses that service only in a benchmark build with a valid
+event file and run ID, when no runtime manifest was configured at build time.
+A configured runtime always goes through manifest verification. Ordinary release
+builds still require the installed runtime. Keep benchmark builds separate from
+installer artifacts.
 
 The executable is `apps/desktop/src-tauri/target/release/openfilm-desktop` on
 Linux/macOS, or `openfilm-desktop.exe` on Windows. Launch the actual executable,
