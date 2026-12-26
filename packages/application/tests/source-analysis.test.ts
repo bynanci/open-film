@@ -1,10 +1,12 @@
 import { mkdtemp, mkdir, rm, copyFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { vi } from "vitest";
 import type { ReviewDecisionOperation, TravelContextV1 } from "@openfilm/core";
+import { CatalogMultiSourceStore } from "@openfilm/catalog";
 import type { OpenFilmRuntimeOptions } from "../src/index.js";
 import type {
   VisionSampleInput,
@@ -72,6 +74,291 @@ async function sealedSources(
 }
 
 describe("verified-manifest scoped analysis", () => {
+  it("reads every result and its ordered bindings in one SQLite statement", async () => {
+    const { app, root, manifest } = await sealedSources([
+      "01-photo.png",
+      "03-evening.png",
+    ]);
+    const bindings = manifest.members.map(({ bindingId }) => bindingId).sort();
+    const runId = "analysis:ordered-bindings";
+    const results = ["a", "b"].map((id, index) => ({
+      id,
+      runId,
+      kind: "event" as const,
+      reviewStatus: "pending" as const,
+      evidence: { type: "event", labels: [id] },
+      bindingIds: index ? [...bindings].reverse() : bindings,
+    }));
+    try {
+      expect(bindings).toHaveLength(2);
+      app.catalog.multiSource.createAnalysisRun({
+        id: runId,
+        projectId: app.project.id,
+        manifestId: manifest.id,
+        scopeMode: "selected-sources",
+        algorithmVersion: "common-events-duplicates-v1",
+        taxonomyVersion: "common-evidence-v1",
+        configHash: "a".repeat(64),
+        inputFingerprint: "b".repeat(64),
+        inputBindingIds: bindings,
+        status: "running",
+        createdAt: new Date().toISOString(),
+      });
+      app.catalog.multiSource.saveAnalysisResults(
+        runId,
+        [...results].reverse(),
+      );
+    } finally {
+      app.close();
+    }
+    const reader = new DatabaseSync(
+      join(root, "film.openfilm", "database.sqlite"),
+      { readOnly: true },
+    );
+    try {
+      const prepare = vi.spyOn(reader, "prepare");
+      expect(
+        new CatalogMultiSourceStore(reader).getAnalysisResults(runId),
+      ).toEqual(results);
+      expect(prepare).toHaveBeenCalledTimes(1);
+    } finally {
+      reader.close();
+    }
+  });
+
+  it.each(["before", "after"])(
+    "rolls back the run if reservation fails %s writing the first Job",
+    async (when) => {
+      const { app, root, manifest } = await sealedSources();
+      const input = {
+        projectId: app.project.id,
+        verifiedManifestId: manifest.id,
+        scopeMode: "selected-sources" as const,
+        requestId: "reserve-new-run",
+      };
+      const path = join(root, "film.openfilm");
+      const reader = await OpenFilmApplication.open(path);
+      const save = app.catalog.saveJob.bind(app.catalog);
+      const failSave = vi
+        .spyOn(app.catalog, "saveJob")
+        .mockImplementationOnce((job) => {
+          expect(job.type).toBe("analysis-run");
+          if (when === "after") save(job);
+          expect(reader.catalog.multiSource.listAnalysisRuns()).toEqual([]);
+          expect(reader.catalog.listJobs({ type: "analysis-run" })).toEqual([]);
+          throw new Error("reservation fault");
+        });
+      try {
+        await expect(app.sourceAnalysis.createRun(input)).rejects.toThrow(
+          "reservation fault",
+        );
+      } finally {
+        failSave.mockRestore();
+        reader.close();
+        app.close();
+      }
+      const reopened = await OpenFilmApplication.open(path);
+      try {
+        expect(reopened.catalog.multiSource.listAnalysisRuns()).toEqual([]);
+        expect(reopened.catalog.listJobs({ type: "analysis-run" })).toEqual([]);
+        const result = await reopened.sourceAnalysis.createRun(input);
+        expect(result.run.status).toBe("completed");
+        expect(result.attempts).toMatchObject([
+          { generation: 1, status: "succeeded" },
+        ]);
+      } finally {
+        reopened.close();
+      }
+    },
+  );
+
+  it("preserves the previous terminal attempt on retry failure and admits one retry across readers", async () => {
+    const { app, root, manifest } = await sealedSources();
+    const cancelled = await app.sourceAnalysis.createRun({
+      projectId: app.project.id,
+      verifiedManifestId: manifest.id,
+      scopeMode: "selected-sources",
+      requestId: "cancel-before-retry",
+      signal: AbortSignal.abort(),
+    });
+    expect(cancelled.run.status).toBe("cancelled");
+    const retry = {
+      projectId: app.project.id,
+      runId: cancelled.run.id,
+      requestId: "reserve-retry",
+    };
+    const save = app.catalog.saveJob.bind(app.catalog);
+    const failSave = vi
+      .spyOn(app.catalog, "saveJob")
+      .mockImplementationOnce((job) => {
+        save(job);
+        throw new Error("retry fault");
+      });
+    try {
+      await expect(app.sourceAnalysis.retryRun(retry)).rejects.toThrow(
+        "retry fault",
+      );
+    } finally {
+      failSave.mockRestore();
+      app.close();
+    }
+    const path = join(root, "film.openfilm");
+    const owner = await OpenFilmApplication.open(path);
+    const reader = await OpenFilmApplication.open(path);
+    try {
+      expect(owner.sourceAnalysis.getRun(retry.runId)).toEqual(cancelled);
+      const pending = owner.sourceAnalysis.retryRun(retry);
+      const second = await reader.sourceAnalysis.retryRun(retry);
+      expect(second.attempts).toHaveLength(2);
+      expect(reader.sourceAnalysis.recoverInterruptedAttempts()).toBe(0);
+      const done = await pending;
+      expect(done.run.status).toBe("completed");
+      expect(done.attempts).toMatchObject([
+        { generation: 1, status: "cancelled" },
+        { generation: 2, status: "succeeded" },
+      ]);
+      expect(reader.sourceAnalysis.getRun(retry.runId)).toEqual(done);
+    } finally {
+      reader.close();
+      owner.close();
+    }
+  });
+
+  it("can explicitly retry a legacy queued run without an attempt after reopening", async () => {
+    const { app, root, manifest } = await sealedSources();
+    // Capture the exact prepared identity and seed the two-write legacy gap.
+    const create = vi
+      .spyOn(app.catalog.multiSource, "createAnalysisRun")
+      .mockImplementationOnce(() => {
+        throw new Error("capture");
+      });
+    await expect(
+      app.sourceAnalysis.createRun({
+        projectId: app.project.id,
+        verifiedManifestId: manifest.id,
+        scopeMode: "selected-sources",
+        requestId: "capture-run",
+      }),
+    ).rejects.toThrow("capture");
+    const [queued] = create.mock.calls[0]!;
+    create.mockRestore();
+    app.catalog.multiSource.createAnalysisRun(queued);
+    app.close();
+    const reader = await OpenFilmApplication.open(join(root, "film.openfilm"));
+    try {
+      expect(reader.sourceAnalysis.getRun(queued.id).attempts).toEqual([]);
+      const result = await reader.sourceAnalysis.retryRun({
+        projectId: reader.project.id,
+        runId: queued.id,
+        requestId: "recover-missing-job",
+      });
+      expect(result.run.status).toBe("completed");
+      expect(result.attempts).toMatchObject([
+        { generation: 1, status: "succeeded" },
+      ]);
+    } finally {
+      reader.close();
+    }
+  });
+
+  it("preserves a live retry while recovering a stale earlier generation", async () => {
+    const { app, root, manifest } = await sealedSources();
+    const reader = await OpenFilmApplication.open(join(root, "film.openfilm"));
+    try {
+      const { run, attempts } = await app.sourceAnalysis.createRun({
+        projectId: app.project.id,
+        verifiedManifestId: manifest.id,
+        scopeMode: "selected-sources",
+        requestId: "cancel-stale-owner",
+        signal: AbortSignal.abort(),
+      });
+      const pending = app.sourceAnalysis.retryRun({
+        projectId: app.project.id,
+        runId: run.id,
+        requestId: "live-retry",
+      });
+      // Simulate an old, pre-owner receipt that survived a partial migration.
+      const old = app.catalog.getJob(attempts[0]!.id)!;
+      app.catalog.saveJob({
+        ...old,
+        analysisOwner: undefined,
+        status: "running",
+        attempt: { ...old.attempt!, status: "running" },
+      });
+      const recovered = reader.sourceAnalysis.recoverInterruptedAttempts();
+      const live = reader.sourceAnalysis.getRun(run.id);
+      const completed = await pending;
+      expect(recovered).toBe(1);
+      expect(live.run.status).toBe("running");
+      expect(live.attempts).toMatchObject([
+        { generation: 1, status: "abandoned" },
+        { generation: 2, status: "running" },
+      ]);
+      expect(completed.run.status).toBe("completed");
+    } finally {
+      reader.close();
+      app.close();
+    }
+  });
+
+  it("does not strand immutable results when the completion Job cannot be written", async () => {
+    const { app, manifest } = await sealedSources();
+    const save = app.catalog.saveJob.bind(app.catalog);
+    const failSave = vi
+      .spyOn(app.catalog, "saveJob")
+      .mockImplementation((job) => {
+        if (job.type === "analysis-run" && job.status === "completed")
+          throw new Error("completion fault");
+        save(job);
+      });
+    try {
+      const failed = await app.sourceAnalysis.createRun({
+        projectId: app.project.id,
+        verifiedManifestId: manifest.id,
+        scopeMode: "selected-sources",
+        requestId: "completion-fault",
+      });
+      expect(failed.run.status).toBe("failed");
+      expect(failed.attempts).toMatchObject([{ status: "failed" }]);
+      expect(failed.results).toEqual([]);
+      failSave.mockRestore();
+      const retried = await app.sourceAnalysis.retryRun({
+        projectId: app.project.id,
+        runId: failed.run.id,
+        requestId: "completion-retry",
+      });
+      expect(retried.run.status).toBe("completed");
+      expect(retried.results.length).toBeGreaterThan(0);
+    } finally {
+      failSave.mockRestore();
+      app.close();
+    }
+  });
+
+  it("joins a duplicate create from the first progress event", async () => {
+    const { app, manifest } = await sealedSources();
+    const input = {
+      projectId: app.project.id,
+      verifiedManifestId: manifest.id,
+      scopeMode: "selected-sources" as const,
+      requestId: "reentrant-create",
+    };
+    let duplicate: ReturnType<typeof app.sourceAnalysis.createRun> | undefined;
+    try {
+      const first = await app.sourceAnalysis.createRun({
+        ...input,
+        onProgress: ({ stage }) => {
+          if (stage === "running")
+            duplicate = app.sourceAnalysis.createRun(input);
+        },
+      });
+      expect(await duplicate).toEqual(first);
+      expect(first.attempts).toHaveLength(1);
+    } finally {
+      app.close();
+    }
+  });
+
   it("opening a status reader does not abandon another live analysis owner", async () => {
     let started!: () => void;
     let release!: () => void;

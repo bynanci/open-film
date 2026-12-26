@@ -1133,10 +1133,24 @@ export class CatalogMultiSourceStore {
     return row ? this.getVerifiedManifest(String(row.id)) : undefined;
   }
 
-  createAnalysisRun(run: AnalysisRun): AnalysisRun {
-    const safe = this.validateAnalysisRun(run);
+  // Join the catalog's project write when a run and its local Job are
+  // published together. Standalone store calls still own their transaction.
+  private writeAnalysis<T>(write: () => T): T {
+    if (this.database.isTransaction) return write();
     this.database.exec("BEGIN IMMEDIATE");
     try {
+      const result = write();
+      this.database.exec("COMMIT");
+      return result;
+    } catch (error) {
+      if (this.database.isTransaction) this.database.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  createAnalysisRun(run: AnalysisRun): AnalysisRun {
+    const safe = this.validateAnalysisRun(run);
+    return this.writeAnalysis(() => {
       const existing = this.database
         .prepare("SELECT data FROM analysis_runs WHERE id=?")
         .get(safe.id);
@@ -1146,7 +1160,6 @@ export class CatalogMultiSourceStore {
           throw new Error(
             "Analysis run identity conflicts with immutable inputs.",
           );
-        this.database.exec("COMMIT");
         return prior;
       }
       this.database
@@ -1167,12 +1180,8 @@ export class CatalogMultiSourceStore {
           safe.createdAt,
           JSON.stringify(safe),
         );
-      this.database.exec("COMMIT");
       return safe;
-    } catch (error) {
-      if (this.database.isTransaction) this.database.exec("ROLLBACK");
-      throw error;
-    }
+    });
   }
 
   getAnalysisRun(id: string): AnalysisRun | undefined {
@@ -1212,8 +1221,7 @@ export class CatalogMultiSourceStore {
 
   transitionAnalysisRun(id: string, status: AnalysisRunStatus): AnalysisRun {
     const runId = requireText(id, "Analysis run ID", 256);
-    this.database.exec("BEGIN IMMEDIATE");
-    try {
+    return this.writeAnalysis(() => {
       const row = this.database
         .prepare("SELECT status,data FROM analysis_runs WHERE id=?")
         .get(runId);
@@ -1228,12 +1236,8 @@ export class CatalogMultiSourceStore {
       this.database
         .prepare("UPDATE analysis_runs SET status=?,data=? WHERE id=?")
         .run(status, JSON.stringify(run), runId);
-      this.database.exec("COMMIT");
       return run;
-    } catch (error) {
-      if (this.database.isTransaction) this.database.exec("ROLLBACK");
-      throw error;
-    }
+    });
   }
 
   saveAnalysisResults(
@@ -1267,8 +1271,7 @@ export class CatalogMultiSourceStore {
       )
     )
       throw new Error("Analysis result semantics are invalid.");
-    this.database.exec("BEGIN IMMEDIATE");
-    try {
+    this.writeAnalysis(() => {
       assertPublication?.();
       const runRow = this.database
         .prepare("SELECT status,data FROM analysis_runs WHERE id=?")
@@ -1316,28 +1319,23 @@ export class CatalogMultiSourceStore {
           ),
         );
       }
-      this.database.exec("COMMIT");
-    } catch (error) {
-      if (this.database.isTransaction) this.database.exec("ROLLBACK");
-      throw error;
-    }
+    });
   }
 
   getAnalysisResults(runId: string): AnalysisEvidenceResult[] {
     const safeRunId = requireText(runId, "Analysis run ID", 256);
+    // Read evidence and its ordered bindings from the same snapshot. Use
+    // the (result_id, position) index without preparing a statement per row.
     return this.database
       .prepare(
-        "SELECT id,run_id,kind,review_status,data FROM analysis_results WHERE run_id=? ORDER BY id",
+        `SELECT id,run_id,kind,review_status,data,
+          (SELECT json_group_array(binding_id ORDER BY position)
+           FROM analysis_result_members WHERE result_id = result.id) AS binding_ids
+         FROM analysis_results AS result WHERE run_id=? ORDER BY id`,
       )
       .all(safeRunId)
       .map((row) => {
         const data = JSON.parse(String(row.data)) as { evidence: unknown };
-        const bindingIds = this.database
-          .prepare(
-            "SELECT binding_id FROM analysis_result_members WHERE result_id=? ORDER BY position",
-          )
-          .all(String(row.id))
-          .map(({ binding_id }) => String(binding_id));
         return {
           id: String(row.id),
           runId: String(row.run_id),
@@ -1346,7 +1344,7 @@ export class CatalogMultiSourceStore {
             row.review_status,
           ) as AnalysisEvidenceResult["reviewStatus"],
           evidence: data.evidence,
-          bindingIds,
+          bindingIds: JSON.parse(String(row.binding_ids)) as string[],
         };
       });
   }

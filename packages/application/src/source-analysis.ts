@@ -95,6 +95,17 @@ interface ActiveAttempt {
   promise: Promise<SourceAnalysisRunRecord>;
 }
 
+type AnalysisJob = Job & { attempt: JobAttempt };
+
+function isTerminal(job: AnalysisJob): boolean {
+  return (
+    ["cancelled", "failed", "completed"].includes(job.status) &&
+    ["abandoned", "cancelled", "failed", "succeeded"].includes(
+      job.attempt.status,
+    )
+  );
+}
+
 function fail(
   code: ConstructorParameters<typeof ApplicationError>[0],
   message: string,
@@ -184,18 +195,16 @@ export class SourceAnalysisService {
       input.travelContext,
       input.visualSampling,
     );
-    const existing = this.catalog.multiSource.getAnalysisRun(prepared.run.id);
-    if (existing) {
-      const active = this.active.get(existing.id);
-      return active?.promise ?? this.getRun(existing.id);
-    }
-    this.catalog.multiSource.createAnalysisRun(prepared.run);
-    return this.execute(
-      prepared,
-      input.requestId,
-      input.signal,
-      input.onProgress,
-    );
+    const active = this.active.get(prepared.run.id);
+    if (active) return active.promise;
+    const job = this.catalog.withProjectWrite(() => {
+      // Deduplicate under the same writer lock that installs the owner.
+      if (this.catalog.multiSource.getAnalysisRun(prepared.run.id)) return;
+      this.catalog.multiSource.createAnalysisRun(prepared.run);
+      return this.startAttempt(prepared.run, hash(input.requestId), 1);
+    });
+    if (!job) return this.getRun(prepared.run.id);
+    return this.execute(prepared, job, input.signal, input.onProgress);
   }
 
   async retryRun(input: {
@@ -218,12 +227,11 @@ export class SourceAnalysisService {
         "The verified analysis run no longer exists.",
         409,
       );
+    this.validateRequestId(input.requestId);
+    const key = hash(input.requestId);
     const inFlight = this.active.get(run.id);
     if (inFlight) {
-      const key = hash(input.requestId);
-      const job = this.catalog
-        .listJobs()
-        .find(({ id }) => id === inFlight.attemptId);
+      const job = this.catalog.getJob(inFlight.attemptId);
       if (job?.attempt?.requestFingerprint === key) return inFlight.promise;
       fail(
         "jobs.busy",
@@ -231,19 +239,13 @@ export class SourceAnalysisService {
         409,
       );
     }
-    this.validateRequestId(input.requestId);
-    const existingAttempt = this.catalog
-      .listJobs()
-      .find(
-        (job) =>
-          job.attempt?.operationId === run.id &&
-          job.attempt.requestFingerprint === hash(input.requestId),
-      );
-    if (existingAttempt) return this.getRun(run.id);
-    if (!["partial", "failed", "cancelled"].includes(run.status))
+    const prior = this.runJobs(run.id);
+    if (prior.some(({ attempt }) => attempt.requestFingerprint === key))
+      return this.getRun(run.id);
+    if (!this.canRetry(run, prior))
       fail(
         "jobs.notRunning",
-        "Only a failed, partial or cancelled analysis can be retried.",
+        "This analysis run is complete or still has an active owner.",
         409,
       );
     const prepared = this.prepare(
@@ -254,20 +256,38 @@ export class SourceAnalysisService {
       run.travelContext,
       run.visualSampling,
     );
-    if (prepared.run.inputFingerprint !== run.inputFingerprint)
+    if (
+      prepared.run.id !== run.id ||
+      prepared.run.inputFingerprint !== run.inputFingerprint
+    )
       fail(
         "analysis.scopeStale",
         "The source content or project scope changed; start a new analysis run.",
         409,
       );
-    this.catalog.multiSource.transitionAnalysisRun(run.id, "queued");
-    prepared.run = { ...prepared.run, ...run, status: "queued" };
-    return this.execute(
-      prepared,
-      input.requestId,
-      input.signal,
-      input.onProgress,
-    );
+    const job = this.catalog.withProjectWrite(() => {
+      const current = this.catalog.multiSource.getAnalysisRun(run.id);
+      const jobs = this.runJobs(run.id);
+      if (jobs.some(({ attempt }) => attempt.requestFingerprint === key))
+        return;
+      if (
+        !current ||
+        current.inputFingerprint !== run.inputFingerprint ||
+        !this.canRetry(current, jobs) ||
+        jobs.length !== prior.length
+      )
+        fail("jobs.busy", "This analysis run changed while retrying.", 409);
+      if (current.status !== "queued")
+        this.catalog.multiSource.transitionAnalysisRun(run.id, "queued");
+      const generation =
+        jobs.reduce(
+          (highest, { attempt }) => Math.max(highest, attempt.generation),
+          0,
+        ) + 1;
+      return this.startAttempt(current, key, generation);
+    });
+    if (!job) return this.getRun(run.id);
+    return this.execute(prepared, job, input.signal, input.onProgress);
   }
 
   cancelRun(input: { projectId: string; runId: string }): void {
@@ -284,23 +304,24 @@ export class SourceAnalysisService {
         "This analysis attempt is not running in this process.",
         409,
       );
-    const job = this.catalog
-      .listJobs()
-      .find(({ id }) => id === active.attemptId);
-    if (
-      !job?.attempt ||
-      job.attempt.ownerToken !== active.ownerToken ||
-      job.attempt.status !== "running"
-    )
-      fail(
-        "jobs.notRunning",
-        "This analysis attempt is no longer owned by this process.",
-        409,
-      );
-    this.catalog.saveJob({
-      ...job,
-      attempt: { ...job.attempt, cancelRequested: true },
-      updatedAt: new Date().toISOString(),
+    this.catalog.withProjectWrite(() => {
+      const job = this.catalog.getJob(active.attemptId);
+      if (
+        !job?.attempt ||
+        job.attempt.ownerToken !== active.ownerToken ||
+        job.attempt.generation !== active.generation ||
+        job.attempt.status !== "running"
+      )
+        fail(
+          "jobs.notRunning",
+          "This analysis attempt is no longer owned by this process.",
+          409,
+        );
+      this.catalog.saveJob({
+        ...job,
+        attempt: { ...job.attempt, cancelRequested: true },
+        updatedAt: new Date().toISOString(),
+      });
     });
     active.controller.abort();
   }
@@ -316,19 +337,31 @@ export class SourceAnalysisService {
     const results = this.catalog.multiSource.getAnalysisResults(
       runId,
     ) as SourceAnalysisResult[];
-    const attempts = this.catalog
-      .listJobs()
-      .flatMap(({ attempt }) =>
-        attempt?.operationId === runId ? [structuredClone(attempt)] : [],
-      )
+    const attempts = this.runJobs(runId)
+      .map(({ attempt }) => attempt)
       .sort((left, right) => left.generation - right.generation);
     return { run, results, attempts };
+  }
+
+  private runJobs(runId: string): AnalysisJob[] {
+    return this.catalog
+      .listJobs({ type: "analysis-run" })
+      .filter((job): job is AnalysisJob => job.attempt?.operationId === runId);
+  }
+
+  private canRetry(run: AnalysisRun, jobs: AnalysisJob[]): boolean {
+    // Older versions could commit "queued" before writing a Job. Only an
+    // explicit retry may fill that gap, and only without an unfinished owner.
+    return (
+      ["queued", "partial", "failed", "cancelled"].includes(run.status) &&
+      jobs.every(isTerminal)
+    );
   }
 
   /** Running attempts belong to the process that owns their in-memory signal. */
   recoverInterruptedAttempts(): number {
     let recovered = 0;
-    for (const job of this.catalog.listJobs()) {
+    for (const job of this.catalog.listJobs({ type: "analysis-run" })) {
       const attempt = job.attempt;
       if (
         !attempt ||
@@ -340,32 +373,47 @@ export class SourceAnalysisService {
       // Receipts predating process ownership retain their legacy recovery path.
       if (job.analysisOwner && reviewOwnerState(job.analysisOwner) !== "dead")
         continue;
-      const run = this.catalog.multiSource.getAnalysisRun(attempt.operationId);
-      if (run && ["queued", "running"].includes(run.status))
-        this.catalog.multiSource.transitionAnalysisRun(
-          run.id,
-          run.status === "queued" ? "cancelled" : "failed",
+      const abandoned = this.catalog.withProjectWrite(() => {
+        // Re-read after acquiring the writer lock. Another opener may have
+        // recovered this exact receipt and installed a new generation.
+        if (JSON.stringify(this.catalog.getJob(job.id)) !== JSON.stringify(job))
+          return false;
+        const run = this.catalog.multiSource.getAnalysisRun(
+          attempt.operationId,
         );
-      this.catalog.saveJob({
-        ...job,
-        status: "failed",
-        updatedAt: new Date().toISOString(),
-        attempt: {
-          ...attempt,
-          status: "abandoned",
-          stage: "interrupted",
-          cancelRequested: true,
-          finishedAt: new Date().toISOString(),
-        },
+        if (
+          run &&
+          ["queued", "running"].includes(run.status) &&
+          !this.runJobs(run.id).some(
+            (other) => other.id !== job.id && !isTerminal(other),
+          )
+        )
+          this.catalog.multiSource.transitionAnalysisRun(
+            run.id,
+            run.status === "queued" ? "cancelled" : "failed",
+          );
+        this.catalog.saveJob({
+          ...job,
+          status: "failed",
+          updatedAt: new Date().toISOString(),
+          attempt: {
+            ...attempt,
+            status: "abandoned",
+            stage: "interrupted",
+            cancelRequested: true,
+            finishedAt: new Date().toISOString(),
+          },
+        });
+        return true;
       });
-      recovered++;
+      if (abandoned) recovered++;
     }
     return recovered;
   }
 
   private async execute(
     prepared: PreparedAnalysis,
-    requestId: string,
+    job: AnalysisJob,
     externalSignal?: AbortSignal,
     onProgress?: CreateSourceAnalysisInput["onProgress"],
   ): Promise<SourceAnalysisRunRecord> {
@@ -374,50 +422,33 @@ export class SourceAnalysisService {
     const abort = () => controller.abort();
     externalSignal?.addEventListener("abort", abort, { once: true });
     if (externalSignal?.aborted) controller.abort();
-    const job = this.startAttempt(run, requestId);
-    const attempt = job.attempt!;
+    const attempt = job.attempt;
     const active: ActiveAttempt = {
       controller,
       attemptId: job.id,
       ownerToken: attempt.ownerToken,
       generation: attempt.generation,
-      promise: Promise.resolve(undefined as unknown as SourceAnalysisRunRecord),
+      // Publish the real promise before a progress callback can re-enter.
+      promise: Promise.resolve()
+        .then(() => this.executeAttempt(prepared, job, active, onProgress))
+        .finally(() => {
+          externalSignal?.removeEventListener("abort", abort);
+          if (this.active.get(run.id) === active) this.active.delete(run.id);
+          this.operationFinished();
+        }),
     };
     this.active.set(run.id, active);
     this.operationStarted();
-    const operation = this.executeAttempt(
-      prepared,
-      job,
-      active,
-      onProgress,
-    ).finally(() => {
-      externalSignal?.removeEventListener("abort", abort);
-      if (this.active.get(run.id) === active) this.active.delete(run.id);
-      this.operationFinished();
-    });
-    active.promise = operation;
-    return operation;
+    return active.promise;
   }
 
   private async executeAttempt(
     prepared: PreparedAnalysis,
-    initialJob: Job,
+    job: AnalysisJob,
     active: ActiveAttempt,
     onProgress?: CreateSourceAnalysisInput["onProgress"],
   ): Promise<SourceAnalysisRunRecord> {
     const { run, assets } = prepared;
-    const running = this.catalog.multiSource.transitionAnalysisRun(
-      run.id,
-      "running",
-    );
-    const job: Job = {
-      ...initialJob,
-      status: "running",
-      progress: 0,
-      updatedAt: new Date().toISOString(),
-      attempt: { ...initialJob.attempt!, status: "running", stage: "analyze" },
-    };
-    this.catalog.saveJob(job);
     notify(onProgress, {
       runId: run.id,
       attemptId: job.id,
@@ -437,10 +468,10 @@ export class SourceAnalysisService {
         run.manifestId,
         run.scopeMode,
         run.scopeMode === "project-catalog",
-        running.travelContext,
-        running.visualSampling,
+        run.travelContext,
+        run.visualSampling,
       );
-      if (fresh.run.inputFingerprint !== running.inputFingerprint)
+      if (fresh.run.inputFingerprint !== run.inputFingerprint)
         fail(
           "analysis.scopeStale",
           "The input media changed while analysis was running.",
@@ -499,25 +530,27 @@ export class SourceAnalysisService {
           run.manifestId,
           run.scopeMode,
           run.scopeMode === "project-catalog",
-          running.travelContext,
-          running.visualSampling,
+          run.travelContext,
+          run.visualSampling,
         );
-        if (latest.run.inputFingerprint !== running.inputFingerprint)
+        if (latest.run.inputFingerprint !== run.inputFingerprint)
           fail(
             "analysis.scopeStale",
             "The analysis input changed before publication.",
             409,
           );
       };
-      if (results.length)
-        this.catalog.multiSource.saveAnalysisResults(
-          run.id,
-          results,
-          assertPublication,
-        );
-      else assertPublication();
-      this.catalog.multiSource.transitionAnalysisRun(run.id, "completed");
-      this.finishAttempt(job, active, "succeeded", "completed");
+      this.catalog.withProjectWrite(() => {
+        if (results.length)
+          this.catalog.multiSource.saveAnalysisResults(
+            run.id,
+            results,
+            assertPublication,
+          );
+        else assertPublication();
+        this.catalog.multiSource.transitionAnalysisRun(run.id, "completed");
+        this.finishAttempt(job, active, "succeeded", "completed");
+      });
       notify(onProgress, {
         runId: run.id,
         attemptId: job.id,
@@ -528,23 +561,25 @@ export class SourceAnalysisService {
       return this.getRun(run.id);
     } catch (error) {
       // A displaced worker may not finalize another owner's run or attempt.
-      this.assertOwner(run.id, active, false);
       const cancelled =
         active.controller.signal.aborted ||
         (error instanceof Error && error.name === "AbortError");
-      const latest = this.catalog.multiSource.getAnalysisRun(run.id);
-      if (latest && ["queued", "running"].includes(latest.status))
-        this.catalog.multiSource.transitionAnalysisRun(
-          run.id,
+      this.catalog.withProjectWrite(() => {
+        this.assertOwner(run.id, active, false);
+        const latest = this.catalog.multiSource.getAnalysisRun(run.id);
+        if (latest && ["queued", "running"].includes(latest.status))
+          this.catalog.multiSource.transitionAnalysisRun(
+            run.id,
+            cancelled ? "cancelled" : "failed",
+          );
+        this.finishAttempt(
+          job,
+          active,
           cancelled ? "cancelled" : "failed",
+          cancelled ? "cancelled" : "failed",
+          error,
         );
-      this.finishAttempt(
-        job,
-        active,
-        cancelled ? "cancelled" : "failed",
-        cancelled ? "cancelled" : "failed",
-        error,
-      );
+      });
       notify(onProgress, {
         runId: run.id,
         attemptId: job.id,
@@ -780,29 +815,28 @@ export class SourceAnalysisService {
     };
   }
 
-  private startAttempt(run: AnalysisRun, requestId: string): Job {
-    const requestFingerprint = hash(requestId);
-    const priorAttempt = this.catalog
-      .listJobs()
-      .filter((job) => job.attempt?.operationId === run.id)
-      .map((job) => job.attempt!)
-      .sort((a, b) => b.generation - a.generation)[0];
+  private startAttempt(
+    run: AnalysisRun,
+    requestFingerprint: string,
+    generation: number,
+  ): AnalysisJob {
+    this.catalog.multiSource.transitionAnalysisRun(run.id, "running");
     const attempt: JobAttempt = {
       id: `attempt:${randomUUID()}`,
       operationId: run.id,
       operationKind: "analysis-run",
-      generation: (priorAttempt?.generation ?? 0) + 1,
+      generation,
       ownerToken: randomUUID(),
       status: "running",
-      stage: "prepare",
+      stage: "analyze",
       cancelRequested: false,
       requestFingerprint,
       createdAt: new Date().toISOString(),
     };
-    const job: Job = {
+    const job: AnalysisJob = {
       id: attempt.id,
       type: "analysis-run",
-      status: "queued",
+      status: "running",
       progress: 0,
       stage: attempt.stage,
       createdAt: attempt.createdAt,
@@ -814,16 +848,13 @@ export class SourceAnalysisService {
   }
 
   private finishAttempt(
-    job: Job,
+    job: AnalysisJob,
     active: ActiveAttempt,
     status: JobAttempt["status"],
     stage: string,
     error?: unknown,
   ): void {
-    this.assertOwner(job.attempt!.operationId, active, false);
-    const current = this.catalog.listJobs().find(({ id }) => id === job.id);
-    if (!current?.attempt || current.attempt.ownerToken !== active.ownerToken)
-      return;
+    const current = this.assertOwner(job.attempt.operationId, active, false);
     const updated: Job = {
       ...current,
       status:
@@ -865,25 +896,26 @@ export class SourceAnalysisService {
     runId: string,
     active: ActiveAttempt,
     requireRunning = true,
-  ): void {
+  ): AnalysisJob {
     const current = this.active.get(runId);
-    const job = this.catalog
-      .listJobs()
-      .find(({ id }) => id === active.attemptId);
+    const job = this.catalog.getJob(active.attemptId);
     if (
       current !== active ||
       current.ownerToken !== active.ownerToken ||
       !job?.attempt ||
+      job.attempt.operationId !== runId ||
+      job.attempt.operationKind !== "analysis-run" ||
       job.attempt.ownerToken !== active.ownerToken ||
       job.attempt.generation !== active.generation ||
-      (requireRunning &&
-        (job.attempt.status !== "running" || job.attempt.cancelRequested))
+      job.attempt.status !== "running" ||
+      (requireRunning && job.attempt.cancelRequested)
     )
       fail(
         "analysis.resultStale",
         "A stale analysis worker cannot publish results.",
         409,
       );
+    return { ...job, attempt: job.attempt };
   }
 
   private buildResults(
