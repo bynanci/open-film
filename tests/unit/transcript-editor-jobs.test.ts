@@ -139,7 +139,11 @@ function deferred<T>() {
   });
   return { promise, resolve, reject };
 }
-async function fixture(initial?: TranscriptEditorState, initialize = true) {
+async function fixture(
+  initial?: TranscriptEditorState,
+  initialize = true,
+  initialJobs: Job[] = [],
+) {
   vi.useFakeTimers();
   const storage = new Map<string, string>();
   vi.stubGlobal("localStorage", {
@@ -197,7 +201,7 @@ async function fixture(initial?: TranscriptEditorState, initialize = true) {
     asset: { id: "asset", mediaType: "video", uri: "fixture.mp4" },
     active: true,
     clips: [],
-    jobs: [] as Job[],
+    jobs: initialJobs,
   });
   const editor = editorFactory({
     ...vue,
@@ -382,6 +386,45 @@ describe("Remembered correction ownership", () => {
 });
 
 describe("Transcript workspace completed transcription jobs", () => {
+  it("keeps a failed initial read visible when earlier transcription jobs are already complete", async () => {
+    const saved = document("Earlier words", "first");
+    const { editor, api, publish } = await fixture(saved, false, [
+      job("already-finished"),
+    ]);
+    api.transcript.mockRejectedValueOnce(new Error("Initial read failed"));
+    expect(await editor.load()).toBe(false);
+    await editor.updateAncillary();
+    publish(saved, [job("already-finished")]);
+    await editor.poll();
+    expect(api.transcript).toHaveBeenCalledTimes(1);
+    expect(editor.status.value).toBe("failed");
+    expect(editor.state.value).toBeNull();
+    expect(await editor.flush()).toBe(true);
+    expect(api.editTranscript).not.toHaveBeenCalled();
+
+    publish(document("New words", "next"), [
+      job("already-finished"),
+      job("new-completion"),
+    ]);
+    await editor.poll();
+    expect(editor.state.value?.revision).toBe("next");
+    expect(api.transcript).toHaveBeenCalledTimes(2);
+  });
+
+  it("opens an existing transcript once and observes a running job when it finishes", async () => {
+    const saved = document("Existing words", "old");
+    const { editor, api, publish } = await fixture(saved, true, [
+      job("old"),
+      job("live", "running"),
+    ]);
+    await editor.poll();
+    expect(api.transcript).toHaveBeenCalledTimes(1);
+    publish(document("Replacement", "new"), [job("old"), job("live")]);
+    await editor.poll();
+    expect(editor.state.value?.revision).toBe("new");
+    expect(api.transcript).toHaveBeenCalledTimes(2);
+  });
+
   it("uses the parent's shared job snapshot without rereading a large project history", async () => {
     const saved = document("Keep my text", "original");
     const { editor, api, publish } = await fixture(saved);

@@ -147,7 +147,6 @@ let searchTimer: ReturnType<typeof setTimeout> | undefined;
 let searchRead: AbortController | undefined;
 let searchGeneration = 0;
 let ancillaryGeneration = 0;
-const observedCompletedTranscriptions = new Set<string>();
 let completedRefresh: Promise<void> | undefined;
 const searchContext = shallowRef<{
   query: string;
@@ -236,6 +235,14 @@ const transcriptionJobs = computed(() =>
   jobs.value.filter(
     (job) => job.assetId === props.asset.id && job.type === "transcribe",
   ),
+);
+// The initial source read already includes jobs completed before this editor
+// opened. Re-reading for those jobs can hide a failed load or reset the page.
+// Jobs that finish during recovery still need reconciliation afterwards.
+const observedCompletedTranscriptions = new Set(
+  transcriptionJobs.value
+    .filter((job) => job.status === "completed")
+    .map((job) => job.id),
 );
 function time(value: number) {
   const ms = Math.round(Math.max(0, Number.isFinite(value) ? value : 0) * 1000);
