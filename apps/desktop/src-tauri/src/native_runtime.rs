@@ -729,11 +729,27 @@ mod tests {
             let bytes = fs::read(root.join(name)).unwrap();
             json!({"path":name,"sha256":format!("{:x}",Sha256::digest(&bytes)),"size":bytes.len(),"executable":name=="node","component":"synthetic-test-only"})
         }).collect();
-        let manifest = serde_json::to_vec(&json!({"schemaVersion":1,"appVersion":env!("CARGO_PKG_VERSION"),"nodeVersion":"24.14.0","platform":std::env::consts::OS.replace("macos","darwin"),"architecture":std::env::consts::ARCH.replace("x86_64","x64").replace("aarch64","arm64"),"projectSchema":"1.0.0","entries":entries,"files":files,"components":[{"id":"synthetic-test-only"}],"updates":{"mode":"manual","automatic":false,"signatureRequired":true},"optionalCapabilities":{"exiftool":false,"whisper":false},"distribution":{"status":"test-only"}})).unwrap();
+        // Only this synthetic success fixture should reach launch in release tests.
+        let manifest = serde_json::to_vec(&json!({"schemaVersion":1,"appVersion":env!("CARGO_PKG_VERSION"),"nodeVersion":"24.14.0","platform":std::env::consts::OS.replace("macos","darwin"),"architecture":std::env::consts::ARCH.replace("x86_64","x64").replace("aarch64","arm64"),"projectSchema":"1.0.0","entries":entries,"files":files,"components":[{"id":"synthetic-test-only"}],"updates":{"mode":"manual","automatic":false,"signatureRequired":true},"optionalCapabilities":{"exiftool":false,"whisper":false},"distribution":{"status":"reviewed"}})).unwrap();
         let expected = format!("{:x}", Sha256::digest(&manifest));
         fs::write(root.join("runtime-manifest.json"), manifest).unwrap();
         (root, data, expected)
     }
+    #[cfg(all(unix, not(debug_assertions)))]
+    #[test]
+    fn release_rejects_an_unreviewed_runtime_with_a_matching_digest() {
+        let (root, _, _) = verified_shell_fixture("exit 1");
+        let path = root.join("runtime-manifest.json");
+        let mut manifest: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        manifest["distribution"]["status"] = json!("test-only");
+        let bytes = serde_json::to_vec(&manifest).unwrap();
+        let expected = format!("{:x}", Sha256::digest(&bytes));
+        fs::write(&path, bytes).unwrap();
+        let error = verified_entries(&root, &expected, || false).unwrap_err();
+        fs::remove_dir_all(root).unwrap();
+        assert_eq!(error, "runtime.license");
+    }
+
     #[cfg(unix)]
     #[test]
     fn cancels_a_verified_pending_launcher_and_rejects_its_late_ready_message() {
