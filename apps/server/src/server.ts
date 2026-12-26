@@ -1250,6 +1250,9 @@ export async function startServer(options: ServerOptions = {}) {
               : paths(data, "paths", 50);
           const projects = [];
           for (const path of requested) {
+            // The launcher may already have opened a project. Stop before
+            // inspecting another catalog on a disconnected response.
+            if (response.destroyed) return;
             let status = "available";
             try {
               const directory = await lstat(path);
@@ -1263,13 +1266,15 @@ export async function startServer(options: ServerOptions = {}) {
                 }
                 if (status === "available") {
                   const info = await stat(join(path, "project.json"));
+                  if (response.destroyed) return;
                   if (info.size > 16 * 1024 * 1024) status = "invalid";
                   else {
-                    migrateProject(
-                      JSON.parse(
-                        await readFile(join(path, "project.json"), "utf8"),
-                      ),
+                    const contents = await readFile(
+                      join(path, "project.json"),
+                      "utf8",
                     );
+                    if (response.destroyed) return;
+                    migrateProject(JSON.parse(contents));
                     await inspectCatalog(join(path, "database.sqlite"));
                   }
                 }
@@ -1286,7 +1291,7 @@ export async function startServer(options: ServerOptions = {}) {
             }
             projects.push({ path, status });
           }
-          json(response, 200, { projects });
+          if (!response.destroyed) json(response, 200, { projects });
           return;
         }
         if (method === "GET" && route === "/api/project") {

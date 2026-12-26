@@ -1544,7 +1544,6 @@ async function boot() {
     }
     await refreshProject();
     restoreWorkspace(project.value?.id);
-    await refreshRecents();
     if (project.value) {
       storyTitle.value = project.value.title;
       storyTemplate.value = project.value.filmSettings?.templateId ?? "blank";
@@ -1554,7 +1553,7 @@ async function boot() {
       rememberProject();
       await refreshInitialMedia();
       await restoreScriptReviewTarget();
-    }
+    } else void refreshRecents();
   });
   loading.value = false;
   if (
@@ -1635,12 +1634,36 @@ function readRecentProjects(): RecentProject[] {
     return [];
   }
 }
+let recentCheck: AbortController | undefined;
+function cancelRecentCheck() {
+  recentCheck?.abort();
+  recentCheck = undefined;
+}
+watch(
+  loading,
+  (starting) => {
+    if (starting) cancelRecentCheck();
+  },
+  { flush: "sync" },
+);
+onUnmounted(cancelRecentCheck);
 async function refreshRecents() {
-  if (!recentProjects.value.length) return;
+  cancelRecentCheck();
+  if (nativeDisposed || project.value || !recentProjects.value.length) return;
+  // Availability is advisory. Opening a row still performs the normal checks,
+  // even if a slow or disconnected volume has not answered yet.
+  recentProjects.value = recentProjects.value.map((item) => ({
+    ...item,
+    status: "unchecked",
+  }));
+  const controller = new AbortController();
+  recentCheck = controller;
   try {
     const result = await api.projectAvailability(
       recentProjects.value.map((item) => item.path),
+      controller.signal,
     );
+    if (controller.signal.aborted || nativeDisposed || project.value) return;
     recentProjects.value = recentProjects.value.map((item) => ({
       ...item,
       status:
@@ -1649,6 +1672,8 @@ async function refreshRecents() {
     }));
   } catch {
     /* A stored project can still be opened explicitly. */
+  } finally {
+    if (recentCheck === controller) recentCheck = undefined;
   }
 }
 function rememberProject() {
@@ -1672,6 +1697,7 @@ function rememberProject() {
   }
 }
 async function resetProjectView() {
+  cancelRecentCheck();
   outputQuality.value = "standard";
   statusGeneration += 1;
   resetJobView();
@@ -3052,7 +3078,7 @@ async function changeWorkspace() {
     project.value = null;
     projectPath.value = null;
     importOpen.value = false;
-    await refreshRecents();
+    void refreshRecents();
   });
 }
 function lastSourceFolder(uri: string): string {

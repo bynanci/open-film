@@ -1342,13 +1342,13 @@ export const api = {
       `/review/jobs/${encodeURIComponent(jobId)}/batches/${index}/${action}`,
     ),
   workspace: () => request<WorkspaceInfo>("/workspace"),
-  projectAvailability: (paths: string[]) =>
+  projectAvailability: (paths: string[], signal?: AbortSignal) =>
     post<{
       projects: {
         path: string;
         status: "available" | "missing" | "invalid" | "inaccessible";
       }[];
-    }>("/projects/availability", { paths }),
+    }>("/projects/availability", { paths }, signal),
   createProject: (input: CreateFilmInput) =>
     post<{ project: OpenFilmProject; path: string }>("/project/create", input),
   updateProjectTimebase: async (
