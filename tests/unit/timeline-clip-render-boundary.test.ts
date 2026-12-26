@@ -349,9 +349,11 @@ async function mountTimeline(
       : sourceResponse,
   );
   const clipLabels = vi.fn();
+  const laneLabels = vi.fn();
   const locale = vue.ref("en-US");
   const useI18n = () => ({
     t: (key: string, values?: Record<string, unknown>) => {
+      if (key === "editor.beats.clipsLabel") laneLabels(values?.title);
       if (key === "editor.clip.select" || key === "editor.clip.selectLocked")
         clipLabels(key, values);
       return `${locale.value}:${key}:${JSON.stringify(values ?? {})}`;
@@ -677,6 +679,7 @@ async function mountTimeline(
     edited,
     api,
     clipLabels,
+    laneLabels,
     props,
     locale,
     timebaseChange,
@@ -2004,6 +2007,47 @@ describe("Timeline clip render boundary", () => {
     expect(view.clipLabels.mock.calls.length).toBeGreaterThan(0);
     expect(JSON.stringify(state)).toBe(before);
     expect(view.api.editor).toHaveBeenCalledTimes(1);
+    view.assertReadOnly();
+  });
+
+  it("updates only affected beat lanes on selection and keeps the selected clip independent of the beat inspector", async () => {
+    const view = await mountTimeline();
+    const lanes = () =>
+      new Set(view.laneLabels.mock.calls.map(([title]) => title));
+    expect(lanes().size).toBe(10);
+    view.laneLabels.mockClear();
+    await view.click(1);
+    expect(lanes()).toEqual(new Set(["Beat 0"]));
+    view.laneLabels.mockClear();
+    await view.click(50);
+    expect(lanes()).toEqual(new Set(["Beat 0", "Beat 1"]));
+    expect(view.button(50).props["aria-pressed"]).toBe(true);
+    const headings = flatten(view.root).filter((item) =>
+      hasClass(item, "editor-beat-heading"),
+    );
+    (headings[3]!.props.onClick as () => void)();
+    await settle();
+    expect(hasClass(headings[3]!.parent!, "selected")).toBe(true);
+    expect(view.button(50).props["aria-pressed"]).toBe(true);
+    view.laneLabels.mockClear();
+    view.props.jobs = [];
+    await settle();
+    expect(view.laneLabels).not.toHaveBeenCalled();
+    view.assertReadOnly();
+  });
+
+  it("keeps unassigned clips selectable in their own lane", async () => {
+    const state = fixture(4);
+    const clips = state.composition.tracks[0]!.clips;
+    delete clips[1]!.beatId;
+    clips[2]!.beatId = "no-longer-in-story";
+    const view = await mountTimeline(state);
+    for (const i of [1, 2, 3]) {
+      await view.click(i);
+      expect(
+        view.buttons().filter((item) => item.props["aria-pressed"]),
+      ).toEqual([view.button(i)]);
+    }
     view.assertReadOnly();
   });
 

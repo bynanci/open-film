@@ -71,7 +71,7 @@ import {
 } from "../composables/useTimelineEditor";
 import { api } from "../api";
 import Icon from "./Icon.vue";
-import TimelineClip from "./TimelineClip.vue";
+import TimelineBeat from "./TimelineBeat.vue";
 import SourceDetails from "./SourceDetails.vue";
 import PrecisionEditor from "./PrecisionEditor.vue";
 import RecordMonitor from "./RecordMonitor.vue";
@@ -6050,73 +6050,25 @@ onBeforeUnmount(() => {
             tabindex="0"
             :aria-label="t('editor.beats.timeline')"
           >
-            <section
+            <TimelineBeat
               v-for="(group, index) in groups"
               :key="group.id"
-              class="editor-beat"
-              :class="{
-                selected: selectedBeatId === group.id,
-                'editor-beat-empty': !group.clips.length,
-              }"
-              :aria-label="t('editor.beats.beatLabel', { title: group.title })"
-            >
-              <button
-                class="editor-beat-heading"
-                :title="group.title"
-                :aria-label="
-                  t('editor.beats.editLabel', { title: group.title })
-                "
-                @click="chooseBeat(group.id)"
-              >
-                <span class="editor-beat-number">{{
-                  formatNumber(index + 1, { minimumIntegerDigits: 2 })
-                }}</span
-                ><span class="editor-beat-copy"
-                  ><strong>{{ group.title }}</strong
-                  ><small :title="group.intent">{{
-                    group.intent || t("editor.beats.intentHint")
-                  }}</small></span
-                ><span class="editor-beat-time"
-                  >{{ duration(group.duration)
-                  }}<small>{{
-                    t(
-                      "editor.beats.clipCount",
-                      { count: formatNumber(group.clips.length) },
-                      group.clips.length,
-                    )
-                  }}</small></span
-                >
-              </button>
-              <div
-                class="editor-clip-lane"
-                role="group"
-                :aria-label="
-                  t('editor.beats.clipsLabel', { title: group.title })
-                "
-              >
-                <TimelineClip
-                  v-for="clip in group.clips"
-                  :key="clip.id"
-                  :clip="clip"
-                  :selected="selectedClipId === clip.id"
-                  :asset-name="assetMap.get(clip.assetId)?.name"
-                  :thumbnail-src="
-                    assetMap.get(clip.assetId)?.thumbnailUri
-                      ? thumbnailUrl(clip.assetId)
-                      : undefined
-                  "
-                  :media-type="assetMap.get(clip.assetId)?.mediaType"
-                  :source-status="sourceStatuses?.[clip.assetId]?.status"
-                  @select="chooseClip"
-                  @drag-start="startClipDrag"
-                  @drag-end="endClipDrag"
-                  @drop="drop"
-                />
-                <p v-if="!group.clips.length" class="editor-note">
-                  {{ t("editor.beats.empty") }}
-                </p>
-              </div>
-            </section>
+              :group="group"
+              :index="index"
+              :selected="selectedBeatId === group.id"
+              :selected-clip-id="
+                selectedClip && group.clips.includes(selectedClip)
+                  ? selectedClipId
+                  : undefined
+              "
+              :asset-map="assetMap"
+              :source-statuses="sourceStatuses"
+              @choose-beat="chooseBeat"
+              @select="chooseClip"
+              @drag-start="startClipDrag"
+              @drag-end="endClipDrag"
+              @drop="drop"
+            />
             <section
               class="editor-caption-lane"
               :aria-label="t('editor.captions.timeline')"
