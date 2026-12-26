@@ -4,48 +4,57 @@
   "purpose": "CI test-tool admission; no runtime redistribution approval.",
   "replaces": {
     "formula": "ffmpeg-full",
-    "packageVersion": "9.0.2_1",
-    "formulaSha256": "2cc3ffea0ad8bc1c135e3506717207d82f07fe242672dd4403ce41081ba55a8a",
-    "bottleSha256": "ace8d43d3be69e4a2b1203ad584970f63a39eb38e4f842b224991a27f126573c",
-    "manifestSha256": "889312d5673d64fd1e560c221cc98566aaed92f786c14d022c60632c32cdecf2",
+    "packageVersion": "9.0.2_3",
+    "formulaSha256": "8d8bf3817e76df43e02c1028666c87bf71220edc19357e88645fab47fab52894",
+    "bottleSha256": "64d139fb62d60e85fd92874bbc63a147db212c9db4658e08ca8ec538ef8059f5",
+    "manifestSha256": "9e342a981161284a92efd02c4d7dc7bfa9947091718bbc1a13e157032bfe0b86",
     "previousReplacement": {
-      "formula": "ffmpeg",
+      "formula": "ffmpeg-full",
       "packageVersion": "9.0.2_1",
-      "formulaSha256": "1f3e7264a319af3096a9487b6847cf8dc1f888c7798a66b5f91bde1459a7a421",
-      "bottleSha256": "65ba8ccb4778a0554346f416cd9a64c6cce2f92c7af5effb48deb6b757f01678",
-      "observedRunId": "41098660221"
+      "formulaSha256": "2cc3ffea0ad8bc1c135e3506717207d82f07fe242672dd4403ce41081ba55a8a",
+      "bottleSha256": "ace8d43d3be69e4a2b1203ad584970f63a39eb38e4f842b224991a27f126573c",
+      "manifestSha256": "889312d5673d64fd1e560c221cc98566aaed92f786c14d022c60632c32cdecf2",
+      "previousReplacement": {
+        "formula": "ffmpeg",
+        "packageVersion": "9.0.2_1",
+        "formulaSha256": "1f3e7264a319af3096a9487b6847cf8dc1f888c7798a66b5f91bde1459a7a421",
+        "bottleSha256": "65ba8ccb4778a0554346f416cd9a64c6cce2f92c7af5effb48deb6b757f01678",
+        "observedRunId": "41098660221"
+      },
+      "observedRunId": "44073895574",
+      "observedFailure": "Exact formula/bottle admission rejected live Homebrew metadata before rendering; old runtime results remain historical."
     },
-    "observedRunId": "44073895574",
-    "observedFailure": "Exact formula/bottle admission rejected live Homebrew metadata before rendering; old runtime results remain historical."
+    "observedRunId": "48994090571",
+    "observedFailure": "Homebrew offered FFmpeg 9.1 before the revision 1 rebuild. The previous 9.0.2_3 pin rejected its formula and bottle before installation."
   },
   "formula": {
     "name": "ffmpeg-full",
-    "packageVersion": "9.0.2_3",
-    "revision": 3,
-    "reviewCommit": "129d0424414469583477054264c980ed7131c9e7",
-    "reviewSha256": "8d8bf3817e76df43e02c1028666c87bf71220edc19357e88645fab47fab52894",
-    "buildCommit": "c2288d72234fda4a55c1a5ad26ee8ab43fa08117",
-    "buildSha256": "50c2107157673bd582668e5e7541cea143aaf9ff329579ad4a1ad49e8022edce",
-    "embeddedRecipeSha256": "fa826d5410ca7882cfdd35755fc240da085aabe45ebcf37ebf5f2bc00200f5db",
-    "sourceUrl": "https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz",
-    "sourceSha256": "8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e",
+    "packageVersion": "9.1_1",
+    "revision": 1,
+    "reviewCommit": "cd48aced257a14dcfba6edeace0dad33bd9c8773",
+    "reviewSha256": "58f22e8ced109d092d3d30de3d0b76c250845434823effb3d303ba6f78fd6709",
+    "buildCommit": "3807c8fb118c77be3c7db8b4ff9075aba10c8678",
+    "buildSha256": "54936443870bec9e2cd1c856ea76e7d3ed71279ffb824d4a609d3686aca59e49",
+    "embeddedRecipeSha256": "7e63d3ec3d59779a76b5eb9436bb1ecd6281395cca2ee778c858e56c8364f589",
+    "sourceUrl": "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz",
+    "sourceSha256": "1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433",
     "license": "GPL-3.0-or-later",
     "recipeComparison": "Both reviewed and manifest-source formulae match the embedded recipe exactly after removal of generated bottle blocks.",
-    "revisionChanges": "FFmpeg source and configure flags unchanged from 9.0.2_1; formula revisions rebuild against jpeg-xl 0.13.0 and ggml 1.0.0. Formula additionally denies network access during build."
+    "revisionChanges": "Upgrade FFmpeg 9.0.2_3 to 9.1_1. The 9.1_1 build retains GPL, version3 and libzimg support."
   },
   "bottle": {
     "tag": "arm64_sequoia",
-    "bytes": 24272752,
-    "sha256": "64d139fb62d60e85fd92874bbc63a147db212c9db4658e08ca8ec538ef8059f5",
-    "manifestSha256": "9e342a981161284a92efd02c4d7dc7bfa9947091718bbc1a13e157032bfe0b86",
-    "manifestBytes": 111868,
+    "bytes": 26216794,
+    "sha256": "48297ed1575aab624a9eea842cbe1b7b9e4c20603059bd92f8b6083a6ef39301",
+    "manifestSha256": "85be93371d2dcab59450dfbd10340ea6b6d3b6ec60567d15a2889d96f1f4269b",
+    "manifestBytes": 135603,
     "upstreamLicense": "GPL-3.0-or-later",
     "licenseTextSha256": {
       "COPYING.GPLv2": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
       "COPYING.GPLv3": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
       "COPYING.LGPLv2.1": "246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30",
       "COPYING.LGPLv3": "da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768",
-      "LICENSE.md": "2e1d16c72fd74e12063776371da757322f8b77589386532f4fd8634bde7de1af"
+      "LICENSE.md": "e6dc72d5665a1ebd6dcc841de59278dad4ca77ecc47b03f1064a55c3e9ea8bb8"
     },
     "binaryRelocationFiles": ["bin/ffmpeg", "bin/ffplay", "bin/ffprobe"],
     "changedPkgConfigFiles": [
@@ -56,24 +65,25 @@
       "lib/pkgconfig/libavutil.pc",
       "lib/pkgconfig/libswresample.pc",
       "lib/pkgconfig/libswscale.pc"
-    ]
+    ],
+    "manifestIndexSha256": "3e1cccddfd5965111bbe28342413b9f8880dc3f853f468cb18f034988a875ce5"
   },
   "selectedMachO": [
     {
       "name": "ffmpeg",
-      "unrelocatedSha256": "5ae79f0fb11684a2da5d51ee49ca33d95bc11dbce6f4f8ca74439fa5a9b4b0d1",
-      "bytes": 492544,
+      "unrelocatedSha256": "b47809998f9567089c46b56bbdc1863e0e2c6a066ca66ce1e16b1fba6ed9481d",
+      "bytes": 510400,
       "architecture": "arm64",
       "minimumMacOS": "15.0.0",
       "sdk": "15.4.0",
       "loadLocations": [
-        "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.0.2_3/lib/libavdevice.63.dylib",
-        "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.0.2_3/lib/libavfilter.12.dylib",
-        "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.0.2_3/lib/libavformat.63.dylib",
-        "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.0.2_3/lib/libavcodec.63.dylib",
-        "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.0.2_3/lib/libswresample.7.dylib",
-        "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.0.2_3/lib/libswscale.10.dylib",
-        "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.0.2_3/lib/libavutil.61.dylib",
+        "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.1_1/lib/libavdevice.63.dylib",
+        "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.1_1/lib/libavfilter.12.dylib",
+        "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.1_1/lib/libavformat.63.dylib",
+        "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.1_1/lib/libavcodec.63.dylib",
+        "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.1_1/lib/libswresample.7.dylib",
+        "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.1_1/lib/libswscale.10.dylib",
+        "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.1_1/lib/libavutil.61.dylib",
         "/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation",
         "/System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox",
         "/System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio",
@@ -82,6 +92,7 @@
         "/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo",
         "/System/Library/Frameworks/CoreMedia.framework/Versions/A/CoreMedia",
         "/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics",
+        "/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit",
         "@@HOMEBREW_PREFIX@@/opt/libxcb/lib/libxcb.1.dylib",
         "@@HOMEBREW_PREFIX@@/opt/libxcb/lib/libxcb-shm.0.dylib",
         "@@HOMEBREW_PREFIX@@/opt/libxcb/lib/libxcb-shape.0.dylib",
@@ -145,33 +156,33 @@
         "@@HOMEBREW_PREFIX@@/opt/libvorbis/lib/libvorbisenc.2.dylib",
         "@@HOMEBREW_PREFIX@@/opt/webp/lib/libwebp.7.dylib",
         "@@HOMEBREW_PREFIX@@/opt/x264/lib/libx264.165.dylib",
-        "@@HOMEBREW_PREFIX@@/opt/x265/lib/libx265.217.dylib",
+        "@@HOMEBREW_PREFIX@@/opt/x265/lib/libx265.224.dylib",
         "@@HOMEBREW_PREFIX@@/opt/xvid/lib/libxvidcore.4.dylib",
         "@@HOMEBREW_PREFIX@@/opt/libsoxr/lib/libsoxr.0.dylib",
         "@@HOMEBREW_PREFIX@@/opt/libx11/lib/libX11.6.dylib",
         "/usr/lib/libc++.1.dylib"
       ],
       "configuration": [
-        "--prefix=/opt/homebrew/Cellar/ffmpeg-full/9.0.2_3 --enable-shared --enable-pthreads --enable-version3 --cc=clang --host-cflags= --host-ldflags= --enable-ffplay --enable-gnutls --enable-gpl --enable-libaom --enable-libaribb24 --enable-libbluray --enable-libdav1d --enable-libharfbuzz --enable-libjxl --enable-libmp3lame --enable-libopus --enable-libplacebo --enable-libqrencode --enable-librav1e --enable-librist --enable-librubberband --enable-libsnappy --enable-libsrt --enable-libssh --enable-libsvtav1 --enable-libtesseract --enable-libtheora --enable-libvidstab --enable-libvmaf --enable-libvorbis --enable-libvpx --enable-libwebp --enable-libx264 --enable-libx265 --enable-libxml2 --enable-libxvid --enable-lzma --enable-libfontconfig --enable-libfreetype --enable-frei0r --enable-libass --enable-libopencore-amrnb --enable-libopencore-amrwb --enable-libopenjpeg --enable-libspeex --enable-libsoxr --enable-libzmq --enable-libzimg --enable-whisper --disable-libjack --disable-indev=jack --enable-videotoolbox --enable-audiotoolbox --enable-neon"
+        "--prefix=/opt/homebrew/Cellar/ffmpeg-full/9.1_1 --enable-shared --enable-pthreads --enable-version3 --cc=clang --host-cflags= --host-ldflags= --enable-ffplay --enable-gnutls --enable-gpl --enable-libaom --enable-libaribb24 --enable-libbluray --enable-libdav1d --enable-libharfbuzz --enable-libjxl --enable-libmp3lame --enable-libopus --enable-libplacebo --enable-libqrencode --enable-librav1e --enable-librist --enable-librubberband --enable-libsnappy --enable-libsrt --enable-libssh --enable-libsvtav1 --enable-libtesseract --enable-libtheora --enable-libvidstab --enable-libvmaf --enable-libvorbis --enable-libvpx --enable-libwebp --enable-libx264 --enable-libx265 --enable-libxml2 --enable-libxvid --enable-lzma --enable-libfontconfig --enable-libfreetype --enable-frei0r --enable-libass --enable-libopencore-amrnb --enable-libopencore-amrwb --enable-libopenjpeg --enable-libspeex --enable-libsoxr --enable-libzmq --enable-libzimg --enable-whisper --disable-libjack --disable-indev=jack --enable-videotoolbox --enable-audiotoolbox --enable-neon"
       ],
       "zscaleNamePresent": false,
       "tonemapNamePresent": false
     },
     {
       "name": "ffprobe",
-      "unrelocatedSha256": "8d7af4dbcf786bf5e3cb4e7802a6e3faae1b0b695f6a10e8bfc9b0e44ee15ee8",
-      "bytes": 303008,
+      "unrelocatedSha256": "f6fd17aef69fd06b9a551a33cd80656a3b50d9c4e82b3a6ec599ca9dfea5fba3",
+      "bytes": 303024,
       "architecture": "arm64",
       "minimumMacOS": "15.0.0",
       "sdk": "15.4.0",
       "loadLocations": [
-        "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.0.2_3/lib/libavdevice.63.dylib",
-        "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.0.2_3/lib/libavfilter.12.dylib",
-        "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.0.2_3/lib/libavformat.63.dylib",
-        "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.0.2_3/lib/libavcodec.63.dylib",
-        "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.0.2_3/lib/libswresample.7.dylib",
-        "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.0.2_3/lib/libswscale.10.dylib",
-        "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.0.2_3/lib/libavutil.61.dylib",
+        "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.1_1/lib/libavdevice.63.dylib",
+        "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.1_1/lib/libavfilter.12.dylib",
+        "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.1_1/lib/libavformat.63.dylib",
+        "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.1_1/lib/libavcodec.63.dylib",
+        "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.1_1/lib/libswresample.7.dylib",
+        "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.1_1/lib/libswscale.10.dylib",
+        "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.1_1/lib/libavutil.61.dylib",
         "/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation",
         "/System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox",
         "/System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio",
@@ -180,6 +191,7 @@
         "/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo",
         "/System/Library/Frameworks/CoreMedia.framework/Versions/A/CoreMedia",
         "/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics",
+        "/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit",
         "@@HOMEBREW_PREFIX@@/opt/libxcb/lib/libxcb.1.dylib",
         "@@HOMEBREW_PREFIX@@/opt/libxcb/lib/libxcb-shm.0.dylib",
         "@@HOMEBREW_PREFIX@@/opt/libxcb/lib/libxcb-shape.0.dylib",
@@ -243,31 +255,31 @@
         "@@HOMEBREW_PREFIX@@/opt/libvorbis/lib/libvorbisenc.2.dylib",
         "@@HOMEBREW_PREFIX@@/opt/webp/lib/libwebp.7.dylib",
         "@@HOMEBREW_PREFIX@@/opt/x264/lib/libx264.165.dylib",
-        "@@HOMEBREW_PREFIX@@/opt/x265/lib/libx265.217.dylib",
+        "@@HOMEBREW_PREFIX@@/opt/x265/lib/libx265.224.dylib",
         "@@HOMEBREW_PREFIX@@/opt/xvid/lib/libxvidcore.4.dylib",
         "@@HOMEBREW_PREFIX@@/opt/libsoxr/lib/libsoxr.0.dylib",
         "@@HOMEBREW_PREFIX@@/opt/libx11/lib/libX11.6.dylib",
         "/usr/lib/libc++.1.dylib"
       ],
       "configuration": [
-        "--prefix=/opt/homebrew/Cellar/ffmpeg-full/9.0.2_3 --enable-shared --enable-pthreads --enable-version3 --cc=clang --host-cflags= --host-ldflags= --enable-ffplay --enable-gnutls --enable-gpl --enable-libaom --enable-libaribb24 --enable-libbluray --enable-libdav1d --enable-libharfbuzz --enable-libjxl --enable-libmp3lame --enable-libopus --enable-libplacebo --enable-libqrencode --enable-librav1e --enable-librist --enable-librubberband --enable-libsnappy --enable-libsrt --enable-libssh --enable-libsvtav1 --enable-libtesseract --enable-libtheora --enable-libvidstab --enable-libvmaf --enable-libvorbis --enable-libvpx --enable-libwebp --enable-libx264 --enable-libx265 --enable-libxml2 --enable-libxvid --enable-lzma --enable-libfontconfig --enable-libfreetype --enable-frei0r --enable-libass --enable-libopencore-amrnb --enable-libopencore-amrwb --enable-libopenjpeg --enable-libspeex --enable-libsoxr --enable-libzmq --enable-libzimg --enable-whisper --disable-libjack --disable-indev=jack --enable-videotoolbox --enable-audiotoolbox --enable-neon"
+        "--prefix=/opt/homebrew/Cellar/ffmpeg-full/9.1_1 --enable-shared --enable-pthreads --enable-version3 --cc=clang --host-cflags= --host-ldflags= --enable-ffplay --enable-gnutls --enable-gpl --enable-libaom --enable-libaribb24 --enable-libbluray --enable-libdav1d --enable-libharfbuzz --enable-libjxl --enable-libmp3lame --enable-libopus --enable-libplacebo --enable-libqrencode --enable-librav1e --enable-librist --enable-librubberband --enable-libsnappy --enable-libsrt --enable-libssh --enable-libsvtav1 --enable-libtesseract --enable-libtheora --enable-libvidstab --enable-libvmaf --enable-libvorbis --enable-libvpx --enable-libwebp --enable-libx264 --enable-libx265 --enable-libxml2 --enable-libxvid --enable-lzma --enable-libfontconfig --enable-libfreetype --enable-frei0r --enable-libass --enable-libopencore-amrnb --enable-libopencore-amrwb --enable-libopenjpeg --enable-libspeex --enable-libsoxr --enable-libzmq --enable-libzimg --enable-whisper --disable-libjack --disable-indev=jack --enable-videotoolbox --enable-audiotoolbox --enable-neon"
       ],
       "zscaleNamePresent": false,
       "tonemapNamePresent": false
     },
     {
-      "name": "libavfilter.12.1.102.dylib",
-      "unrelocatedSha256": "80d649ffa55f46755b705aadca66e0a9400162a9a0992725563e4d8ad7fbdd5f",
-      "bytes": 3414096,
+      "name": "libavfilter.12.8.100.dylib",
+      "unrelocatedSha256": "8add144599a1bc0aeff28666ba5ef9487b5db226e1d5e06b77ee03df50977a98",
+      "bytes": 3499328,
       "architecture": "arm64",
       "minimumMacOS": "15.0.0",
       "sdk": "15.4.0",
       "loadLocations": [
-        "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.0.2_3/lib/libswscale.10.dylib",
-        "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.0.2_3/lib/libavformat.63.dylib",
-        "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.0.2_3/lib/libavcodec.63.dylib",
-        "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.0.2_3/lib/libswresample.7.dylib",
-        "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.0.2_3/lib/libavutil.61.dylib",
+        "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.1_1/lib/libswscale.10.dylib",
+        "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.1_1/lib/libavformat.63.dylib",
+        "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.1_1/lib/libavcodec.63.dylib",
+        "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.1_1/lib/libswresample.7.dylib",
+        "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.1_1/lib/libavutil.61.dylib",
         "/System/Library/Frameworks/OpenGL.framework/Versions/A/OpenGL",
         "/usr/lib/libSystem.B.dylib",
         "/usr/lib/libz.1.dylib",
@@ -331,7 +343,7 @@
         "@@HOMEBREW_PREFIX@@/opt/libvorbis/lib/libvorbisenc.2.dylib",
         "@@HOMEBREW_PREFIX@@/opt/webp/lib/libwebp.7.dylib",
         "@@HOMEBREW_PREFIX@@/opt/x264/lib/libx264.165.dylib",
-        "@@HOMEBREW_PREFIX@@/opt/x265/lib/libx265.217.dylib",
+        "@@HOMEBREW_PREFIX@@/opt/x265/lib/libx265.224.dylib",
         "@@HOMEBREW_PREFIX@@/opt/xvid/lib/libxvidcore.4.dylib",
         "@@HOMEBREW_PREFIX@@/opt/libsoxr/lib/libsoxr.0.dylib",
         "@@HOMEBREW_PREFIX@@/opt/libx11/lib/libX11.6.dylib",
@@ -341,7 +353,7 @@
         "/usr/lib/libobjc.A.dylib"
       ],
       "configuration": [
-        "--prefix=/opt/homebrew/Cellar/ffmpeg-full/9.0.2_3 --enable-shared --enable-pthreads --enable-version3 --cc=clang --host-cflags= --host-ldflags= --enable-ffplay --enable-gnutls --enable-gpl --enable-libaom --enable-libaribb24 --enable-libbluray --enable-libdav1d --enable-libharfbuzz --enable-libjxl --enable-libmp3lame --enable-libopus --enable-libplacebo --enable-libqrencode --enable-librav1e --enable-librist --enable-librubberband --enable-libsnappy --enable-libsrt --enable-libssh --enable-libsvtav1 --enable-libtesseract --enable-libtheora --enable-libvidstab --enable-libvmaf --enable-libvorbis --enable-libvpx --enable-libwebp --enable-libx264 --enable-libx265 --enable-libxml2 --enable-libxvid --enable-lzma --enable-libfontconfig --enable-libfreetype --enable-frei0r --enable-libass --enable-libopencore-amrnb --enable-libopencore-amrwb --enable-libopenjpeg --enable-libspeex --enable-libsoxr --enable-libzmq --enable-libzimg --enable-whisper --disable-libjack --disable-indev=jack --enable-videotoolbox --enable-audiotoolbox --enable-neon"
+        "--prefix=/opt/homebrew/Cellar/ffmpeg-full/9.1_1 --enable-shared --enable-pthreads --enable-version3 --cc=clang --host-cflags= --host-ldflags= --enable-ffplay --enable-gnutls --enable-gpl --enable-libaom --enable-libaribb24 --enable-libbluray --enable-libdav1d --enable-libharfbuzz --enable-libjxl --enable-libmp3lame --enable-libopus --enable-libplacebo --enable-libqrencode --enable-librav1e --enable-librist --enable-librubberband --enable-libsnappy --enable-libsrt --enable-libssh --enable-libsvtav1 --enable-libtesseract --enable-libtheora --enable-libvidstab --enable-libvmaf --enable-libvorbis --enable-libvpx --enable-libwebp --enable-libx264 --enable-libx265 --enable-libxml2 --enable-libxvid --enable-lzma --enable-libfontconfig --enable-libfreetype --enable-frei0r --enable-libass --enable-libopencore-amrnb --enable-libopencore-amrwb --enable-libopenjpeg --enable-libspeex --enable-libsoxr --enable-libzmq --enable-libzimg --enable-whisper --disable-libjack --disable-indev=jack --enable-videotoolbox --enable-audiotoolbox --enable-neon"
       ],
       "zscaleNamePresent": true,
       "tonemapNamePresent": true
@@ -372,9 +384,9 @@
     },
     {
       "name": "ca-certificates",
-      "buildPackageVersion": "2026-11-05",
+      "buildPackageVersion": "2026-12-03",
       "declaredDirectly": false,
-      "buildBottleSha256": "8a5a35e1a3223e6bc6ca7c853e0ac3d2568de2cc329b61688682bdf57165dab9",
+      "buildBottleSha256": "e1aab6afe1de59785c1f8ae904b26146abab439ff21954bc3bca35002c5b2eac",
       "upstreamSbomLicenseConcluded": "MPL-2.0"
     },
     {
@@ -393,9 +405,9 @@
     },
     {
       "name": "dav1d",
-      "buildPackageVersion": "1.5.4",
+      "buildPackageVersion": "1.5.5",
       "declaredDirectly": true,
-      "buildBottleSha256": "5f573db161c0685ba7e8d27bd3b6a494e6952e47c7c99355a0d090b253b566af",
+      "buildBottleSha256": "fb6c682102acf636d05f80ce535e9dbc3963d3940051c27fb1c51dd526b4a125",
       "upstreamSbomLicenseConcluded": "BSD-2-Clause"
     },
     {
@@ -407,9 +419,9 @@
     },
     {
       "name": "fontconfig",
-      "buildPackageVersion": "2.18.3",
+      "buildPackageVersion": "2.18.4",
       "declaredDirectly": true,
-      "buildBottleSha256": "a5f5df5f8d02e8a5b2587cac464c7bd45128447da06b7ab39938a9645982ef49",
+      "buildBottleSha256": "cec32d9ebf57d27a1c7e7b306d6fa3fdbbaeccfeec06d14ab5a6d46662b1820b",
       "upstreamSbomLicenseConcluded": "HPND-sell-variant AND Unicode-3.0 AND MIT-Modern-Variant AND MIT AND LicenseRef-Homebrew-public-domain"
     },
     {
@@ -421,9 +433,9 @@
     },
     {
       "name": "frei0r",
-      "buildPackageVersion": "3.7.1",
+      "buildPackageVersion": "3.9.0",
       "declaredDirectly": true,
-      "buildBottleSha256": "a52ae8e900b7ad897f674979afbd097894820d669ab27df5c3db7a179bc20561",
+      "buildBottleSha256": "a6f57f9a7f3dd80b95e429960c7a59b11ed9f696717fca9d714ab808a8644698",
       "upstreamSbomLicenseConcluded": "GPL-2.0-or-later"
     },
     {
@@ -442,9 +454,9 @@
     },
     {
       "name": "ggml",
-      "buildPackageVersion": "1.0.0",
+      "buildPackageVersion": "1.2.0",
       "declaredDirectly": true,
-      "buildBottleSha256": "d554c59c2a99d5b50010f7b4ba34dd0934b229768f24011975e8dff9bca7af3b",
+      "buildBottleSha256": "8273dadb1c28d0033cd5ea418c51782a018ca4c792be3c04f142619239f1678b",
       "upstreamSbomLicenseConcluded": "MIT"
     },
     {
@@ -456,9 +468,9 @@
     },
     {
       "name": "glib",
-      "buildPackageVersion": "2.90.1",
+      "buildPackageVersion": "2.90.2",
       "declaredDirectly": false,
-      "buildBottleSha256": "ce9568a335281cb6bd12c48fd89d7a118a046f9df16761c120826fdae116e468",
+      "buildBottleSha256": "dd40f39cd7e7f58755022628bd75ff0a38fc18b92090339a99251f006cec2c15",
       "upstreamSbomLicenseConcluded": "LGPL-2.1-or-later"
     },
     {
@@ -470,9 +482,9 @@
     },
     {
       "name": "gnutls",
-      "buildPackageVersion": "3.8.13_2",
+      "buildPackageVersion": "3.8.14",
       "declaredDirectly": true,
-      "buildBottleSha256": "0c8ba0cb42636a98b28a2c173b33c4298a286972a9838d27602f0bbc860acdbb",
+      "buildBottleSha256": "0f91625c5ac8e6d4542de6eb8b484fa78074dc9b23c01afa7471cd08f2d9791f",
       "upstreamSbomLicenseConcluded": "LGPL-2.1-or-later AND GPL-3.0-only"
     },
     {
@@ -484,9 +496,9 @@
     },
     {
       "name": "harfbuzz",
-      "buildPackageVersion": "15.1.0",
+      "buildPackageVersion": "15.2.0",
       "declaredDirectly": true,
-      "buildBottleSha256": "91c3542c8e6b0e7b1b35af3d24118a0c3f2fd29cef8013e279861ae8f108547d",
+      "buildBottleSha256": "2ff0502456c4f74bed13cba420f13e25e4ddf511f91259958eeda940df48475e",
       "upstreamSbomLicenseConcluded": "MIT"
     },
     {
@@ -533,9 +545,9 @@
     },
     {
       "name": "lame",
-      "buildPackageVersion": "4.0",
+      "buildPackageVersion": "4.1",
       "declaredDirectly": true,
-      "buildBottleSha256": "552d24d56ff0d3255e9a3519a368d0ce45de86b5b2967b338209c1a22cd12969",
+      "buildBottleSha256": "e8734fa6582fcb12a485d7dcbdaded755d8b010d3b4b304b7ad5c3c54ad4952e",
       "upstreamSbomLicenseConcluded": "LGPL-2.0-or-later"
     },
     {
@@ -582,9 +594,9 @@
     },
     {
       "name": "libdeflate",
-      "buildPackageVersion": "1.26",
+      "buildPackageVersion": "1.27",
       "declaredDirectly": false,
-      "buildBottleSha256": "f1660f8edad35044cecaa50b957048b3f2933f238c0970531db6bb5fddb09cc6",
+      "buildBottleSha256": "5f6f58850d6a03b085349cbe34287dff12a03fcf7e0b0f4658c93d604af87a90",
       "upstreamSbomLicenseConcluded": "MIT"
     },
     {
@@ -596,9 +608,9 @@
     },
     {
       "name": "libmicrohttpd",
-      "buildPackageVersion": "1.0.10",
+      "buildPackageVersion": "1.0.11",
       "declaredDirectly": false,
-      "buildBottleSha256": "6a0394a2fc518aeb47f03be4db534c0413958334cc2602358e67d14266a2ea5f",
+      "buildBottleSha256": "e0da7cfb9ae55936c7573c4b0a8d6d5910363e447822d6ec257e3849dcaf99cb",
       "upstreamSbomLicenseConcluded": "LGPL-2.1-or-later"
     },
     {
@@ -610,9 +622,9 @@
     },
     {
       "name": "libomp",
-      "buildPackageVersion": "23.1.5",
+      "buildPackageVersion": "23.1.7",
       "declaredDirectly": false,
-      "buildBottleSha256": "2d0ef3890bcb061641c46bc3e52addc7d85627977a4dcd94938ccbd29774b9f0",
+      "buildBottleSha256": "fb1add8ed517bc2a4af1e2e370f88dadb1fb89e453d9869bb875e9a9b2134ad5",
       "upstreamSbomLicenseConcluded": "MIT"
     },
     {
@@ -631,9 +643,9 @@
     },
     {
       "name": "librist",
-      "buildPackageVersion": "0.2.20",
+      "buildPackageVersion": "0.2.21",
       "declaredDirectly": true,
-      "buildBottleSha256": "eb3efefc1292c5e105f3fa8e585d229a5cd9b853f97603acbbe26445faafe342",
+      "buildBottleSha256": "81b5dbb422327d14f6bd0d876f381a29754dc94af8af9a3c5ad058060532070a",
       "upstreamSbomLicenseConcluded": "BSD-2-Clause"
     },
     {
@@ -701,9 +713,9 @@
     },
     {
       "name": "libunibreak",
-      "buildPackageVersion": "8.0",
+      "buildPackageVersion": "8.0.1",
       "declaredDirectly": false,
-      "buildBottleSha256": "fdd04ab1291384622b07b5409786fd297ddb2ceec4715074f9f35c807649ff50",
+      "buildBottleSha256": "840390fa9037b1a870aa8c703a8040c137b2699eb80a59f207b1548b4e2d7a04",
       "upstreamSbomLicenseConcluded": "Zlib"
     },
     {
@@ -792,9 +804,9 @@
     },
     {
       "name": "llama.cpp",
-      "buildPackageVersion": "0.9.0_1",
+      "buildPackageVersion": "1.1.1",
       "declaredDirectly": false,
-      "buildBottleSha256": "8f3a536136dbc5080749aa9cffa1a64e0d83160dadd89ef3f5d67ca06adc8d72",
+      "buildBottleSha256": "cf4828e3eab24210df3c9488330e8b4e1b2f59c09d8665c15017d9acf632253f",
       "upstreamSbomLicenseConcluded": "MIT"
     },
     {
@@ -813,9 +825,9 @@
     },
     {
       "name": "mpg123",
-      "buildPackageVersion": "1.33.7",
+      "buildPackageVersion": "1.34.1",
       "declaredDirectly": false,
-      "buildBottleSha256": "80869bcfed43252f222be16fd652b8e691cb4a144778681853ed76e1d45a7143",
+      "buildBottleSha256": "1321f639d916fffc2475b9f08eaf8b40676032677c23e284e691de6a7fc3fd17",
       "upstreamSbomLicenseConcluded": "LGPL-2.1-only"
     },
     {
@@ -834,9 +846,9 @@
     },
     {
       "name": "openexr",
-      "buildPackageVersion": "3.5.4",
+      "buildPackageVersion": "3.5.5",
       "declaredDirectly": false,
-      "buildBottleSha256": "5b674285b4bc5afe8d2f8904fd600970ae461fd544f7819aaebf836f4b63ff34",
+      "buildBottleSha256": "a46bcebe989ec649e36d8c6fb0e7f5f1b851114a49de43d07db33bf71f4e3160",
       "upstreamSbomLicenseConcluded": "BSD-3-Clause"
     },
     {
@@ -855,9 +867,9 @@
     },
     {
       "name": "openssl@4",
-      "buildPackageVersion": "4.1.0",
+      "buildPackageVersion": "4.1.1",
       "declaredDirectly": false,
-      "buildBottleSha256": "6fcbad388ef13f6f9481e91676e2ec1b49f0a3dbd473e838297a3c8850283978",
+      "buildBottleSha256": "5113ce59c9aa7434c1bc3fd30e0c6d8d37454e345d1dba5fbe2d0492a88fc8b9",
       "upstreamSbomLicenseConcluded": "Apache-2.0"
     },
     {
@@ -876,9 +888,9 @@
     },
     {
       "name": "pango",
-      "buildPackageVersion": "1.58.2",
+      "buildPackageVersion": "1.59.0",
       "declaredDirectly": false,
-      "buildBottleSha256": "4fa58f7090be47c43b3d7411aa961bd0a67cf84850554f08eb7b0a41cab0b0e9",
+      "buildBottleSha256": "5b6ff64dcceaf3e971b903dce9b9e0eba6eb44da3092159ea334237b10d27761",
       "upstreamSbomLicenseConcluded": "LGPL-2.0-or-later"
     },
     {
@@ -918,23 +930,23 @@
     },
     {
       "name": "sdl2-compat",
-      "buildPackageVersion": "2.32.74",
+      "buildPackageVersion": "2.32.76",
       "declaredDirectly": true,
-      "buildBottleSha256": "0051ded084f7a73374bffe09df4cd6a0e70ccee6b3337a5843c152111bc01c28",
+      "buildBottleSha256": "ee8bc75ce84d5185e1ae78202048738106c03d93536b367d72c9d2c82cac86f8",
       "upstreamSbomLicenseConcluded": "Zlib"
     },
     {
       "name": "sdl3",
-      "buildPackageVersion": "3.4.20",
+      "buildPackageVersion": "3.4.22",
       "declaredDirectly": false,
-      "buildBottleSha256": "c1b7b92cbf6446d1f3a228accd9d158c12742b39fadc8431b3624233bcadd202",
+      "buildBottleSha256": "5182bf06d7f654fb53beac1902c8e681a7d4929243d6f0d4ec71e806813896e1",
       "upstreamSbomLicenseConcluded": "Zlib"
     },
     {
       "name": "shaderc",
-      "buildPackageVersion": "2026.4",
+      "buildPackageVersion": "2026.5",
       "declaredDirectly": false,
-      "buildBottleSha256": "1313ffbae9ac1559f7160cc89657ecd5fc324895ff46e15a4bd198ec3bbebec0",
+      "buildBottleSha256": "30d5ab5629449818562e3b09e75e545978a2111ec7074e3b9fc3af2e44a89d62",
       "upstreamSbomLicenseConcluded": "Apache-2.0"
     },
     {
@@ -967,9 +979,9 @@
     },
     {
       "name": "tesseract",
-      "buildPackageVersion": "5.5.4",
+      "buildPackageVersion": "5.5.5",
       "declaredDirectly": true,
-      "buildBottleSha256": "162eaadab1881452c05f8241590594f16f8b79276625d3058eb80f24cd6baad4",
+      "buildBottleSha256": "14d926e272b15e66c191a55f51a142b5bee5c4174dea1ad5f37bbd37468ee850",
       "upstreamSbomLicenseConcluded": "Apache-2.0"
     },
     {
@@ -1002,9 +1014,9 @@
     },
     {
       "name": "whisper.cpp",
-      "buildPackageVersion": "1.9.5_1",
+      "buildPackageVersion": "1.9.6",
       "declaredDirectly": true,
-      "buildBottleSha256": "6928249d28f1855323280f9a8fe3963a9703814878a7f7345d6e4e2ca7394f59",
+      "buildBottleSha256": "0e028d24f8e0a5d7bf7f8167d81d6034458228dbe75fc17e1a1ed1e07390efa4",
       "upstreamSbomLicenseConcluded": "MIT"
     },
     {
@@ -1016,7 +1028,7 @@
     },
     {
       "name": "x265",
-      "buildPackageVersion": "4.3",
+      "buildPackageVersion": "4.4",
       "declaredDirectly": true,
       "buildBottleSha256": "18e89a5822e2f4f91f919c5bf2fbac31433a561c48174fc15e13b4911a1232ac",
       "upstreamSbomLicenseConcluded": "GPL-2.0-or-later"
@@ -1037,9 +1049,9 @@
     },
     {
       "name": "xz",
-      "buildPackageVersion": "5.8.4",
+      "buildPackageVersion": "5.8.5",
       "declaredDirectly": true,
-      "buildBottleSha256": "c2724c0db0398134694b8366d30d14f4de376115fb54c559c331d5fd0474af76",
+      "buildBottleSha256": "b0519a63e2489668884ccf7260a35a8357f65c72b44659ef993f424bcdd428bd",
       "upstreamSbomLicenseConcluded": "0BSD AND GPL-2.0-or-later"
     },
     {
@@ -1058,9 +1070,9 @@
     },
     {
       "name": "zstd",
-      "buildPackageVersion": "1.5.7_1",
+      "buildPackageVersion": "1.6.0",
       "declaredDirectly": false,
-      "buildBottleSha256": "d72adf48460a8384b256f88061cd7b9df4977df7fa2e0794051d427db754a565",
+      "buildBottleSha256": "7c49194de54641895c5c965446472552d4619e30170eb8fd9d10eef223919730",
       "upstreamSbomLicenseConcluded": "(BSD-3-Clause OR GPL-2.0-only) AND BSD-2-Clause AND MIT"
     }
   ]

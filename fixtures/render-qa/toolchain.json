@@ -59,15 +59,15 @@
       "licenseProvenance": "Ubuntu Noble universe authenticated package metadata; retain /usr/share/doc/ffmpeg/copyright and actual package/library identities."
     },
     "darwin-arm64": {
-      "version": "9.0.2",
+      "version": "9.1",
       "formula": "ffmpeg-full",
-      "revision": 3,
-      "packageVersion": "9.0.2_3",
-      "formulaCommit": "129d0424414469583477054264c980ed7131c9e7",
-      "formulaSha256": "8d8bf3817e76df43e02c1028666c87bf71220edc19357e88645fab47fab52894",
+      "revision": 1,
+      "packageVersion": "9.1_1",
+      "formulaCommit": "cd48aced257a14dcfba6edeace0dad33bd9c8773",
+      "formulaSha256": "58f22e8ced109d092d3d30de3d0b76c250845434823effb3d303ba6f78fd6709",
       "bottleTag": "arm64_sequoia",
-      "url": "https://ghcr.io/v2/homebrew/core/ffmpeg-full/blobs/sha256:64d139fb62d60e85fd92874bbc63a147db212c9db4658e08ca8ec538ef8059f5",
-      "sha256": "64d139fb62d60e85fd92874bbc63a147db212c9db4658e08ca8ec538ef8059f5",
+      "url": "https://ghcr.io/v2/homebrew/core/ffmpeg-full/blobs/sha256:48297ed1575aab624a9eea842cbe1b7b9e4c20603059bd92f8b6083a6ef39301",
+      "sha256": "48297ed1575aab624a9eea842cbe1b7b9e4c20603059bd92f8b6083a6ef39301",
       "format": "homebrew-bottle",
       "maxBytes": 134217728,
       "licenseProvenance": "Homebrew fixed ffmpeg-full formula declares GPL-3.0-or-later and enables libzimg; retained bottle GPL/LGPL texts and shared dependencies are CI prerequisites, not runtime redistribution approval."

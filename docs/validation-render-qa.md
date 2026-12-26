@@ -556,3 +556,29 @@ real-symlink probe exercised the default resolver and rejected an escaping or
 missing opt target; it records `macOSExecuted: false`. TypeScript/Vue, scoped
 ESLint and formatting passed. The new exact PR head must still execute the
 complete macOS admission and render suites before integration.
+
+## macOS render QA tool review — 2026-12-26
+
+The [macOS run for PR 177](https://github.com/bynanci/open-film/actions/runs/51949984645/job/160619512717)
+observed a new ARM64 bottle with revision 1 and SHA-256 starting
+`48297ed1575a`. The 9.0.2_3 pin correctly stopped installation. The diagnostic
+also dropped the upstream two-component version. All three stages now read
+`9.1` as published, including the hosted evidence validator. An admission
+for `9.1` rejects `9.10`, `9.1.0` and a different package revision.
+
+The [static review](https://github.com/bynanci/open-film/blob/main/fixtures/render-qa/darwin-ffmpeg-full-review.json)
+records Homebrew `ffmpeg-full` 9.1_1 for macOS 15 ARM64. On Linux we matched
+the formula checksum to Homebrew metadata, the registry index to the formula,
+the Sequoia manifest to the index and the 26,216,794-byte bottle to both the
+manifest and formula. The build and review recipes matched the embedded one
+after removing the generated bottle blocks. The manifest SBOM supplied 102
+runtime dependency identities, including 47 direct dependencies. Each matched
+the build inventory by package name and version. The review records the new
+upstream LICENSE.md hash and the unchanged GPL and LGPL texts.
+
+The unrelocated ffmpeg, ffprobe and libavfilter binaries target macOS 15 and
+retain GPL, version3 and libzimg support. The filter library contains both
+zscale and tonemap. This static inventory concerns the CI test tool only.
+Hosted macOS still has to measure actual installed dependencies, linkage,
+executable identities and decoded output on each candidate. Installer
+redistribution remains subject to the separate release review.

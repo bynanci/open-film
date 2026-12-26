@@ -356,32 +356,47 @@ it("matches exact tool/version boundaries rather than accepting prefix lookalike
       /version/u,
     );
 });
+it("checks both components of a major.minor FFmpeg release without assuming patch zero", () => {
+  for (const tool of ["ffmpeg", "ffprobe"] as const) {
+    const banner = `${tool} version 9.1 Copyright (c) the FFmpeg developers`;
+    expect(admitToolVersion(tool, banner, "9.1")).toBe(banner);
+    for (const version of ["9", "9.10", "9.1.0", "9.1.", "9.1x", "9.1.2.3"]) {
+      expect(() =>
+        admitToolVersion(tool, `${tool} version ${version}`, "9.1"),
+      ).toThrow(/version/u);
+    }
+  }
+});
 function formula() {
   return {
     formulae: [
       {
         name: "ffmpeg-full",
         tap: "homebrew/core",
-        versions: { stable: "9.0.2" },
-        revision: 3,
+        versions: { stable: "9.1" },
+        revision: 1,
         license: "GPL-3.0-or-later",
         bottle: {
           stable: {
             files: {
               arm64_sequoia: {
                 sha256:
-                  "64d139fb62d60e85fd92874bbc63a147db212c9db4658e08ca8ec538ef8059f5",
+                  "48297ed1575aab624a9eea842cbe1b7b9e4c20603059bd92f8b6083a6ef39301",
               },
             },
           },
         },
-        installed: [{ version: "9.0.2_3", poured_from_bottle: true }],
+        installed: [{ version: "9.1_1", poured_from_bottle: true }],
       },
     ],
   };
 }
 it("admits the exact Homebrew formula/bottle and installed identity", () => {
   expect(() => admitBrewFormula(formula(), true)).not.toThrow();
+  const firstRelease = formula();
+  firstRelease.formulae[0]!.revision = 0;
+  firstRelease.formulae[0]!.installed[0]!.version = "9.1";
+  expect(() => admitBrewFormula(firstRelease, false)).toThrow(/Homebrew/u);
   for (const change of [
     (data: ReturnType<typeof formula>) => {
       data.formulae[0]!.name = "ffmpeg";
@@ -398,7 +413,7 @@ it("admits the exact Homebrew formula/bottle and installed identity", () => {
       );
     },
     (data: ReturnType<typeof formula>) => {
-      data.formulae[0]!.installed[0]!.version = "9.0.2";
+      data.formulae[0]!.installed[0]!.version = "9.1";
     },
     (data: ReturnType<typeof formula>) => {
       data.formulae[0]!.installed[0]!.poured_from_bottle = false;
@@ -412,10 +427,11 @@ it("admits the exact Homebrew formula/bottle and installed identity", () => {
 
 it("rejects the historical Homebrew revision even when all its old identities agree", () => {
   const historical = formula();
-  historical.formulae[0]!.revision = 1;
-  historical.formulae[0]!.installed[0]!.version = "9.0.2_1";
+  historical.formulae[0]!.versions.stable = "9.0.2";
+  historical.formulae[0]!.revision = 3;
+  historical.formulae[0]!.installed[0]!.version = "9.0.2_3";
   historical.formulae[0]!.bottle.stable.files.arm64_sequoia.sha256 =
-    "ace8d43d3be69e4a2b1203ad584970f63a39eb38e4f842b224991a27f126573c";
+    "64d139fb62d60e85fd92874bbc63a147db212c9db4658e08ca8ec538ef8059f5";
   expect(() => admitBrewFormula(historical, false)).toThrow(/Homebrew/u);
   expect(() => admitBrewFormula(historical, true)).toThrow(/Homebrew/u);
 });
@@ -435,10 +451,10 @@ it("reports rejected Homebrew fields with bounded safe identity diagnostics", ()
     const diagnostic = JSON.parse(message.slice(message.indexOf("; ") + 2));
     expect(diagnostic.rejected).toEqual(["revision"]);
     expect(diagnostic.expected).toEqual({
-      stable: "9.0.2",
-      revision: 3,
+      stable: "9.1",
+      revision: 1,
       bottle:
-        "64d139fb62d60e85fd92874bbc63a147db212c9db4658e08ca8ec538ef8059f5",
+        "48297ed1575aab624a9eea842cbe1b7b9e4c20603059bd92f8b6083a6ef39301",
     });
     expect(diagnostic.observed).toEqual({
       ...diagnostic.expected,
@@ -501,8 +517,8 @@ it("binds the admitted macOS tool pin to its reviewed static provenance", () => 
   const review = JSON.parse(
     readFileSync("fixtures/render-qa/darwin-ffmpeg-full-review.json", "utf8"),
   );
-  expect(pin.version).toBe("9.0.2");
-  expect(pin.revision).toBe(3);
+  expect(pin.version).toBe("9.1");
+  expect(pin.revision).toBe(1);
   expect(review.formula).toMatchObject({
     name: pin.formula,
     packageVersion: pin.packageVersion,
@@ -514,8 +530,10 @@ it("binds the admitted macOS tool pin to its reviewed static provenance", () => 
   expect(review.bottle).toMatchObject({
     tag: pin.bottleTag,
     sha256: pin.sha256,
+    manifestIndexSha256:
+      "3e1cccddfd5965111bbe28342413b9f8880dc3f853f468cb18f034988a875ce5",
     manifestSha256:
-      "9e342a981161284a92efd02c4d7dc7bfa9947091718bbc1a13e157032bfe0b86",
+      "85be93371d2dcab59450dfbd10340ea6b6d3b6ec60567d15a2889d96f1f4269b",
   });
   expect(review.bottle.bytes).toBeLessThanOrEqual(pin.maxBytes);
   expect(review.runtimeDependencies).toHaveLength(102);
@@ -528,7 +546,7 @@ it("binds the admitted macOS tool pin to its reviewed static provenance", () => 
   expect(review.selectedMachO).toEqual(
     expect.arrayContaining([
       expect.objectContaining({
-        name: "libavfilter.12.1.102.dylib",
+        name: "libavfilter.12.8.100.dylib",
         architecture: "arm64",
         minimumMacOS: "15.0.0",
         zscaleNamePresent: true,
