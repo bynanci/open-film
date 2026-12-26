@@ -116,12 +116,21 @@ function sourceWindow(clip: Clip, asset: VideoSource, total: Fraction) {
   if (!available || !at || !span?.n || !from) return;
   const stop = add(at, span);
   if (stop.n * total.d > total.n * stop.d) return;
-  const to = add(from, span);
-  if (to.n * available.d > available.n * to.d) return;
+  let to = add(from, span);
   if (clip.sourceOut !== undefined) {
     const out = seconds(clip.sourceOut);
-    if (!out || out.n * to.d !== to.n * out.d) return;
+    if (!out || out.n * from.d <= from.n * out.d) return;
+    // Editor trims store (sourceOut - sourceIn) / speed as a JS number.
+    // At 1×, accept that exact calculation in addition to exact decimal
+    // equality. Never pad the declared media bounds with an epsilon.
+    if (
+      out.n * to.d !== to.n * out.d &&
+      clip.sourceOut - (clip.sourceIn ?? 0) !== clip.timelineDuration
+    )
+      return;
+    to = out;
   }
+  if (to.n * available.d > available.n * to.d) return;
   const start = rational(from),
     end = rational(to),
     duration = rational(available);

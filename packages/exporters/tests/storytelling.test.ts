@@ -122,6 +122,35 @@ describe("Storytelling N-10 video coverage", () => {
   });
 
   it.each([
+    [0.1, 0.3, "3", "10"],
+    [0.1, 0.4, "2", "5"],
+    [0.2, 0.7, "7", "10"],
+  ] as const)(
+    "accepts the editor's normal-speed subtraction from %s to %s and exports the declared endpoints",
+    (start, end, numerator, denominator) => {
+      const { story, composition, asset, clip } = fixture();
+      clip.sourceIn = start;
+      clip.sourceOut = end;
+      clip.timelineDuration = end - start;
+      asset.duration = end;
+      const declaration = buildStorytellingCoverage(story, composition, [
+        asset,
+      ]);
+      expect(declaration.mapped).toBe(1);
+      expect(declaration.document.mappings[0]).toMatchObject({
+        source_range: {
+          start: { numerator: "1", denominator: start === 0.2 ? "5" : "10" },
+          end: { numerator, denominator },
+        },
+      });
+      asset.duration = end - Number.EPSILON;
+      expect(
+        buildStorytellingCoverage(story, composition, [asset]).mapped,
+      ).toBe(0);
+    },
+  );
+
+  it.each([
     { sourceIn: -1 },
     { sourceIn: NaN },
     { sourceIn: 1e-20 },
