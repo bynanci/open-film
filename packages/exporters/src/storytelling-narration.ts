@@ -93,7 +93,7 @@ function narrationRows(story: Story): StorytellingNarrationRow[] {
   return rows;
 }
 
-type PictureEdit = { id: string; start: number; end: number };
+type PictureEdit = { id: string | undefined; start: number; end: number };
 
 // Compare before rounding to milliseconds. Allow only floating point noise
 // from a timeline addition such as 0.1 + 0.2 at a shared edit boundary,
@@ -124,19 +124,19 @@ function estimatePictureWindows(
   const ambiguous = new Set<string>();
   const edits: PictureEdit[] = [];
   for (const clip of primary.clips) {
-    const id = clip.beatId;
-    if (!id || !wanted.has(id) || clip.coverage?.role === "b-roll-overlay")
-      continue;
+    if (clip.coverage?.role === "b-roll-overlay") continue;
+    // Silent and unlinked pictures still occupy the primary edit. Only
+    // authored beats need a range after all picture conflicts are checked.
+    const id = clip.beatId && wanted.has(clip.beatId) ? clip.beatId : undefined;
     const start = clip.timelineStart;
     const end = start + clip.timelineDuration;
     if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
-      ambiguous.add(id);
+      if (id) ambiguous.add(id);
       continue;
     }
     if (
-      !clip.assetId?.trim() ||
-      start < 0 ||
-      earlier(composition.duration, end)
+      id &&
+      (!clip.assetId?.trim() || start < 0 || earlier(composition.duration, end))
     )
       ambiguous.add(id);
     edits.push({ id, start, end });
@@ -148,10 +148,11 @@ function estimatePictureWindows(
   let furthest: PictureEdit | undefined;
   for (const edit of edits.sort((a, b) => a.start - b.start)) {
     if (furthest && earlier(edit.start, furthest.end)) {
-      ambiguous.add(furthest.id);
-      ambiguous.add(edit.id);
+      if (furthest.id) ambiguous.add(furthest.id);
+      if (edit.id) ambiguous.add(edit.id);
     }
     if (!furthest || edit.end > furthest.end) furthest = edit;
+    if (!edit.id) continue;
     const range = ranges.get(edit.id);
     if (!range) ranges.set(edit.id, { ...edit });
     else if (earlier(range.end, edit.start)) ambiguous.add(edit.id);
