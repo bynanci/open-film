@@ -18,20 +18,25 @@ const bundle = readFileSync(
 // Windows branch, with filesystem/child boundaries replaced by inert controls.
 // This is not a Windows workstation or actual shell-execution test.
 function editor() {
-  const modules = bundle
-    .split("//#region ")
-    .filter((region) =>
-      /\/node_modules\/launch-editor\/(?:construct-windows-launch-command|parse-file|index)\.js\n/u.test(
-        region.split("\n", 1)[0]! + "\n",
-      ),
-    )
-    .map(
-      (region) =>
-        region.slice(region.indexOf("\n") + 1).split("//#endregion")[0],
-    )
+  // Vite 8.2.6 marks bundled modules with plain path comments. Also
+  // support the region markers in the earlier verified regression bundles.
+  const regions = bundle.split(/^\/\/(?:#region)? (?=\S*\/node_modules\/)/mu);
+  const modules = ["construct-windows-launch-command", "parse-file", "index"]
+    .map((name) => {
+      const matches = regions.filter((region) =>
+        region
+          .split("\n", 1)[0]!
+          .trimEnd()
+          .endsWith(`/node_modules/launch-editor/${name}.js`),
+      );
+      if (matches.length !== 1)
+        throw new Error(
+          `Expected one installed Vite launch-editor/${name}.js module`,
+        );
+      const region = matches[0]!;
+      return region.slice(region.indexOf("\n") + 1).split("//#endregion")[0];
+    })
     .join("\n");
-  if (!modules.includes("var require_launch_editor ="))
-    throw new Error("Installed Vite launch-editor module was not found");
   const commands: string[] = [];
   const errors: string[] = [];
   const child = { on: () => child };
