@@ -1008,6 +1008,7 @@ export default {
       replace: "クリップを置換",
       delete: "クリップを削除",
       choose: "クリップを選択して編集を始めてください。",
+      applyTransition: "トランジションを適用",
       microPreview: "トランジションのマイクロプレビュー",
       coverageRole: "カバレッジロール",
       coverageRoleStandalone: "スタンドアロン",

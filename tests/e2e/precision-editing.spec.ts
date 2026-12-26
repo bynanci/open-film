@@ -952,6 +952,25 @@ test("precision split respects a retimed incoming crossfade and permits its exac
   const retimed = clipById(before, clip.id);
   expect(retimed.transform?.speed).toBe(2);
   expect(retimed.transition?.duration).toBe(0.5);
+  const preview = text(locale, "editor.clip.microPreview");
+  await page.getByRole("button", { name: preview, exact: true }).click();
+  const monitor = page.locator(".transition-picture .record-monitor");
+  await expect(monitor).toBeVisible();
+  await expect(monitor).toHaveAttribute("data-frame", /\d+/);
+  const firstFrame = await monitor.getAttribute("data-frame");
+  const slider = page.getByRole("slider", { name: preview, exact: true });
+  await slider.fill("0.5");
+  await expect(monitor).not.toHaveAttribute("data-frame", firstFrame!);
+  await expect(monitor.locator("audio")).toHaveCount(0);
+  await slider
+    .locator("../..")
+    .getByRole("button", {
+      name: text(locale, "editor.cancel"),
+      exact: true,
+    })
+    .click();
+  await expect(monitor).toHaveCount(0);
+  expect(await composition(request)).toEqual(before);
   await mode(page, locale, "precision");
   await expect(
     page.getByRole("spinbutton", {

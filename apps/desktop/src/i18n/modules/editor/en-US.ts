@@ -1002,6 +1002,7 @@ export default {
       replace: "Replace clip",
       delete: "Delete clip",
       choose: "Select a clip to start editing.",
+      applyTransition: "Apply transition",
       microPreview: "Micro-preview transition",
       coverageRole: "Coverage role",
       coverageRoleStandalone: "Standalone",

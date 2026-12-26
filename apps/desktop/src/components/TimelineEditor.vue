@@ -2602,6 +2602,11 @@ function rollSelected(delta: number) {
 
 const activeMicroPreview = shallowRef<SceneMicroPreviewProposal | null>(null);
 const microPreviewFrame = shallowRef<ResolvedSequenceFrame | null>(null);
+const microPreviewPosition = computed(() =>
+  microPreviewFrame.value
+    ? Math.min(lastRecordFrame.value, microPreviewFrame.value.frame)
+    : undefined,
+);
 const microPreviewOffset = ref(0);
 const microPreviewPhase = ref<"idle" | "starting" | "seeking">("idle");
 const microPreviewBusy = computed(
@@ -6644,7 +6649,7 @@ onBeforeUnmount(() => {
                       :disabled="microPreviewApplyBlocked"
                       @click="applyMicroPreview"
                     >
-                      ✓ Apply
+                      {{ t("editor.clip.applyTransition") }}
                     </button>
                     <button
                       v-if="activeMicroPreview"
@@ -6652,10 +6657,35 @@ onBeforeUnmount(() => {
                       :disabled="microPreviewApplying"
                       @click="cancelMicroPreview"
                     >
-                      ✕ Cancel
+                      {{ t("editor.cancel") }}
                     </button>
                   </div>
                   <div v-if="activeMicroPreview" class="editor-field">
+                    <div
+                      v-if="microPreviewPosition !== undefined"
+                      class="transition-picture"
+                      :aria-busy="microPreviewPhase === 'seeking'"
+                    >
+                      <RecordMonitor
+                        :key="activeMicroPreview.id"
+                        :project-id="projectId"
+                        :composition="activeMicroPreview.ephemeralComposition"
+                        :assets="state.assets"
+                        :revision="state.revision"
+                        :settings="projectSettings"
+                        :source-statuses="sourceStatuses"
+                        :source-version="sourceVersion"
+                        :caption-track-id="captionTrackId"
+                        :active="active"
+                        :preview-frame="microPreviewPosition"
+                      />
+                      <time :aria-label="t('editor.monitor.timecode')">{{
+                        formatSequenceTimecode(
+                          microPreviewPosition,
+                          projectTimebase,
+                        )
+                      }}</time>
+                    </div>
                     <input
                       type="range"
                       min="0"

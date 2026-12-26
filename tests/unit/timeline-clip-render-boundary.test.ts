@@ -874,6 +874,7 @@ describe("Transition preview slider", () => {
     await start;
     await settle();
     expect(view.offsets()).toEqual([0, 4.1]);
+    expect(view.monitorInstances.at(-1)?.exposed.frame.value).toBe(183);
     expect(view.api.seekMicroPreview).toHaveBeenLastCalledWith(
       view.editor.activeMicroPreview!.id,
       {
@@ -886,6 +887,31 @@ describe("Transition preview slider", () => {
     await view.editor.applyMicroPreview();
     expect(view.api.applyMicroPreview).toHaveBeenCalledOnce();
     expect(view.editor.activeMicroPreview).toBeNull();
+  });
+
+  it("shows the sampled picture in a paused monitor and releases it on cancel", async () => {
+    const view = await setup();
+    const pictures = () =>
+      flatten(view.root).filter((node) => hasClass(node, "record-monitor"));
+    expect(pictures()).toHaveLength(0);
+    await view.editor.startMicroPreview();
+    await settle();
+    expect(pictures()).toHaveLength(1);
+    const monitor = view.monitorInstances.at(-1)!;
+    expect(monitor.exposed.frame.value).toBe(60);
+    expect(monitor.exposed.playing.value).toBe(false);
+    expect(monitor.vnode.props.composition).toEqual(
+      view.editor.activeMicroPreview!.ephemeralComposition,
+    );
+    await view.editor.seekMicroPreview(2.5);
+    await settle();
+    expect(view.monitorInstances.at(-1)).toBe(monitor);
+    expect(monitor.exposed.frame.value).toBe(135);
+    expect(flatten(view.root).some((node) => node.tag === "audio")).toBe(false);
+    view.editor.cancelMicroPreview();
+    await settle();
+    expect(pictures()).toHaveLength(0);
+    view.assertReadOnly();
   });
 
   it("isolates a reopened proposal from the previous seek even when the IDs match", async () => {

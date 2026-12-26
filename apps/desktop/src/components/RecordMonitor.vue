@@ -62,6 +62,8 @@ const props = defineProps<{
   sourceStatuses?: Record<string, SourceStatus>;
   sourceVersion?: number;
   active: boolean;
+  /** Paused, picture-only inspector preview, independent of the main transport. */
+  previewFrame?: number;
   /** Diagnostic preview only. Never enters media ownership or saved state. */
   bypassLook?: boolean;
   /** Optional Film Look bypass view clipped to the left side of the Record preview. */
@@ -145,10 +147,12 @@ const resourceOwner = computed(() =>
   ]),
 );
 const { t } = useI18n();
-const pcmEnabled = computed(() =>
-  props.composition.tracks.some((track) =>
-    track.clips.some((clip) => !!clip.audioTiming),
-  ),
+const pcmEnabled = computed(
+  () =>
+    props.previewFrame === undefined &&
+    props.composition.tracks.some((track) =>
+      track.clips.some((clip) => !!clip.audioTiming),
+    ),
 );
 const pcmSample = shallowRef(0),
   pcmState = shallowRef<RecordAudioPlaybackState | "idle">("idle"),
@@ -673,11 +677,12 @@ function reconcile(
     layers.value = result.visual.map((entry) => resourceFor(entry));
     // Updating an outgoing tail must not overwrite the current bank's exact time.
     trim(pictures, [...banks.value, ...layers.value]);
-    audible.value = pcmEnabled.value
-      ? []
-      : result.audible
-          .filter((entry) => !availability(entry))
-          .map((entry) => resourceFor(entry, sounds));
+    audible.value =
+      pcmEnabled.value || props.previewFrame !== undefined
+        ? []
+        : result.audible
+            .filter((entry) => !availability(entry))
+            .map((entry) => resourceFor(entry, sounds));
     trim(sounds, audible.value);
     resolved.value = result;
     const issue = primary ? issueFor(primary) : undefined;
@@ -1119,6 +1124,15 @@ function select(resource: Resource) {
   if (valid(resource) && shown(resource))
     emit("selectClip", resource.entry.clip.id);
 }
+// Set the sampled position before the first resource reconciliation so opening
+// the inspector does not fetch a bank of unrelated pictures from frame zero.
+watch(
+  () => props.previewFrame,
+  (frame) => {
+    if (frame !== undefined) transport.seek(frame);
+  },
+  { immediate: true, flush: "sync" },
+);
 watch(
   resourceOwner,
   () => {
