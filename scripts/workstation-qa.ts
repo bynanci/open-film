@@ -21,6 +21,17 @@ export const WORKSTATION_QA_GATES = [
 ] as const;
 
 export type WorkstationQaGateId = (typeof WORKSTATION_QA_GATES)[number];
+const installerPlatforms: Partial<Record<WorkstationQaGateId, string>> = {
+  "windows-installer": "win32",
+  "macos-installer": "darwin",
+  "linux-installer": "linux",
+};
+const installerInputs = [
+  "installer",
+  "installer-archive",
+  "candidate-receipt",
+  "runtime-manifest",
+] as const;
 export type WorkstationQaGateStatus =
   "not-run" | "passed" | "failed" | "blocked";
 
@@ -308,6 +319,22 @@ export function validateWorkstationQaRecord(value: unknown): string[] {
       if (observation.status === "unavailable") unavailable++;
     });
     if (gate.status === "passed") {
+      const target = installerPlatforms[id];
+      if (value.schemaVersion === WORKSTATION_QA_SCHEMA_VERSION && target) {
+        if (!object(environment) || environment.platform !== target)
+          errors.push(`${path} requires environment.platform ${target}`);
+        for (const kind of installerInputs)
+          if (
+            !Array.isArray(gate.inputs) ||
+            !gate.inputs.some(
+              (input) =>
+                object(input) &&
+                input.kind === kind &&
+                typeof input.sha256 === "string",
+            )
+          )
+            errors.push(`${path} requires a SHA-256 for ${kind}`);
+      }
       if (!observations.length)
         errors.push(`${path} cannot pass without observations`);
       if (!passes) errors.push(`${path} must include a positive observation`);
