@@ -220,16 +220,15 @@ export function validateTarget(
 ): asserts value is CandidateTarget {
   exactKeys(value, ["platform", "architecture", "triple", "abi"]);
   requireEvidence(
-    ["linux", "darwin", "win32"].includes(String(value.platform)) &&
-      ["x64", "arm64"].includes(String(value.architecture)),
+    typeof value.platform === "string" &&
+      ["linux", "darwin", "win32"].includes(value.platform) &&
+      typeof value.architecture === "string" &&
+      ["x64", "arm64"].includes(value.architecture),
     "Unsupported candidate target",
   );
   const triple = `${value.architecture === "x64" ? "x86_64" : "aarch64"}-${value.platform === "linux" ? "unknown-linux-gnu" : value.platform === "darwin" ? "apple-darwin" : "pc-windows-msvc"}`;
   requireEvidence(
-    value.triple === triple &&
-      typeof value.abi === "string" &&
-      value.abi.length > 0 &&
-      value.abi.length <= 160,
+    value.triple === triple && validText(value.abi) && value.abi.length <= 160,
     "Target triple/ABI mismatch",
   );
 }
@@ -276,7 +275,7 @@ export function validateIdentity(
     value.runtimeManifest.path === `${value.runtimeRoot}/runtime-manifest.json`,
     "Runtime manifest path mismatch",
   );
-  validateArtifacts(value.shell, value.installers);
+  validateArtifacts(value.shell, value.installers, value.target.platform);
   const identity = value as unknown as CandidateIdentity;
   if (hasBuildEvidence) validatePin(identity.buildEvidence);
   const paths = [
@@ -291,9 +290,15 @@ export function validateIdentity(
     "Candidate artifacts overlap runtime or each other",
   );
 }
+const installerFormats: Record<CandidateTarget["platform"], RegExp> = {
+  linux: /\.(?:deb|rpm|AppImage)$/u,
+  win32: /\.(?:exe|msi)$/u,
+  darwin: /\.dmg$/u,
+};
 function validateArtifacts(
   shell: unknown,
   installers: unknown,
+  platform: CandidateTarget["platform"],
 ): asserts installers is FilePin[] {
   validatePin(shell, MAX_ARTIFACT_BYTES);
   requireEvidence(shell.size > 0, "Empty native shell");
@@ -308,10 +313,8 @@ function validateArtifacts(
     requireEvidence(installer.size > 0, "Empty installer");
   }
   requireEvidence(
-    installers.every((p) =>
-      /\.(?:deb|rpm|AppImage|exe|msi|dmg)$/u.test(p.path),
-    ),
-    "Unsupported installer artifact",
+    installers.every((p) => installerFormats[platform].test(p.path)),
+    "Unsupported installer artifact for candidate platform",
   );
   requireEvidence(
     installers.reduce((sum, p) => sum + p.size, shell.size) <= 8 * 1024 ** 3,
@@ -351,7 +354,7 @@ export function validateFinalBytes(
       value.candidateIdentitySha256 === identityHash,
     "Final bytes candidate mismatch",
   );
-  validateArtifacts(value.shell, value.installers);
+  validateArtifacts(value.shell, value.installers, identity.target.platform);
   validatePin(value.runtimeManifest);
   const final = value as unknown as FinalBytes;
   requireEvidence(
