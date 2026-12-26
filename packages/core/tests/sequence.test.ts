@@ -6,6 +6,7 @@ import type {
   ProjectTimebaseV1,
 } from "../src/models.js";
 import {
+  prepareCompositionFrames,
   primaryEditFrames,
   resolveClipFrameRange,
   resolveClipFrameTime,
@@ -618,6 +619,7 @@ describe("pure composition frame resolution", () => {
         resolveCompositionFrame(saved, assets, frame, timebase),
       ]),
     );
+    const readFrame = prepareCompositionFrames(saved, assets, timebase);
     const random = [...frames];
     let seed = 0x5eed;
     for (let index = random.length - 1; index > 0; index--) {
@@ -627,10 +629,41 @@ describe("pure composition frame resolution", () => {
     }
     for (const order of [frames, [...frames].reverse(), random])
       for (const frame of order)
-        expect(resolveCompositionFrame(saved, assets, frame, timebase)).toEqual(
-          expected.get(frame),
-        );
+        expect(readFrame(frame)).toEqual(expected.get(frame));
     expect({ saved, assets }).toEqual(before);
+  });
+
+  it("validates unused layers once, without re-reading them on each seek", () => {
+    let reads = 0;
+    const later = clip({ id: "later", timelineStart: 2 });
+    Object.defineProperty(later, "sourceIn", {
+      get() {
+        reads++;
+        return 4;
+      },
+    });
+    const saved = composition([later, clip({ id: "first" })]);
+    const readFrame = prepareCompositionFrames(saved, [video], timebase);
+    const validated = reads;
+    expect(validated).toBeGreaterThan(0);
+    for (const frame of [0, 9, 19, 39, 40, 41, 3, 0]) {
+      const result = readFrame(frame);
+      if (frame === 40) expect(result.primary?.sourceTime).toBe(4);
+      if (frame === 39) expect(result.visual).toEqual([]);
+      if (frame === 0) {
+        expect(result.visual.map((layer) => layer.clip.id)).toEqual(["first"]);
+        result.visual.length = 0;
+      }
+    }
+    expect(reads).toBe(validated);
+    expect(() => readFrame(-1)).toThrow(/frame/i);
+    expect(() =>
+      prepareCompositionFrames(
+        composition([clip(), clip({ timelineStart: 3, sourceOut: 11 })]),
+        [video],
+        timebase,
+      ),
+    ).toThrow(/source duration/i);
   });
 
   it("fails explicitly for a missing source rather than synthesizing a clip", () => {

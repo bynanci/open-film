@@ -19,6 +19,7 @@ import {
   PRIMARY_COLOR_IDENTITY,
   resolvePreviewClipGeometry,
   evaluateAudioGain,
+  prepareCompositionFrames,
   resolveCompositionFrame,
   resolveClipFrameRange,
   clipAnimationMaxFrame,
@@ -1643,16 +1644,23 @@ watch(
 const selectedBeat = computed(() =>
   state.value?.story.beats.find((beat) => beat.id === selectedBeatId.value),
 );
-const recordResolvedFrame = computed(() => {
+const recordSequence = computed(() => {
   const current = state.value;
-  if (!current || !recordTarget.value) return undefined;
+  if (!current) return undefined;
   try {
-    return resolveCompositionFrame(
+    return prepareCompositionFrames(
       current.composition,
       current.assets,
-      recordFrame.value,
       projectTimebase.value,
     );
+  } catch {
+    return undefined;
+  }
+});
+const recordResolvedFrame = computed(() => {
+  if (!recordTarget.value) return undefined;
+  try {
+    return recordSequence.value?.(recordFrame.value);
   } catch {
     return undefined;
   }

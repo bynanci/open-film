@@ -484,6 +484,43 @@ it("retains the completed GraphicScene during bounded forward renders and fences
   expect(image()?.props["data-frame"]).toBe(0);
 });
 
+it("reuses validated timing between seeks and discards invalid and replaced snapshots", async () => {
+  const saved = cut();
+  let reads = 0;
+  Object.defineProperty(saved.tracks[0]!.clips[2]!, "sourceIn", {
+    enumerable: true,
+    configurable: true,
+    get() {
+      reads++;
+      return 9;
+    },
+  });
+  const m = await mount(saved);
+  await m.ready("a");
+  await m.seek(1);
+  const validated = reads;
+  expect(validated).toBeGreaterThan(0);
+  for (const frame of [7, 15, 18, 12, 2]) await m.seek(frame);
+  expect(reads).toBe(validated);
+  m.props.composition.tracks[0]!.clips[0]!.sourceIn = 3;
+  await m.seek(5);
+  m.transport().split();
+  expect(m.splits.at(-1)).toEqual({ clipId: "a", sourceTime: 3.5 });
+  m.props.assets[0]!.duration = 1;
+  await m.seek(6);
+  await m.seek(7);
+  expect(m.issues.at(-1)?.code).toBe("record.invalid-composition");
+  expect(m.banks()).toHaveLength(0);
+  m.props.assets = [asset("a"), asset("b"), asset("c")];
+  m.props.revision = "r2";
+  await settle();
+  await m.seek(22);
+  expect(m.banks().map((node) => node.props["data-clip-id"])).toEqual([
+    "b",
+    "c",
+  ]);
+});
+
 it("prearms the next primary and freezes at the first unready edit without hidden elapsed time", async () => {
   const m = await mount();
   expect(m.banks().map((node) => node.props["data-clip-id"])).toEqual([
