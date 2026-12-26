@@ -268,8 +268,10 @@ watch(
 );
 const directionPending = computed(() => !!directionReview.value?.hasPending);
 const directionBlocked = computed(() => !!directionReview.value?.blocksEdits);
+const microPreviewApplying = ref(false);
 const historyBusy = computed(
   () =>
+    microPreviewApplying.value ||
     generationImportBusy.value ||
     compositionHistoryBusy.value ||
     compositionTransactionBusy.value ||
@@ -304,6 +306,7 @@ function command(
   referencedAssets: readonly MediaAsset[] = [],
 ) {
   if (
+    microPreviewApplying.value ||
     generationImportBusy.value ||
     directionBlocked.value ||
     graphicAgentBusy.value ||
@@ -336,6 +339,7 @@ async function changeUserPin(
   resolve = false,
 ) {
   if (
+    microPreviewApplying.value ||
     directionBlocked.value ||
     graphicAgentBusy.value ||
     graphicAgentPending.value
@@ -359,6 +363,7 @@ async function commitSource(
   options?: CommitTransactionOptions,
 ) {
   if (
+    microPreviewApplying.value ||
     generationImportBusy.value ||
     directionBlocked.value ||
     graphicAgentBusy.value ||
@@ -381,6 +386,7 @@ function templateCommand(
 }
 const hasPending = computed(
   () =>
+    microPreviewApplying.value ||
     generationImportBusy.value ||
     compositionHasPending.value ||
     pictureGestureActive.value ||
@@ -398,7 +404,7 @@ async function history(direction: "undo" | "redo") {
   return compositionHistory(direction);
 }
 async function flushInputs() {
-  if (focalTransactionPending.value) return false;
+  if (microPreviewApplying.value || focalTransactionPending.value) return false;
   cancelFocal();
   clipTransformOverlay.value?.cancel();
   if (!(await flushComposition())) return false;
@@ -2597,11 +2603,19 @@ function rollSelected(delta: number) {
 const activeMicroPreview = shallowRef<SceneMicroPreviewProposal | null>(null);
 const microPreviewFrame = shallowRef<ResolvedSequenceFrame | null>(null);
 const microPreviewOffset = ref(0);
-const microPreviewPhase = ref<"idle" | "starting" | "seeking" | "applying">(
-  "idle",
+const microPreviewPhase = ref<"idle" | "starting" | "seeking">("idle");
+const microPreviewBusy = computed(
+  () => microPreviewApplying.value || microPreviewPhase.value !== "idle",
 );
-const microPreviewBusy = computed(() => microPreviewPhase.value !== "idle");
+const microPreviewApplyBlocked = computed(
+  () =>
+    microPreviewBusy.value ||
+    historyBusy.value ||
+    hasPending.value ||
+    status.value !== "saved",
+);
 let microPreviewEpoch = 0;
+let microPreviewScope = 0;
 
 function clearMicroPreview() {
   microPreviewEpoch++;
@@ -2611,15 +2625,28 @@ function clearMicroPreview() {
   microPreviewPhase.value = "idle";
 }
 
-// Proposal IDs can repeat after reopening the same cut. Fence in-flight
-// responses locally without cancelling a proposal in another project.
+// A hidden inspector invalidates reads, but a submitted edit still owns
+// its acknowledgement until the project, cut or base revision changes.
+function leaveMicroPreviewScope() {
+  microPreviewScope++;
+  microPreviewApplying.value = false;
+  clearMicroPreview();
+}
 watch(
   [
     () => props.projectId,
     () => props.compositionId,
+    () => state.value?.revision,
+  ],
+  leaveMicroPreviewScope,
+  { flush: "sync" },
+);
+onBeforeUnmount(leaveMicroPreviewScope);
+
+watch(
+  [
     () => props.active,
     () => props.sourceVersion,
-    () => state.value?.revision,
     selectedClipId,
     () => selectedClip.value?.transition?.type,
     () => selectedClip.value?.transition?.duration,
@@ -2630,12 +2657,11 @@ watch(
   clearMicroPreview,
   { flush: "sync" },
 );
-onBeforeUnmount(clearMicroPreview);
 
 function failMicroPreview(epoch: number, error: unknown) {
   if (epoch !== microPreviewEpoch) return;
   clearMicroPreview();
-  reportNotice(localizeError(error));
+  reportError(error);
 }
 
 async function startMicroPreview() {
@@ -2646,6 +2672,7 @@ async function startMicroPreview() {
   microPreviewPhase.value = "starting";
   try {
     const proposal = await api.previewMicroPreview(props.compositionId, {
+      projectId: props.projectId,
       targetClipId: clip.id,
       transition: {
         type: clip.transition.type,
@@ -2662,11 +2689,7 @@ async function startMicroPreview() {
 
 async function seekMicroPreview(offset: number) {
   const proposal = activeMicroPreview.value;
-  if (
-    !proposal ||
-    microPreviewPhase.value === "applying" ||
-    !Number.isFinite(offset)
-  )
+  if (!proposal || microPreviewApplying.value || !Number.isFinite(offset))
     return;
   // The thumb tracks the latest request, even during the first seek.
   // Only one read may run at a time. Repeated offsets need no extra read.
@@ -2679,6 +2702,7 @@ async function seekMicroPreview(offset: number) {
       const requested = microPreviewOffset.value;
       const frame = await api.seekMicroPreview(proposal.id, {
         offsetSeconds: requested,
+        projectId: props.projectId,
         compositionId: props.compositionId,
       });
       if (epoch !== microPreviewEpoch) return;
@@ -2694,27 +2718,43 @@ async function seekMicroPreview(offset: number) {
 
 async function applyMicroPreview() {
   const proposal = activeMicroPreview.value;
-  if (!proposal || !microPreviewFrame.value || microPreviewBusy.value) return;
-  const epoch = microPreviewEpoch;
-  microPreviewPhase.value = "applying";
+  if (!proposal || !microPreviewFrame.value || microPreviewApplyBlocked.value)
+    return;
+  const scope = microPreviewScope;
+  microPreviewApplying.value = true;
   try {
     const res = await api.applyMicroPreview(proposal.id, {
+      projectId: props.projectId,
       compositionId: props.compositionId,
     });
-    if (epoch !== microPreviewEpoch) return;
-    clearMicroPreview();
-    if (res.state) state.value = res.state;
+    if (scope !== microPreviewScope) return;
+    if (
+      !res.ok ||
+      !res.state ||
+      res.state.composition.id !== props.compositionId
+    ) {
+      reportNotice("errors.microPreview.staleProposal");
+      return;
+    }
+    state.value = res.state;
+    emit("change", res.state);
     emit("edited");
   } catch (error) {
-    failMicroPreview(epoch, error);
+    if (scope === microPreviewScope) reportError(error);
+  } finally {
+    if (scope === microPreviewScope) {
+      microPreviewApplying.value = false;
+      clearMicroPreview();
+    }
   }
 }
 
 function cancelMicroPreview() {
-  if (microPreviewPhase.value === "applying") return;
+  if (microPreviewApplying.value) return;
   const proposal = activeMicroPreview.value;
   clearMicroPreview();
-  if (proposal) api.cancelMicroPreview(proposal.id).catch(() => {});
+  if (proposal)
+    api.cancelMicroPreview(proposal.id, props.projectId).catch(() => {});
 }
 
 const coverageProposal = ref<CoverageProposal | null>(null);
@@ -2766,7 +2806,7 @@ async function proposeCoverage() {
     });
     coverageProposal.value = proposal;
   } catch (err) {
-    reportNotice(localizeError(err));
+    reportError(err);
   } finally {
     coverageBusy.value = false;
   }
@@ -2784,7 +2824,7 @@ async function applyCoverage() {
     coverageProposal.value = null;
     emit("edited");
   } catch (err) {
-    reportNotice(localizeError(err));
+    reportError(err);
   } finally {
     coverageBusy.value = false;
   }
@@ -2800,7 +2840,7 @@ async function analyzeContinuity() {
     const res = await api.previewContinuity(props.compositionId);
     continuityProposal.value = res.proposal;
   } catch (err) {
-    reportNotice(localizeError(err));
+    reportError(err);
   } finally {
     continuityBusy.value = false;
   }
@@ -2827,7 +2867,7 @@ async function applyContinuity() {
     continuityProposal.value = null;
     emit("edited");
   } catch (err) {
-    reportNotice(localizeError(err));
+    reportError(err);
   } finally {
     continuityBusy.value = false;
   }
@@ -2910,7 +2950,7 @@ async function analyzeAssetRhythm(assetId: string) {
     const evidence = await api.analyzeRhythm(assetId);
     return evidence;
   } catch (err) {
-    reportNotice(localizeError(err));
+    reportError(err);
   } finally {
     rhythmBusy.value = false;
   }
@@ -2922,7 +2962,7 @@ async function loadClipRhythmLandmarks(clipId: string) {
     rhythmLandmarks.value = res.landmarks;
     return res.landmarks;
   } catch (err) {
-    reportNotice(localizeError(err));
+    reportError(err);
   }
 }
 
@@ -2946,7 +2986,7 @@ async function proposeRhythmSnap(
     rhythmProposal.value = proposal;
     return proposal;
   } catch (err) {
-    reportNotice(localizeError(err));
+    reportError(err);
   } finally {
     rhythmBusy.value = false;
   }
@@ -2967,7 +3007,7 @@ async function acceptRhythmSnap(
     emit("edited");
     return res.proposal;
   } catch (err) {
-    reportNotice(localizeError(err));
+    reportError(err);
   } finally {
     rhythmBusy.value = false;
   }
@@ -6601,7 +6641,7 @@ onBeforeUnmount(() => {
                     <button
                       v-if="activeMicroPreview"
                       class="editor-button secondary"
-                      :disabled="microPreviewBusy"
+                      :disabled="microPreviewApplyBlocked"
                       @click="applyMicroPreview"
                     >
                       ✓ Apply
@@ -6609,7 +6649,7 @@ onBeforeUnmount(() => {
                     <button
                       v-if="activeMicroPreview"
                       class="editor-button danger"
-                      :disabled="microPreviewPhase === 'applying'"
+                      :disabled="microPreviewApplying"
                       @click="cancelMicroPreview"
                     >
                       ✕ Cancel
@@ -6620,7 +6660,7 @@ onBeforeUnmount(() => {
                       type="range"
                       min="0"
                       :aria-label="t('editor.clip.microPreview')"
-                      :disabled="microPreviewPhase === 'applying'"
+                      :disabled="microPreviewApplying"
                       :max="activeMicroPreview.previewDuration"
                       step="0.01"
                       :value="microPreviewOffset"

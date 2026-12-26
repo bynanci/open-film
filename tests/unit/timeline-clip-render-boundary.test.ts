@@ -74,6 +74,7 @@ interface HostNode {
 }
 interface EditorProxy {
   reload: () => Promise<void>;
+  flush: () => Promise<boolean>;
   startMicroPreview: () => Promise<void>;
   seekMicroPreview: (offset: number) => Promise<void>;
   applyMicroPreview: () => Promise<void>;
@@ -422,6 +423,7 @@ async function mountTimeline(
       }),
       setCutDeskSplitRatio: vi.fn(),
       setCutDeskMonitorLayout: vi.fn(),
+      setEditorInspectorOpen: vi.fn(),
     },
     "../nativeBenchmark": {
       nativeBenchmark: createNativeBenchmark({
@@ -623,10 +625,14 @@ async function mountTimeline(
   });
   let editor!: EditorProxy;
   const timebaseChange = vi.fn();
+  const changed = vi.fn();
+  const edited = vi.fn();
   const wrapper = {
     setup: () => () =>
       vue.h(parent, {
         ...props,
+        onChange: changed,
+        onEdited: edited,
         onTimebaseChange: timebaseChange,
         ref: (instance: EditorProxy | null) => {
           if (instance) editor = instance;
@@ -666,6 +672,8 @@ async function mountTimeline(
   return {
     root,
     editor,
+    changed,
+    edited,
     api,
     clipLabels,
     props,
@@ -761,6 +769,81 @@ describe("Transition preview slider", () => {
     return { ...view, pauseSeek, offsets };
   }
 
+  async function beginApply() {
+    const view = await setup();
+    await view.editor.startMicroPreview();
+    const proposalId = view.editor.activeMicroPreview!.id;
+    const saved = { ...fixture(2), revision: "after-apply" };
+    let release!: () => void;
+    const barrier = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    view.api.applyMicroPreview.mockImplementationOnce(async () => {
+      await barrier;
+      return { ok: true, state: saved };
+    });
+    view.changed.mockClear();
+    view.edited.mockClear();
+    const pending = view.editor.applyMicroPreview();
+    await settle();
+    return { ...view, proposalId, pending, release, saved };
+  }
+
+  it.each(["clip", "collapse", "inactive"])(
+    "publishes the acknowledged apply exactly once after %s hides the preview",
+    async (reason) => {
+      const view = await beginApply();
+      if (reason === "clip") await view.click(0);
+      if (reason === "collapse")
+        await view.clickControl("editor.hideInspector");
+      if (reason === "inactive") view.props.active = false;
+      await settle();
+      expect(view.editor.activeMicroPreview).toBeNull();
+      expect.soft(view.editor.hasPending).toBe(true);
+      expect.soft(await view.editor.flush()).toBe(false);
+      if (reason === "clip") await view.click(1);
+      await view.editor.startMicroPreview();
+      await view.editor.applyMicroPreview();
+      view.release();
+      await view.pending;
+      expect(view.api.applyMicroPreview).toHaveBeenCalledOnce();
+      expect(view.api.previewMicroPreview).toHaveBeenCalledOnce();
+      expect(view.api.applyMicroPreview).toHaveBeenCalledWith(view.proposalId, {
+        projectId: "project",
+        compositionId: "composition",
+      });
+      expect(view.changed).toHaveBeenCalledExactlyOnceWith(view.saved);
+      expect(view.edited).toHaveBeenCalledOnce();
+      expect(view.editor.hasPending).toBe(false);
+      expect(await view.editor.flush()).toBe(true);
+    },
+  );
+
+  it.each(["projectId", "compositionId", "revision"] as const)(
+    "does not publish a stale apply after a %s change",
+    async (reason) => {
+      const view = await beginApply();
+      if (reason === "revision") {
+        await view.reload({ ...fixture(2), revision: "newer" });
+        view.changed.mockClear();
+      } else {
+        const previous = view.props[reason];
+        view.props[reason] = "other";
+        await settle();
+        view.props[reason] = previous;
+        await settle();
+        await view.editor.startMicroPreview();
+      }
+      view.release();
+      await view.pending;
+      expect(view.edited).not.toHaveBeenCalled();
+      expect(view.changed).not.toHaveBeenCalled();
+      expect(view.editor.hasPending).toBe(false);
+      if (reason !== "revision")
+        expect(view.editor.activeMicroPreview?.id).toBe(view.proposalId);
+    },
+  );
+
   it("keeps just the final drag position during the first seek and blocks apply until settled", async () => {
     const view = await setup();
     const first = view.pauseSeek();
@@ -794,6 +877,7 @@ describe("Transition preview slider", () => {
     expect(view.api.seekMicroPreview).toHaveBeenLastCalledWith(
       view.editor.activeMicroPreview!.id,
       {
+        projectId: "project",
         compositionId: "composition",
         offsetSeconds: 4.1,
       },
@@ -819,7 +903,10 @@ describe("Transition preview slider", () => {
     )!;
     expect(cancel.props.disabled).toBe(false);
     view.editor.cancelMicroPreview();
-    expect(view.api.cancelMicroPreview).toHaveBeenCalledWith(previousId);
+    expect(view.api.cancelMicroPreview).toHaveBeenCalledWith(
+      previousId,
+      "project",
+    );
     const current = view.pauseSeek();
     const start = view.editor.startMicroPreview();
     await settle();

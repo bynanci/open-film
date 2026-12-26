@@ -156,6 +156,7 @@ async function openWorkflowServer() {
     ],
   });
 
+  const projectId = app.project.id;
   app.close();
 
   const runtime = await startServer({ port: 0, project: directory });
@@ -175,7 +176,7 @@ async function openWorkflowServer() {
     return response.json();
   };
 
-  return { root, directory, base, post, state };
+  return { root, directory, base, post, state, projectId };
 }
 
 describe("review-and-apply workflows HTTP endpoints", () => {
@@ -436,8 +437,22 @@ describe("review-and-apply workflows HTTP endpoints", () => {
   });
 
   it("handles D2B adjacent scene micro-preview generation, seeking, cancel, and apply", async () => {
-    const { post, state } = await openWorkflowServer();
+    const { post, state, projectId } = await openWorkflowServer();
     const initial = await state();
+
+    // Legacy clients may omit the project. A supplied scope must match even
+    // when another project has the same cut and deterministic proposal id.
+    const wrongProject = {
+      projectId: "other-project",
+      compositionId: "composition",
+      offsetSeconds: 0,
+      targetClipId: "motion",
+      transition: { type: "crossfade", duration: 1.0 },
+    };
+    expect(
+      (await post("/api/compositions/composition/micro-preview", wrongProject))
+        .status,
+    ).toBe(409);
 
     // 1. Generate micro-preview for motion clip transition
     const previewRes = await post(
@@ -453,6 +468,14 @@ describe("review-and-apply workflows HTTP endpoints", () => {
     expect(proposal.targetClipId).toBe("motion");
     expect(proposal.previewDuration).toBeGreaterThan(0);
     expect(proposal.previewStart).toBeLessThan(proposal.previewEnd);
+    for (const action of ["seek", "cancel", "apply"]) {
+      const rejected = await post(
+        `/api/micro-preview/${encodeURIComponent(proposal.id)}/${action}`,
+        wrongProject,
+      );
+      expect(rejected.status).toBe(409);
+    }
+    expect((await state()).revision).toBe(initial.revision);
 
     // 2. Seek frame inside micro-preview
     const seekRes = await post(
@@ -460,6 +483,7 @@ describe("review-and-apply workflows HTTP endpoints", () => {
       {
         offsetSeconds: proposal.previewStart + 0.1,
         compositionId: "composition",
+        projectId,
       },
     );
     expect(seekRes.status).toBe(200);
@@ -470,7 +494,7 @@ describe("review-and-apply workflows HTTP endpoints", () => {
     // 3. Cancel micro-preview
     const cancelRes = await post(
       `/api/micro-preview/${encodeURIComponent(proposal.id)}/cancel`,
-      {},
+      { projectId },
     );
     expect(cancelRes.status).toBe(200);
 
@@ -489,6 +513,7 @@ describe("review-and-apply workflows HTTP endpoints", () => {
       {
         targetClipId: "motion",
         transition: { type: "dip-to-black", duration: 0.5 },
+        projectId,
       },
     );
     expect(newPreviewRes.status).toBe(200);
@@ -498,6 +523,7 @@ describe("review-and-apply workflows HTTP endpoints", () => {
     const applyRes = await post(
       `/api/micro-preview/${encodeURIComponent(newProposal.id)}/apply`,
       {
+        projectId,
         compositionId: "composition",
       },
     );
