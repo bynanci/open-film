@@ -138,6 +138,53 @@ async function movedFixture() {
 }
 
 describe("managed project relocation and scene script review", () => {
+  it("repairs cache paths across full-row pages without rereading every asset", async () => {
+    const fixture = await movedFixture();
+    const catalog = new ProjectCatalog(fixture.moved);
+    releaseCatalog(catalog);
+    const expected: MediaAsset[] = [];
+    catalog.withProjectWrite(() => {
+      for (let i = 0; i < 521; i++) {
+        const id = `cache-${String(i).padStart(3, "0")}`;
+        const asset: MediaAsset = {
+          id,
+          uri: `file:///originals/${id}.mp4`,
+          name: id,
+          mediaType: "video",
+          tags: ["untouched"],
+          state: { favorite: true },
+          metadata: { "test.opaque": { index: i } },
+          thumbnailUri: `file:///old/cache/thumbnails/${id}-test.jpg`,
+          proxyUri: `file:///old/cache/proxies/${id}-test.mp4`,
+        };
+        catalog.upsertAsset(asset);
+        expected.push({
+          ...asset,
+          thumbnailUri: `cache/thumbnails/${id}-test.jpg`,
+          proxyUri: `cache/proxies/${id}-test.mp4`,
+        });
+      }
+    });
+    catalog.close();
+    const single = vi.spyOn(ProjectCatalog.prototype, "getAsset");
+    const app = await OpenFilmApplication.open(fixture.moved, fixture.runtime);
+    try {
+      expect(single.mock.calls.some(([id]) => id.startsWith("cache-"))).toBe(
+        false,
+      );
+      const rows = app.catalog.listAssets({ limit: 1_000 });
+      expect(rows.filter(({ id }) => id.startsWith("cache-"))).toEqual(
+        expected,
+      );
+      expect(rows.find(({ id }) => id === fixture.asset.id)?.uri).toBe(
+        fixture.movedSourceUri,
+      );
+      expect(app.project.mediaLibraries[0]?.uri).toBe(fixture.movedRootUri);
+    } finally {
+      app.close();
+    }
+  });
+
   it("repairs a stale manifest root when an earlier opener already rebased the catalog", async () => {
     const fixture = await movedFixture();
     const catalog = new ProjectCatalog(fixture.moved);

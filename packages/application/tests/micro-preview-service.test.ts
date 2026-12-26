@@ -4,12 +4,39 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ApplicationError, type Clip } from "@openfilm/core";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApplicationError, type Clip, type GraphicScene } from "@openfilm/core";
 import { OpenFilmApplication, TimelineEditor } from "../src/index.js";
+
+function logo(assetId: string): GraphicScene {
+  return {
+    version: 1,
+    id: "scene",
+    name: "Scene",
+    start: 0,
+    duration: 8,
+    zIndex: 1,
+    nodes: [
+      {
+        id: "logo",
+        type: "image",
+        assetId,
+        x: 0,
+        y: 0,
+        width: 32,
+        height: 32,
+        opacity: 1,
+        zIndex: 1,
+        start: 0,
+        end: 8,
+      },
+    ],
+  };
+}
 
 const cleanups: Array<() => unknown | Promise<unknown>> = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const action of cleanups.splice(0).reverse()) await action();
 });
 
@@ -137,6 +164,153 @@ describe("MicroPreviewService", () => {
     expect(midFrame.transitionOverlay?.color).toBe("white");
     expect(midFrame.transitionOverlay?.opacity).toBe(1.0);
   });
+
+  it("reads only the current cut dependencies and honors muted, hidden and title tracks", async () => {
+    const source = app.catalog.getAsset("asset-1")!;
+    for (const id of [
+      "photo",
+      "right",
+      "graphic",
+      "overlay",
+      "hidden",
+      "music",
+      "muted",
+      "unrelated",
+    ]) {
+      app.catalog.upsertAsset({
+        ...source,
+        id,
+        uri: `file:///test/${id}`,
+        mediaType: ["music", "muted", "unrelated"].includes(id)
+          ? "audio"
+          : "image",
+        state: { locked: id === "unrelated" },
+        metadata: { privateValue: `private-${id}` },
+      });
+    }
+    const composition = app.project.timelines[0]!;
+    const clip = (id: string): Clip => ({
+      id: `clip-${id}`,
+      assetId: id,
+      timelineStart: 0,
+      timelineDuration: 8,
+      sourceIn: 0,
+      sourceOut: 8,
+    });
+    composition.tracks.push(
+      { id: "overlay", type: "overlay", clips: [clip("overlay")] },
+      {
+        id: "hidden",
+        type: "overlay",
+        visible: false,
+        clips: [clip("hidden")],
+      },
+      {
+        id: "diptych",
+        type: "overlay",
+        clips: [
+          {
+            ...clip("photo"),
+            layout: {
+              version: 1,
+              preset: "diptych",
+              secondary: { assetId: "right" },
+            },
+          },
+        ],
+      },
+      { id: "music", type: "music", clips: [clip("music")] },
+      { id: "muted", type: "audio", muted: true, clips: [clip("muted")] },
+      {
+        id: "title",
+        type: "titles",
+        clips: [{ ...clip("title-placeholder"), title: "Opening" }],
+      },
+    );
+    composition.graphicScenes = [logo("graphic")];
+    const proposal = await app.microPreview.previewAdjacentScenes("c2", {
+      type: "crossfade",
+      duration: 1,
+    });
+    const scan = vi.spyOn(app.catalog, "iterateAssetSummaries");
+    const lookup = vi.spyOn(app.catalog, "getAssetsByIds");
+    const frame = await app.microPreview.seek(proposal.id, 2.5);
+    expect(frame.visual.map((entry) => entry.asset.id)).toEqual([
+      "asset-1",
+      "asset-2",
+      "overlay",
+      "photo",
+    ]);
+    expect(frame.audible.map((entry) => entry.asset.id)).toEqual(["music"]);
+    expect(JSON.stringify(frame)).not.toMatch(
+      /private-(unrelated|muted|hidden)/,
+    );
+    expect(scan).not.toHaveBeenCalled();
+    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(lookup).toHaveBeenCalledWith(
+      new Set([
+        "asset-1",
+        "asset-2",
+        "overlay",
+        "photo",
+        "right",
+        "graphic",
+        "music",
+        "hidden",
+        "muted",
+      ]),
+    );
+    app.catalog.upsertAsset({ ...source, name: "Latest catalog name" });
+    expect(
+      (await app.microPreview.seek(proposal.id, 0)).primary?.asset.name,
+    ).toBe("Latest catalog name");
+  });
+
+  it("does not fall through to the first cut when an explicit target is absent", async () => {
+    const proposal = await app.microPreview.previewAdjacentScenes("c2", {
+      type: "crossfade",
+      duration: 1,
+    });
+    const lookup = vi.spyOn(app.catalog, "getAssetsByIds");
+    await expect(
+      app.microPreview.seek(proposal.id, 0, "other-cut"),
+    ).rejects.toMatchObject({
+      code: "request.notFound",
+      status: 404,
+    });
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
+  it.each(["primary", "secondary", "graphic"])(
+    "rejects missing %s media before returning a partial frame",
+    async (source) => {
+      const composition = app.project.timelines[0]!;
+      const first = composition.tracks[0]!.clips[0]!;
+      if (source === "primary") first.assetId = "missing";
+      if (source === "secondary") {
+        app.catalog.upsertAsset({
+          ...app.catalog.getAsset(first.assetId)!,
+          mediaType: "image",
+        });
+        first.layout = {
+          version: 1,
+          preset: "diptych",
+          secondary: { assetId: "missing" },
+        };
+      }
+      if (source === "graphic") composition.graphicScenes = [logo("missing")];
+      const proposal = await app.microPreview.previewAdjacentScenes("c2", {
+        type: "crossfade",
+        duration: 1,
+      });
+      await expect(app.microPreview.seek(proposal.id, 0)).rejects.toMatchObject(
+        {
+          code: "media.notFound",
+          status: 404,
+        },
+      );
+    },
+  );
 
   it("applies candidate transition in a single atomic history step", async () => {
     const proposal = await app.microPreview.previewAdjacentScenes("c2", {

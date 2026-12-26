@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
   ApplicationError,
+  PROXY_CACHE_LIMITS,
   validateJob,
   validateMediaAsset,
   validateProxyCacheTask,
@@ -235,6 +236,8 @@ export interface JobListOptions {
   oldestFirst?: boolean;
   proxyRequestId?: string;
 }
+
+type ProxyJobState = Pick<Job, "id" | "status"> & { cancelRequested: boolean };
 
 export interface CatalogRelinkChange {
   assetId: string;
@@ -1299,6 +1302,50 @@ export class ProjectCatalog {
     return row ? (JSON.parse(String(row.data)) as MediaAsset) : undefined;
   }
 
+  /** Only the requested assets, without library-wide editing dependencies. */
+  getAssetsByIds(ids: ReadonlySet<string>): Map<string, MediaAsset> {
+    if (!ids.size) return new Map();
+    return this.readAssetSet(ids, "requested");
+  }
+
+  /** Resolve all editing dependencies in one snapshot. Explicit pools also
+   * need locked sources and audio. Missing references stay absent so the
+   * editor can report them in its canonical document order. */
+  getEditorAssets(
+    ids: ReadonlySet<string>,
+    implicitPool: boolean,
+  ): Map<string, MediaAsset> {
+    return this.readAssetSet(ids, implicitPool ? "all" : "editor");
+  }
+
+  private readAssetSet(
+    ids: ReadonlySet<string>,
+    scope: "requested" | "editor" | "all",
+  ): Map<string, MediaAsset> {
+    ids.forEach(id);
+    // One JSON parameter also works for pools larger than SQLite's variable
+    // limit. Only matching rows need their full metadata decoded.
+    const rows =
+      scope === "all"
+        ? this.database.prepare("SELECT id,data FROM assets").iterate()
+        : this.database
+            .prepare(
+              scope === "editor"
+                ? `SELECT id,data FROM assets
+                 WHERE locked <> 0 OR media_type='audio'
+                    OR id IN (SELECT value FROM json_each(?))`
+                : "SELECT id,data FROM assets WHERE id IN (SELECT value FROM json_each(?))",
+            )
+            .iterate(JSON.stringify([...ids]));
+    const assets = new Map<string, MediaAsset>();
+    for (const row of rows) {
+      const assetId = String(row.id);
+      if (!ids.has(assetId)) id(assetId);
+      assets.set(assetId, JSON.parse(String(row.data)) as MediaAsset);
+    }
+    return assets;
+  }
+
   getAssetByUri(uri: string): MediaAsset | undefined {
     fileUri(uri);
     const row = this.database
@@ -1654,6 +1701,26 @@ export class ProjectCatalog {
     );
   }
 
+  /** Load small pages of complete rows for catalog maintenance. Finish
+   * each SELECT before yielding so the caller can update the current row
+   * inside its existing project write without mutating an open cursor. */
+  *iterateAssetsById(): Generator<MediaAsset> {
+    const pageSize = 64;
+    const page = this.database.prepare(
+      "SELECT id,data FROM assets WHERE id > ? ORDER BY id LIMIT ?",
+    );
+    let after = "";
+    while (true) {
+      const rows = page.all(after, pageSize);
+      for (const row of rows) {
+        after = String(row.id);
+        id(after);
+        yield JSON.parse(String(row.data)) as MediaAsset;
+      }
+      if (rows.length < pageSize) return;
+    }
+  }
+
   /** Paged descriptors omit heavyweight EXIF/probe extension blobs for analysis. */
   *iterateAssetSummaries(
     options: { includeReference?: boolean } = {},
@@ -1777,6 +1844,54 @@ export class ProjectCatalog {
       .prepare("SELECT data FROM jobs WHERE id=?")
       .get(jobId);
     return row ? (JSON.parse(String(row.data)) as Job) : undefined;
+  }
+
+  /** Project current locks without reading EXIF, analysis or other metadata. */
+  lockedAssetIds(): Set<string> {
+    const ids = new Set<string>();
+    for (const row of this.database
+      .prepare("SELECT id FROM assets WHERE locked <> 0")
+      .iterate()) {
+      ids.add(String(row.id));
+    }
+    return ids;
+  }
+
+  /** Match listJobs' newest-first tie-breaker. Rank just job IDs and
+   * expose no error details, local paths or private worker metadata. */
+  latestProxyJobs(assetIds: readonly string[]): Map<string, ProxyJobState> {
+    if (
+      !Array.isArray(assetIds) ||
+      assetIds.length > PROXY_CACHE_LIMITS.pageSize
+    )
+      throw new Error("Proxy job lookup exceeds a health page.");
+    const latest = new Map<string, ProxyJobState>();
+    if (!assetIds.length) return latest;
+    for (const assetId of assetIds) id(assetId);
+    const rows = this.database
+      .prepare(
+        `WITH ranked AS (
+         SELECT id, row_number() OVER (
+           PARTITION BY json_extract(data,'$.assetId')
+           ORDER BY created_at DESC, id DESC
+         ) AS position
+         FROM jobs WHERE json_extract(data,'$.type')='proxy'
+           AND json_extract(data,'$.assetId') IN (SELECT value FROM json_each(?))
+       )
+       SELECT id, json_extract(data,'$.assetId') AS asset_id,
+         json_extract(data,'$.status') AS status,
+         json_extract(data,'$.proxyCache.cancelRequestedAt') AS cancel_requested
+       FROM jobs WHERE id IN (SELECT id FROM ranked WHERE position=1)`,
+      )
+      .iterate(JSON.stringify(assetIds));
+    for (const row of rows) {
+      latest.set(String(row.asset_id), {
+        id: String(row.id),
+        status: row.status as Job["status"],
+        cancelRequested: Boolean(row.cancel_requested),
+      });
+    }
+    return latest;
   }
 
   listJobs(options: JobListOptions = {}): Job[] {

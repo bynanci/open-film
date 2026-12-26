@@ -921,8 +921,7 @@ export class OpenFilmApplication {
     this.catalog.withProjectWrite(() => {
       let next: OpenFilmProject | undefined;
       // Keep moved catalog locations and their manifest library roots together.
-      for (const summary of this.catalog.iterateAssetSummaries()) {
-        let asset = this.catalog.getAsset(summary.id)!;
+      for (let asset of this.catalog.iterateAssetsById()) {
         const managed = asset.metadata["openfilm.managedSource"] as
           { relativePath?: unknown; uri?: unknown } | undefined;
         const uri = managedSourceUri(this.directory, asset);

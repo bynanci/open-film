@@ -4,12 +4,12 @@
 import {
   ApplicationError,
   resolveProjectTimebase,
-  type MediaAsset,
   type ResolvedSequenceFrame,
   type SceneMicroPreviewProposal,
   type TransitionType,
   fnv1a64Mix,
 } from "@openfilm/core";
+import { renderSourceAssetIds } from "@openfilm/render";
 import {
   buildMicroPreviewProposal,
   sampleMicroPreviewFrame,
@@ -50,10 +50,10 @@ export class MicroPreviewService {
   constructor(private readonly app: OpenFilmApplication) {}
 
   private getStoryAndComposition(compositionId?: string) {
-    const composition = compositionId
-      ? (this.app.project.timelines.find((t) => t.id === compositionId) ??
-        this.app.project.timelines[0])
-      : this.app.project.timelines[0];
+    const composition =
+      compositionId === undefined
+        ? this.app.project.timelines[0]
+        : this.app.project.timelines.find((t) => t.id === compositionId);
     if (!composition) {
       throw new ApplicationError(
         "request.notFound",
@@ -61,9 +61,9 @@ export class MicroPreviewService {
         404,
       );
     }
-    const story =
-      this.app.project.stories.find((s) => s.id === composition.storyId) ??
-      this.app.project.stories[0];
+    const story = this.app.project.stories.find(
+      (s) => s.id === composition.storyId,
+    );
     if (!story) {
       throw new ApplicationError(
         "request.notFound",
@@ -72,18 +72,6 @@ export class MicroPreviewService {
       );
     }
     return { story, composition };
-  }
-
-  private collectAssets(): readonly MediaAsset[] {
-    const summaries = [...this.app.catalog.iterateAssetSummaries()];
-    const assets: MediaAsset[] = [];
-    for (const s of summaries) {
-      const asset = this.app.catalog.getAsset(s.id);
-      if (asset) {
-        assets.push(asset);
-      }
-    }
-    return assets;
   }
 
   async previewAdjacentScenes(
@@ -175,8 +163,25 @@ export class MicroPreviewService {
     }
 
     const timebase = resolveProjectTimebase(this.app.project.settings);
-    const assets = this.collectAssets();
-    return sampleMicroPreviewFrame(proposal, assets, offsetSeconds, timebase);
+    // The proposal changes only a transition. Read the same dependencies as
+    // the full renderer from the revision-checked cut, including offscreen
+    // clips, layouts, GraphicScenes and audio. Never reuse stale catalog data.
+    const ids = renderSourceAssetIds(composition);
+    const assets = this.app.catalog.getAssetsByIds(ids);
+    for (const id of ids) {
+      if (!assets.has(id))
+        throw new ApplicationError(
+          "media.notFound",
+          `Micro-preview references missing asset ${id}.`,
+          404,
+        );
+    }
+    return sampleMicroPreviewFrame(
+      proposal,
+      [...assets.values()],
+      offsetSeconds,
+      timebase,
+    );
   }
 
   cancel(proposalId: string): void {

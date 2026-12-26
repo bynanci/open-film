@@ -101,7 +101,150 @@ async function fixture() {
   };
 }
 
+async function healthProject() {
+  const root = await mkdtemp(join(tmpdir(), "openfilm-proxy-health-"));
+  cleanup.push(() => rm(root, { recursive: true, force: true }));
+  const app = await OpenFilmApplication.create(
+    join(root, "film.openfilm"),
+    "Health",
+  );
+  cleanup.push(() => app.close());
+  return app;
+}
+
 describe("managed proxy queue", () => {
+  it("protects hidden layout sources in both the in-memory and saved cuts", async () => {
+    const app = await healthProject();
+    app.project.stories.push({
+      id: "story",
+      title: "Still",
+      beats: [{ id: "beat", title: "Pair" }],
+    });
+    app.project.timelines.push({
+      id: "cut",
+      storyId: "story",
+      duration: 3,
+      tracks: [
+        {
+          id: "pictures",
+          type: "video",
+          visible: false,
+          clips: [
+            {
+              id: "pair",
+              assetId: "left",
+              timelineStart: 0,
+              timelineDuration: 3,
+              layout: {
+                version: 1,
+                preset: "diptych",
+                secondary: { assetId: "saved-right" },
+              },
+            },
+          ],
+        },
+      ],
+    });
+    await app.save();
+    const clip = app.project.timelines[0]!.tracks[0]!.clips[0]!;
+    clip.layout!.secondary!.assetId = "draft-right";
+    expect(app.proxyCache.protectedAssets()).toEqual(
+      new Set(["left", "saved-right", "draft-right"]),
+    );
+  });
+
+  it("reads the latest proxy jobs once per visible page without exposing unrelated job details", async () => {
+    const app = await healthProject();
+    const projectId = app.project.id;
+    const video = "video-'quoted,鏡頭";
+    for (const id of [video, "audio-a", "audio-b", "image"]) {
+      app.catalog.upsertAsset({
+        id,
+        name: id,
+        uri: pathToFileURL(join(app.directory, id)).href,
+        mediaType: id === video ? "video" : id === "image" ? "image" : "audio",
+        tags: [],
+        metadata: {},
+        state: { locked: id === "audio-a" },
+      });
+    }
+    const createdAt = "2026-01-01T00:00:00.000Z";
+    const job = {
+      id: "b",
+      assetId: video,
+      type: "proxy",
+      createdAt,
+      status: "failed" as const,
+      errors: [
+        {
+          uri: "file:///private/source",
+          stage: "test",
+          message: "private error",
+        },
+      ],
+    };
+    app.catalog.saveJob(job);
+    app.catalog.saveJob({ ...job, id: "a", status: "cancelled" });
+    app.catalog.saveJob({ ...job, id: "z", type: "waveform" });
+    app.catalog.saveJob({
+      ...job,
+      id: "old",
+      createdAt: "2025-01-01T00:00:00.000Z",
+    });
+    app.catalog.saveJob({
+      ...job,
+      id: "off-page",
+      assetId: "audio-b",
+      status: "queued",
+    });
+    expect(app.catalog.latestProxyJobs([video])).toEqual(
+      new Map([[video, { id: "b", status: "failed", cancelRequested: false }]]),
+    );
+    expect(() => app.catalog.latestProxyJobs(["bad\nid"])).toThrow(/ID/);
+    expect(() => app.catalog.latestProxyJobs(Array(101).fill(video))).toThrow(
+      /page/,
+    );
+    const latest = vi.spyOn(app.catalog, "latestProxyJobs");
+    const queries = vi.spyOn(app.catalog, "listJobs");
+    const scan = vi.spyOn(app.catalog, "iterateAssetSummaries");
+    const first = await app.proxyCache.health({ projectId, limit: 2 });
+    expect(latest).toHaveBeenCalledTimes(1);
+    expect(latest).toHaveBeenCalledWith([video, "audio-a"]);
+    expect(first.total).toBe(3);
+    expect(first.queued).toBe(1);
+    expect(first.entries).toMatchObject([
+      { assetId: video, jobId: "b", status: "failed", protected: false },
+      { assetId: "audio-a", status: "missing", protected: true },
+    ]);
+    expect(JSON.stringify(first.entries)).not.toMatch(
+      /private|off-page|audio-b/,
+    );
+    expect(queries.mock.calls.some(([filter]) => !!filter?.assetId)).toBe(
+      false,
+    );
+    expect(scan).not.toHaveBeenCalled();
+    app.catalog.updateAsset("audio-a", { state: { locked: false } });
+    app.catalog.saveJob({
+      ...job,
+      id: "new",
+      status: "cancelled",
+      createdAt: "2026-01-02T00:00:00.000Z",
+    });
+    const next = await app.proxyCache.health({ projectId, limit: 2 });
+    expect(next.entries).toMatchObject([
+      { assetId: video, jobId: "new", status: "cancelled" },
+      { assetId: "audio-a", protected: false },
+    ]);
+    expect(
+      (await app.proxyCache.health({ projectId, offset: 2 })).entries,
+    ).toMatchObject([
+      { assetId: "audio-b", jobId: "off-page", status: "queued" },
+    ]);
+    expect(
+      (await app.proxyCache.health({ projectId, offset: 3 })).entries,
+    ).toEqual([]);
+  });
+
   it("accepts a durable cancellation request from another application instance", async () => {
     const f = await fixture();
     let started!: () => void;
@@ -134,6 +277,13 @@ describe("managed proxy queue", () => {
           jobIds: [job!.id],
         });
         expect(requested?.status).toBe("running");
+        expect(
+          peer.catalog.latestProxyJobs(f.input.assetIds).get("synthetic-video"),
+        ).toEqual({
+          id: job!.id,
+          status: "running",
+          cancelRequested: true,
+        });
         expect(requested?.proxyCache?.cancelRequestedAt).toEqual(
           expect.any(String),
         );
