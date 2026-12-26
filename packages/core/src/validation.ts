@@ -1079,6 +1079,52 @@ function sceneDirectionReceipts(value: unknown, path: string): void {
   });
 }
 
+function storyPlanReceipts(value: unknown, path: string): void {
+  const receipts = array(value, path);
+  if (receipts.length > 10000)
+    fail(path, "at most 10000 StoryPlan receipts are supported");
+  const plans = new Set<string>();
+  const cuts = new Set<string>();
+  receipts.forEach((entry, index) => {
+    const p = `${path}[${index}]`;
+    const r = presentationObject(entry, p, [
+      "version",
+      "planId",
+      "fingerprint",
+      "storyId",
+      "compositionId",
+      "acceptedAt",
+      "scenes",
+    ]);
+    versionOne(r, p);
+    for (const key of ["planId", "storyId", "compositionId"])
+      receiptIdentifier(r[key], `${p}.${key}`);
+    directionDigest(r.fingerprint, `${p}.fingerprint`);
+    timestamp(r.acceptedAt, `${p}.acceptedAt`);
+    if (plans.has(String(r.planId)) || cuts.has(String(r.compositionId)))
+      fail(p, "duplicate StoryPlan receipt");
+    plans.add(String(r.planId));
+    cuts.add(String(r.compositionId));
+    const scenes = array(r.scenes, `${p}.scenes`);
+    if (!scenes.length) fail(p, "missing StoryPlan scene mapping");
+    const beats = new Set<string>();
+    const clips = new Set<string>();
+    scenes.forEach((scene, i) => {
+      const scenePath = `${p}.scenes[${i}]`;
+      const row = presentationObject(scene, scenePath, ["beatId", "clipIds"]);
+      receiptIdentifier(row.beatId, `${scenePath}.beatId`);
+      if (beats.has(String(row.beatId)))
+        fail(scenePath, "duplicate beat mapping");
+      beats.add(String(row.beatId));
+      array(row.clipIds, `${scenePath}.clipIds`).forEach((id, j) => {
+        receiptIdentifier(id, `${scenePath}.clipIds[${j}]`);
+        if (clips.has(String(id))) fail(scenePath, "duplicate clip mapping");
+        clips.add(String(id));
+      });
+    });
+  });
+}
+
 function silenceApplyReceipts(value: unknown, path: string): void {
   const receipts = array(value, path);
   if (receipts.length > MAX_SILENCE_APPLY_RECEIPTS)
@@ -2232,6 +2278,7 @@ export function validateProject(
     });
   });
   optional(data, "sceneDirectionReceipts", path, sceneDirectionReceipts);
+  optional(data, "storyPlanReceipts", path, storyPlanReceipts);
   optional(data, "silenceApplyReceipts", path, silenceApplyReceipts);
   optional(data, "continuityReceipts", path, continuityReceiptsValidation);
   optional(data, "presetApplicationReceipts", path, (value) =>

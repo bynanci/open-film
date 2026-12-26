@@ -4,9 +4,14 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OpenFilmApplication } from "../src/index.js";
-import type { MediaAsset, Story } from "@openfilm/core";
+import {
+  migrateProject,
+  validateProject,
+  type MediaAsset,
+  type Story,
+} from "@openfilm/core";
 
 describe("StoryPlanService Application Integration", () => {
   let projectDir: string;
@@ -72,11 +77,14 @@ describe("StoryPlanService Application Integration", () => {
 
     const initialStoryCount = app.project.stories.length;
     const initialTimelineCount = app.project.timelines.length;
+    const before = structuredClone(app.project);
 
-    // Generate preview
+    // Graph initialization and planning must share a single catalog snapshot.
+    const read = vi.spyOn(app.catalog, "listAssets");
     const { plan, compositionPreview } =
       app.storyPlan.previewPlan("orig-story");
 
+    expect(read).toHaveBeenCalledTimes(1);
     expect(plan.version).toBe(1);
     expect(plan.storyId).toBe("orig-story");
     expect(plan.scenes).toHaveLength(2);
@@ -86,6 +94,7 @@ describe("StoryPlanService Application Integration", () => {
     expect(app.project.stories.length).toBe(initialStoryCount);
     expect(app.project.timelines.length).toBe(initialTimelineCount);
     expect(app.project.stories[0]?.title).toBe("Original Cut");
+    expect(app.project).toEqual(before);
   });
 
   it("applies authored coverage and media-balance constraints in the Story Plan preview", async () => {
@@ -278,7 +287,7 @@ describe("StoryPlanService Application Integration", () => {
     );
   });
 
-  it("idempotently handles lost-response retry without duplicating timelines", async () => {
+  function previewForRetry() {
     const story: Story = {
       id: "retry-story",
       title: "Retry Test",
@@ -289,19 +298,133 @@ describe("StoryPlanService Application Integration", () => {
       stories: [story],
     };
 
-    const { plan } = app.storyPlan.previewPlan("retry-story");
+    app.catalog.upsertAsset({ ...photoA, contentHash: "a".repeat(64) });
+    return app.storyPlan.previewPlan(story.id, {
+      targetDuration: 12,
+      transition: "crossfade",
+      brief: "A private planning note",
+    }).plan;
+  }
 
-    // First acceptance
-    const firstResult = app.storyPlan.acceptPlan("retry-story", plan);
-    const timelineCountAfterFirst = app.project.timelines.length;
+  it("rejects a same-ID source replacement before adoption and on retry", () => {
+    const plan = previewForRetry();
+    const replace = () =>
+      app.catalog.upsertAsset({ ...photoA, contentHash: "b".repeat(64) });
+    const adopt = () => app.storyPlan.acceptPlan(plan.storyId, plan);
+    replace();
+    expect(adopt).toThrowError(
+      expect.objectContaining({ code: "story.planStale", status: 409 }),
+    );
+    expect(app.project.timelines).toHaveLength(0);
+    app.catalog.upsertAsset({ ...photoA, contentHash: "a".repeat(64) });
+    adopt();
+    replace();
+    expect(adopt).toThrowError(
+      expect.objectContaining({ code: "story.planStale", status: 409 }),
+    );
+    expect(app.project.timelines).toHaveLength(1);
+  });
 
-    // Retry acceptance with same plan (simulating lost response or user retry)
-    const retryResult = app.storyPlan.acceptPlan("retry-story", plan);
+  it("rechecks catalog identity inside the publication transaction", () => {
+    const plan = previewForRetry();
+    const before = structuredClone(app.project);
+    const write = app.catalog.withProjectWrite.bind(app.catalog);
+    vi.spyOn(app.catalog, "withProjectWrite").mockImplementationOnce((fn) => {
+      app.catalog.upsertAsset({ ...photoA, contentHash: "b".repeat(64) });
+      return write(fn);
+    });
+    expect(() => app.storyPlan.acceptPlan(plan.storyId, plan)).toThrowError(
+      expect.objectContaining({ code: "story.planStale", status: 409 }),
+    );
+    expect(app.project).toEqual(before);
+  });
 
-    expect(retryResult.composition.id).toBe(firstResult.composition.id);
-    expect(retryResult.story.id).toBe(firstResult.story.id);
-    // MUST NOT create duplicate timeline!
-    expect(app.project.timelines.length).toBe(timelineCountAfterFirst);
+  it("rejects changes to the preview payload, route or replay mapping", () => {
+    const plan = previewForRetry();
+    const modified = structuredClone(plan);
+    modified.scenes[0]!.narration = "Unreviewed narration";
+    const stale = expect.objectContaining({ status: 409 });
+    expect(() => app.storyPlan.acceptPlan(plan.storyId, modified)).toThrowError(
+      stale,
+    );
+    expect(() => app.storyPlan.acceptPlan("another-story", plan)).toThrowError(
+      stale,
+    );
+    expect(app.project.timelines).toHaveLength(0);
+    const { acceptanceMapping } = app.storyPlan.acceptPlan(plan.storyId, plan);
+    expect(() => app.storyPlan.acceptPlan(plan.storyId, modified)).toThrowError(
+      stale,
+    );
+    expect(() =>
+      app.storyPlan.acceptPlan(plan.storyId, {
+        ...plan,
+        acceptanceMapping: { ...acceptanceMapping, sceneToBeatId: {} },
+      }),
+    ).toThrowError(stale);
+    expect(app.project.timelines).toHaveLength(1);
+  });
+
+  it("restores the original mapping and timestamp after a lost response and reopen", async () => {
+    const plan = previewForRetry();
+    const json = JSON.stringify(plan);
+    const first = app.storyPlan.acceptPlan(plan.storyId, plan);
+    const original = structuredClone(first);
+    expect(Object.keys(original.acceptanceMapping.sceneToBeatId)).toHaveLength(
+      1,
+    );
+    expect(
+      Object.values(original.acceptanceMapping.sceneToClipIds).flat(),
+    ).toHaveLength(1);
+    first.acceptanceMapping.sceneToBeatId = {};
+    const retry = () =>
+      app.storyPlan.acceptPlan(plan.storyId, JSON.parse(json));
+    expect(retry()).toEqual(original);
+    app.close();
+    app = await OpenFilmApplication.open(projectDir);
+    const saved = structuredClone(app.project);
+    const reopened = retry();
+    expect(reopened).toEqual(original);
+    reopened.acceptanceMapping.sceneToClipIds = {};
+    expect(retry().acceptanceMapping).toEqual(original.acceptanceMapping);
+    expect(app.project).toEqual(saved);
+    expect(app.project.timelines).toHaveLength(1);
+  });
+
+  it("keeps legacy projects readable and rejects missing, corrupt or duplicate receipts", () => {
+    const plan = previewForRetry();
+    expect(migrateProject(app.project)).not.toHaveProperty("storyPlanReceipts");
+    const adopt = () => app.storyPlan.acceptPlan(plan.storyId, plan);
+    adopt();
+    const receipt = app.project.storyPlanReceipts![0]!;
+    const serialized = JSON.stringify(receipt);
+    for (const value of [
+      photoA.uri,
+      photoA.name,
+      "A private planning note",
+      "a".repeat(64),
+    ])
+      expect(serialized).not.toContain(value);
+    expect(() =>
+      validateProject({
+        ...app.project,
+        storyPlanReceipts: [receipt, receipt],
+      }),
+    ).toThrow(/duplicate StoryPlan receipt/);
+    expect(() =>
+      validateProject({
+        ...app.project,
+        storyPlanReceipts: [{ ...receipt, scenes: [] }],
+      }),
+    ).toThrow(/missing StoryPlan scene mapping/);
+    const conflict = expect.objectContaining({
+      code: "story.planConflict",
+      status: 409,
+    });
+    receipt.scenes[0]!.clipIds[0] = "another-clip";
+    expect(adopt).toThrowError(conflict);
+    delete app.project.storyPlanReceipts;
+    expect(adopt).toThrowError(conflict);
+    expect(app.project.timelines).toHaveLength(1);
   });
 
   it("rejects acceptance if plan contains cyclic dependencies or unresolved alternatives", async () => {

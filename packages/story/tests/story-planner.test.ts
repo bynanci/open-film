@@ -24,6 +24,54 @@ const makeAsset = (
 });
 
 describe("story-planner", () => {
+  it("binds source hashes by ID without depending on catalog order", () => {
+    const story: Story = { id: "s1", title: "Sources", beats: [] };
+    const graph: StoryGraph = { version: 1, nodes: [], edges: [] };
+    const a = makeAsset("a", { contentHash: "a".repeat(64) });
+    const b = makeAsset("b", { contentHash: "b".repeat(64) });
+    const signature = (...assets: MediaAsset[]) =>
+      generateStoryPlanFromGraph(story, graph, assets).sourceSignature;
+    expect(signature(a, b)).toBe(signature(b, a));
+    expect(signature(a, b)).not.toBe(
+      signature({ ...a, contentHash: b.contentHash }, b),
+    );
+  });
+
+  it("preserves first linked idea and directed asset order when indexing a graph", () => {
+    const story: Story = {
+      id: "s1",
+      title: "An idea",
+      beats: [{ id: "b1", title: "Opening", selectedAssetIds: ["first"] }],
+    };
+    const graph: StoryGraph = {
+      version: 1,
+      nodes: [
+        { id: "beat", type: "beat", storyId: "s1", beatId: "b1" },
+        { id: "a", type: "asset", assetId: "second" },
+        { id: "b", type: "asset", assetId: "skip" },
+        { id: "wish", type: "idea", source: "wish", text: "A hope" },
+        { id: "plan", type: "idea", source: "planned", text: "A plan" },
+      ],
+      edges: [
+        { id: "1", from: "wish", to: "beat", type: "supports" },
+        { id: "2", from: "beat", to: "plan", type: "contains" },
+        { id: "3", from: "beat", to: "a", type: "supports" },
+        { id: "4", from: "b", to: "beat", type: "supports" },
+      ],
+    };
+    const plan = generateStoryPlanFromGraph(
+      story,
+      graph,
+      ["skip", "second", "first"].map((id) => makeAsset(id)),
+      { selectedNodeIds: ["beat"] },
+    );
+    expect(plan.scenes[0]!.sourceNature).toBe("wish");
+    expect(plan.scenes[0]!.assets.map((asset) => asset.assetId)).toEqual([
+      "first",
+      "second",
+    ]);
+  });
+
   it("calculates estimated narration duration without fake microsecond word timings", () => {
     // Empty text falls back to minimum 3.0s
     expect(estimateNarrationDuration("")).toBe(3.0);

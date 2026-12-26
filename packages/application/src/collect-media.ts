@@ -1876,6 +1876,7 @@ export class CollectMediaService {
         })),
       sceneScriptReviewReceipts: undefined,
       sceneDirectionReceipts: undefined,
+      storyPlanReceipts: undefined,
     };
     return { project, storyIds, compositionIds, assetIds };
   }

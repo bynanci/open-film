@@ -9,6 +9,7 @@ import {
   validateGraphViewState,
   validateStoryGraph,
   type GraphViewState,
+  type MediaAsset,
   type Story,
   type StoryGraph,
 } from "@openfilm/core";
@@ -80,13 +81,8 @@ export class StoryGraphService {
     }
   }
 
-  /**
-   * Retrieves the StoryGraph for the specified story.
-   * If the story doesn't have a graph yet or has an empty node list,
-   * creates and stores the initial StoryGraph from existing beats and assets
-   * so an existing project never opens to an empty canvas.
-   */
-  previewGraph(storyId: string): StoryGraph {
+  /** Reuse the planner's catalog snapshot without installing a graph on read. */
+  previewGraph(storyId: string, assets?: MediaAsset[]): StoryGraph {
     const story = this.app.project.stories.find((s) => s.id === storyId);
     if (!story)
       throw new ApplicationError(
@@ -98,7 +94,7 @@ export class StoryGraphService {
       ? structuredClone(story.graph)
       : createInitialStoryGraph(
           story,
-          this.app.catalog.listAssets({ limit: 2000 }),
+          assets ?? this.app.catalog.listAssets({ limit: 2000 }),
         );
   }
 

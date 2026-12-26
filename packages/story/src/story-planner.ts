@@ -60,6 +60,32 @@ function digest(value: unknown): string {
   return [h1, h2, h3, h4].map((h) => h.toString(16).padStart(16, "0")).join("");
 }
 
+/** Preserve the existing deterministic rough cut identity across upgrades. */
+export function storyPlanCutId(plan: StoryPlan): string {
+  const key = digest({
+    planId: plan.id,
+    inputRevision: plan.inputRevision,
+    sourceSignature: plan.sourceSignature,
+  });
+  return `cut-${key.slice(0, 16)}`;
+}
+
+/** Shared by preview and adoption, including authored defaults used by the solver. */
+export function storyPlanInputRevision(
+  story: Story,
+  graph: StoryGraph,
+): string {
+  return digest({
+    storyId: story.id,
+    title: story.title,
+    targetDuration: story.targetDuration,
+    maxDuration: story.maxDuration,
+    beats: story.beats,
+    graphNodes: graph.nodes,
+    graphEdges: graph.edges,
+  });
+}
+
 /**
  * Calculates estimated narration reading time in seconds based on reading pace:
  * ~3.5 CJK characters per second, ~2.5 Latin words per second.
@@ -320,13 +346,31 @@ export function generateStoryPlanFromGraph(
 
   const scenes: StoryPlanScene[] = [];
   const nodeMap = new Map(graph.nodes.map((n) => [n.id, n]));
+  const beats = new Map(story.beats.map((beat) => [beat.id, beat]));
+  // Preserve the first connected idea and directed media order without
+  // scanning every edge twice for each beat in a large storyboard.
+  const ideas = new Map<string, IdeaSource>();
+  const assigned = new Map<string, string[]>();
+  for (const { from, to, type } of graph.edges) {
+    if (type !== "supports" && type !== "contains" && type !== "echoes")
+      continue;
+    const start = nodeMap.get(from);
+    const end = nodeMap.get(to);
+    if (start?.type === "idea" && !ideas.has(to)) ideas.set(to, start.source);
+    if (end?.type === "idea" && !ideas.has(from)) ideas.set(from, end.source);
+    if (type !== "echoes" && end?.type === "asset") {
+      const ids = assigned.get(from) ?? [];
+      ids.push(end.assetId);
+      assigned.set(from, ids);
+    }
+  }
 
   // First pass: count assets
   for (const nodeId of orderedNodeIds) {
     const node = nodeMap.get(nodeId);
     if (!node) continue;
     if (node.type === "beat") {
-      const beat = story.beats.find((b) => b.id === node.beatId);
+      const beat = beats.get(node.beatId);
       for (const aid of beat?.selectedAssetIds ?? []) {
         assetOccurrenceCount.set(aid, (assetOccurrenceCount.get(aid) ?? 0) + 1);
       }
@@ -361,7 +405,7 @@ export function generateStoryPlanFromGraph(
     if (node.type === "beat") {
       beatId = node.beatId;
       sceneId = `scene-${node.beatId}`;
-      const beat = story.beats.find((b) => b.id === node.beatId);
+      const beat = beats.get(node.beatId);
       if (beat) {
         title = beat.title || `Beat ${idx + 1}`;
         if (beat.intent) intent = beat.intent;
@@ -375,37 +419,10 @@ export function generateStoryPlanFromGraph(
           targetSceneDuration = beat.targetDuration;
         }
 
-        // Find connected ideas to infer sourceNature
-        const connectedIdeaEdges = graph.edges.filter(
-          (e) =>
-            (e.from === node.id || e.to === node.id) &&
-            (e.type === "contains" ||
-              e.type === "supports" ||
-              e.type === "echoes"),
-        );
-        for (const edge of connectedIdeaEdges) {
-          const otherId = edge.from === node.id ? edge.to : edge.from;
-          const otherNode = nodeMap.get(otherId);
-          if (otherNode?.type === "idea") {
-            sourceNature = otherNode.source;
-            break;
-          }
-        }
-
-        // Gather beat assets
+        sourceNature = ideas.get(node.id) ?? "unknown";
         const beatAssetIds = [
           ...(beat.selectedAssetIds ?? []),
-          ...graph.edges
-            .filter(
-              (e) =>
-                e.from === node.id &&
-                (e.type === "supports" || e.type === "contains"),
-            )
-            .map((e) => {
-              const targetNode = nodeMap.get(e.to);
-              return targetNode?.type === "asset" ? targetNode.assetId : null;
-            })
-            .filter((id): id is string => id !== null),
+          ...(assigned.get(node.id) ?? []),
         ];
 
         const uniqueAssetIds = [...new Set(beatAssetIds)];
@@ -548,15 +565,12 @@ export function generateStoryPlanFromGraph(
   }
 
   // Compute immutable signatures
-  const inputRevision = digest({
-    storyId: story.id,
-    beats: story.beats,
-    graphNodes: graph.nodes,
-    graphEdges: graph.edges,
-  });
+  const inputRevision = storyPlanInputRevision(story, graph);
 
   const sourceSignature = digest({
-    assetIds: assets.map((a) => a.id).sort(),
+    sources: assets
+      .map(({ id, contentHash }) => [id, contentHash ?? null] as const)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
     options,
   });
 

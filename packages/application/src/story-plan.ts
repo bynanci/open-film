@@ -19,11 +19,14 @@ import {
   type StoryPlan,
   type StoryPlanAcceptanceMapping,
   type StoryPlanOptions,
+  type StoryPlanReceipt,
 } from "@openfilm/core";
 import { previewIssue } from "@openfilm/media";
 import { compose, CompositionConstraintError } from "@openfilm/solver";
 import {
   generateStoryPlanFromGraph,
+  storyPlanInputRevision,
+  storyPlanCutId,
   compilePresetStoryPlan,
   storyFromPresetPlan,
   assertPresetPlanComposition,
@@ -58,18 +61,26 @@ function composePresetPlan(
 const presetModelHash = (value: unknown) =>
   hashPresetData(canonicalPresetJson(JSON.parse(JSON.stringify(value))));
 function sourceFacts(assets: MediaAsset[]): string {
-  return presetModelHash(
-    assets
-      .map((a) => ({
-        id: a.id,
-        contentHash: a.contentHash ?? null,
-        uri: a.uri,
-        state: a.state,
-        duration: a.duration ?? null,
-        dimensions: a.dimensions ?? null,
-        mediaType: a.mediaType,
-      }))
-      .sort((a, b) => (a.id < b.id ? -1 : 1)),
+  return hashPresetData(
+    canonical(
+      assets
+        .map((a) => ({
+          id: a.id,
+          name: a.name,
+          capturedAt: a.capturedAt,
+          capturedAtConfidence: a.capturedAtConfidence,
+          rating: a.rating,
+          frameRate: a.frameRate,
+          photoDepth: Boolean(a.metadata["openfilm.depth"]),
+          contentHash: a.contentHash ?? null,
+          uri: a.uri,
+          state: a.state,
+          duration: a.duration ?? null,
+          dimensions: a.dimensions ?? null,
+          mediaType: a.mediaType,
+        }))
+        .sort((a, b) => (a.id < b.id ? -1 : 1)),
+    ),
   );
 }
 
@@ -84,21 +95,72 @@ function canonical(value: unknown): string {
   return JSON.stringify(value);
 }
 
-function digest(value: unknown): string {
-  const str = canonical(value);
-  let h1 = 0x811c9dc5n;
-  let h2 = 0x9e3779b9n;
-  let h3 = 0x85ebca6bn;
-  let h4 = 0xc2b2ae35n;
-  const prime = 0x100000001b3n;
-  for (let i = 0; i < str.length; i++) {
-    const code = BigInt(str.charCodeAt(i));
-    h1 = ((h1 ^ code) * prime) & 0xffffffffffffffffn;
-    h2 = ((h2 ^ (code + 1n)) * prime) & 0xffffffffffffffffn;
-    h3 = ((h3 ^ (code + 2n)) * prime) & 0xffffffffffffffffn;
-    h4 = ((h4 ^ (code + 3n)) * prime) & 0xffffffffffffffffn;
-  }
-  return [h1, h2, h3, h4].map((h) => h.toString(16).padStart(16, "0")).join("");
+/** Bind the exact JSON proposal to this project and its eligible catalog.
+ * No private briefs, source paths or raw catalog metadata enter the receipt. */
+function reviewedPlanSignature(
+  projectId: string,
+  plan: StoryPlan,
+  sources: string,
+): string {
+  const { sourceSignature: _signature, ...proposal } = plan;
+  return hashPresetData(canonical({ projectId, proposal, sources }));
+}
+
+function receiptFingerprint(
+  plan: StoryPlan,
+  receipt: Omit<StoryPlanReceipt, "fingerprint">,
+): string {
+  return hashPresetData(
+    canonical({ signature: plan.sourceSignature, receipt }),
+  );
+}
+
+function acceptanceMappingFor(
+  plan: StoryPlan,
+  receipt: Omit<StoryPlanReceipt, "fingerprint">,
+): StoryPlanAcceptanceMapping {
+  return {
+    storyId: receipt.storyId,
+    compositionId: receipt.compositionId,
+    acceptedAt: receipt.acceptedAt,
+    sceneToBeatId: Object.fromEntries(
+      plan.scenes.map((scene, i) => [scene.sceneId, receipt.scenes[i]!.beatId]),
+    ),
+    sceneToClipIds: Object.fromEntries(
+      plan.scenes.map((scene, i) => [
+        scene.sceneId,
+        [...receipt.scenes[i]!.clipIds],
+      ]),
+    ),
+  };
+}
+
+/** Preview and adoption must solve the same authored constraints. */
+function beatsFromPlan(
+  story: Story,
+  plan: StoryPlan,
+  preview: boolean,
+): StoryBeat[] {
+  const byId = new Map(story.beats.map((beat) => [beat.id, beat]));
+  return plan.scenes.map((scene) => {
+    const source = scene.beatId ? byId.get(scene.beatId) : undefined;
+    const assets = scene.assets.map((a) => a.assetId);
+    return {
+      id: preview ? scene.beatId || scene.sceneId : createId("beat"),
+      title: scene.title,
+      intent: scene.intent,
+      targetDuration: scene.targetDuration,
+      candidateAssetIds: assets,
+      selectedAssetIds: [...assets],
+      ...(source?.constraints
+        ? { constraints: structuredClone(source.constraints) }
+        : {}),
+      script: {
+        narration: scene.narration || "",
+        visualDirection: scene.visualDirection,
+      },
+    };
+  });
 }
 
 function filterUsableAssets(assets: MediaAsset[]): MediaAsset[] {
@@ -128,8 +190,20 @@ export class StoryPlanService {
   previewPlan(
     storyId: string,
     options: StoryPlanOptions = {},
-    readOnlyGraph = false,
   ): { plan: StoryPlan; compositionPreview: Composition } {
+    const { plan, compositionPreview, usableAssets } = this.buildPreview(
+      storyId,
+      options,
+    );
+    plan.sourceSignature = reviewedPlanSignature(
+      this.app.project.id,
+      plan,
+      sourceFacts(usableAssets),
+    );
+    return { plan, compositionPreview };
+  }
+
+  private buildPreview(storyId: string, options: StoryPlanOptions) {
     const story = this.app.project.stories.find((s) => s.id === storyId);
     if (!story) {
       throw new ApplicationError(
@@ -139,10 +213,8 @@ export class StoryPlanService {
       );
     }
 
-    const graph = readOnlyGraph
-      ? this.app.storyGraph.previewGraph(storyId)
-      : this.app.storyGraph.getGraph(storyId);
     const allAssets = this.app.catalog.listAssets({ limit: 2000 });
+    const graph = this.app.storyGraph.previewGraph(storyId, allAssets);
     const usableAssets = filterUsableAssets(allAssets);
 
     if (usableAssets.length === 0) {
@@ -161,24 +233,7 @@ export class StoryPlanService {
     );
 
     // Build draft Story for preview without mutating the project
-    const previewBeats: StoryBeat[] = plan.scenes.map((scene) => {
-      const sourceBeat = story.beats.find((beat) => beat.id === scene.beatId);
-      return {
-        id: scene.beatId || scene.sceneId,
-        title: scene.title,
-        intent: scene.intent,
-        targetDuration: scene.targetDuration,
-        candidateAssetIds: scene.assets.map((a) => a.assetId),
-        selectedAssetIds: scene.assets.map((a) => a.assetId),
-        ...(sourceBeat?.constraints
-          ? { constraints: structuredClone(sourceBeat.constraints) }
-          : {}),
-        script: {
-          narration: scene.narration || "",
-          visualDirection: scene.visualDirection,
-        },
-      };
-    });
+    const previewBeats = beatsFromPlan(story, plan, true);
 
     const previewStory: Story = {
       id: `preview-story-${plan.id}`,
@@ -202,6 +257,8 @@ export class StoryPlanService {
     return {
       plan,
       compositionPreview: composition,
+      usableAssets,
+      allAssets,
     };
   }
 
@@ -234,7 +291,10 @@ export class StoryPlanService {
       maxDuration: options.maxDuration ?? snapshot.recipe.defaults.maxDuration,
       transition: options.transition ?? ("cut" as const),
     };
-    const base = this.previewPlan(storyId, normalized, true).plan;
+    const { plan: base, allAssets: assets } = this.buildPreview(
+      storyId,
+      normalized,
+    );
     const compiled = compilePresetStoryPlan(
       base,
       source,
@@ -245,10 +305,9 @@ export class StoryPlanService {
     // Existing trusted StoryPlan builders include optional undefined properties;
     // normalize their output, never imported unknown values, to transport JSON.
     const plan = JSON.parse(JSON.stringify(compiled)) as StoryPlan;
-    const assets = this.app.catalog.listAssets({ limit: 2000 }),
-      referenced = new Set(
-        plan.scenes.flatMap((s) => s.assets.map((a) => a.assetId)),
-      );
+    const referenced = new Set(
+      plan.scenes.flatMap((s) => s.assets.map((a) => a.assetId)),
+    );
     if (
       assets.some(
         (a) => a.state.locked && (!referenced.has(a.id) || a.state.rejected),
@@ -372,9 +431,13 @@ export class StoryPlanService {
   } {
     const plan = validateStoryPlan(planInput);
 
-    const baseStory = this.app.project.stories.find(
-      (s) => s.id === storyId || s.id === plan.storyId,
-    );
+    if (plan.storyId !== storyId || plan.acceptanceMapping !== undefined)
+      throw new ApplicationError(
+        "story.planConflict",
+        "Adopt the original preview for this story without an acceptance mapping.",
+        409,
+      );
+    const baseStory = this.app.project.stories.find((s) => s.id === storyId);
     if (!baseStory) {
       throw new ApplicationError(
         "request.notFound",
@@ -403,15 +466,12 @@ export class StoryPlanService {
     }
 
     // 2. Stale Plan Protection: verify input revision
-    const currentGraph = presetReceipt
-      ? this.app.storyGraph.previewGraph(baseStory.id)
-      : this.app.storyGraph.getGraph(baseStory.id);
-    const currentRevision = digest({
-      storyId: baseStory.id,
-      beats: baseStory.beats,
-      graphNodes: currentGraph.nodes,
-      graphEdges: currentGraph.edges,
-    });
+    const allAssets = this.app.catalog.listAssets({ limit: 2000 });
+    const currentGraph = this.app.storyGraph.previewGraph(
+      baseStory.id,
+      allAssets,
+    );
+    const currentRevision = storyPlanInputRevision(baseStory, currentGraph);
     if (currentRevision !== plan.inputRevision) {
       throw new ApplicationError(
         "story.planStale",
@@ -420,70 +480,61 @@ export class StoryPlanService {
       );
     }
 
-    const allAssets = this.app.catalog.listAssets({ limit: 2000 });
     const usableAssets = filterUsableAssets(allAssets);
-    const sourceFingerprint = presetReceipt
-      ? sourceFacts(allAssets)
-      : undefined;
+    const sourceFingerprint = sourceFacts(
+      presetReceipt ? allAssets : usableAssets,
+    );
+    if (
+      !presetReceipt &&
+      reviewedPlanSignature(this.app.project.id, plan, sourceFingerprint) !==
+        plan.sourceSignature
+    )
+      throw new ApplicationError(
+        "story.planStale",
+        "The sources or proposal changed after this plan was generated. Please review a new preview.",
+        409,
+      );
 
-    // 3. Idempotency Check: if already accepted with identical signature, return existing cut
-    const receiptKey = digest({
-      planId: plan.id,
-      inputRevision: plan.inputRevision,
-      sourceSignature: plan.sourceSignature,
-    });
-    const cutCompId = `cut-${receiptKey.slice(0, 16)}`;
-
+    // 3. Recover only the atomic receipt from the original adoption. A later
+    // manual edit may reorder beats or clips, so never infer the old mapping.
+    const cutCompId = storyPlanCutId(plan);
     const existingComp = this.app.project.timelines.find(
       (t) => t.id === cutCompId,
     );
-    if (existingComp) {
+    const previous = this.app.project.storyPlanReceipts?.find(
+      (r) => r.planId === plan.id,
+    );
+    if (previous) {
+      const { fingerprint, ...receipt } = previous;
       const existingStory = this.app.project.stories.find(
-        (s) => s.id === existingComp.storyId,
+        (s) => s.id === receipt.storyId,
       );
-      if (existingStory) {
-        // Return existing without duplicate creation
-        const mapping: StoryPlanAcceptanceMapping = plan.acceptanceMapping ?? {
-          storyId: existingStory.id,
-          compositionId: existingComp.id,
-          sceneToBeatId: {},
-          sceneToClipIds: {},
-          acceptedAt: new Date().toISOString(),
-        };
+      if (
+        !presetReceipt &&
+        existingStory &&
+        existingComp?.storyId === receipt.storyId &&
+        existingComp.id === receipt.compositionId &&
+        receipt.scenes.length === plan.scenes.length &&
+        fingerprint === receiptFingerprint(plan, receipt)
+      ) {
         return {
-          story: existingStory,
-          composition: existingComp,
-          acceptanceMapping: mapping,
+          story: structuredClone(existingStory),
+          composition: structuredClone(existingComp),
+          acceptanceMapping: acceptanceMappingFor(plan, receipt),
         };
       }
     }
+    if (previous || existingComp)
+      throw new ApplicationError(
+        "story.planConflict",
+        "The previous adoption cannot be verified. Check the existing cut before trying again.",
+        409,
+      );
 
     // 4. Create New Rough Cut (新試剪) preserving original edit
     const newStoryId = createId("story");
-    const sceneToBeatId: Record<string, string> = {};
 
-    const newBeats: StoryBeat[] = plan.scenes.map((scene) => {
-      const newBeatId = createId("beat");
-      sceneToBeatId[scene.sceneId] = newBeatId;
-      const sourceBeat = baseStory.beats.find(
-        (beat) => beat.id === scene.beatId,
-      );
-      return {
-        id: newBeatId,
-        title: scene.title,
-        intent: scene.intent,
-        targetDuration: scene.targetDuration,
-        candidateAssetIds: scene.assets.map((a) => a.assetId),
-        selectedAssetIds: scene.assets.map((a) => a.assetId),
-        ...(sourceBeat?.constraints
-          ? { constraints: structuredClone(sourceBeat.constraints) }
-          : {}),
-        script: {
-          narration: scene.narration || "",
-          visualDirection: scene.visualDirection,
-        },
-      };
-    });
+    const newBeats = beatsFromPlan(baseStory, plan, false);
 
     let newStory: Story = {
       id: newStoryId,
@@ -499,7 +550,7 @@ export class StoryPlanService {
         baseStory,
         context.snapshot,
         newStoryId,
-        plan.scenes.map((s) => sceneToBeatId[s.sceneId]!),
+        newBeats.map((beat) => beat.id),
       );
       newStory.presetPlanSource = {
         version: 1,
@@ -525,22 +576,25 @@ export class StoryPlanService {
     newComposition.id = cutCompId;
     newComposition.storyId = newStoryId;
 
-    // Map scenes to clips
-    const sceneToClipIds: Record<string, string[]> = {};
-    for (const scene of plan.scenes) {
-      const targetBeatId = sceneToBeatId[scene.sceneId];
-      const clips = newComposition.tracks
-        .flatMap((t) => t.clips)
-        .filter((c) => c.beatId === targetBeatId);
-      sceneToClipIds[scene.sceneId] = clips.map((c) => c.id);
+    // Capture each occurrence once, including echoes and beats without clips.
+    const clipsByBeat = new Map(
+      newStory.beats.map((beat) => [beat.id, [] as string[]]),
+    );
+    for (const track of newComposition.tracks) {
+      for (const clip of track.clips) {
+        if (clip.beatId) clipsByBeat.get(clip.beatId)?.push(clip.id);
+      }
     }
-
-    const acceptanceMapping: StoryPlanAcceptanceMapping = {
+    const receipt = {
+      version: 1 as const,
+      planId: plan.id,
       storyId: newStoryId,
       compositionId: newComposition.id,
-      sceneToBeatId,
-      sceneToClipIds,
       acceptedAt: new Date().toISOString(),
+      scenes: newStory.beats.map(({ id }) => ({
+        beatId: id,
+        clipIds: clipsByBeat.get(id)!,
+      })),
     };
 
     // Transactionally append newStory and newComposition to project
@@ -564,32 +618,36 @@ export class StoryPlanService {
               presetReceipt,
             ),
           }
-        : {}),
+        : {
+            storyPlanReceipts: [
+              ...(previousProject.storyPlanReceipts ?? []),
+              {
+                ...receipt,
+                fingerprint: receiptFingerprint(plan, receipt),
+              },
+            ],
+          }),
       stories: [...previousProject.stories, newStory],
       timelines: [...previousProject.timelines, newComposition],
     });
 
-    this.publishProject(
-      nextProject,
-      presetReceipt
-        ? () => {
-            if (
-              sourceFacts(this.app.catalog.listAssets({ limit: 2000 })) !==
-              sourceFingerprint
-            )
-              throw new ApplicationError(
-                "presets.stale",
-                "Story sources changed before publication.",
-                409,
-              );
-          }
-        : undefined,
-    );
+    this.publishProject(nextProject, () => {
+      const current = this.app.catalog.listAssets({ limit: 2000 });
+      if (
+        sourceFacts(presetReceipt ? current : filterUsableAssets(current)) !==
+        sourceFingerprint
+      )
+        throw new ApplicationError(
+          presetReceipt ? "presets.stale" : "story.planStale",
+          "Story sources changed before publication.",
+          409,
+        );
+    });
 
     return {
       story: newStory,
       composition: newComposition,
-      acceptanceMapping,
+      acceptanceMapping: acceptanceMappingFor(plan, receipt),
     };
   }
 }
