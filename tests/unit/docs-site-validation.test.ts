@@ -53,6 +53,7 @@ it("ignores installed documentation dependencies while still requiring every own
       "export-quality",
       "audio-quality",
       "audio-policy",
+      "storytelling",
     ]) {
       write(`docs/${slug}.md`, "繁體中文");
       write(`docs/en/${slug}.md`, "English reference");
@@ -72,6 +73,18 @@ it("ignores installed documentation dependencies while still requiring every own
     expect(output).toContain(
       "README locales: 1; English reference mirrors: 1.",
     );
+    // This guide has native translations, so it must never be treated as
+    // a byte-identical English mirror, including in a minimal checkout.
+    write("docs/ja/storytelling.md", "English reference");
+    const untranslated = spawnSync(process.execPath, [script], {
+      cwd: root,
+      encoding: "utf8",
+    });
+    expect(untranslated.status).toBe(1);
+    expect(untranslated.stderr).toContain(
+      "Japanese translation is missing or empty: docs/ja/storytelling.md",
+    );
+    write("docs/ja/storytelling.md", "日本語ガイド");
     rmSync(join(root, "docs/en/architecture.md"));
     const invalid = spawnSync(process.execPath, [script], {
       cwd: root,

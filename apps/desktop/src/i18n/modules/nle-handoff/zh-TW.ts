@@ -1,9 +1,25 @@
 export default {
   storytelling: {
     title: "Storytelling 影片涵蓋檢查",
-    help: "檢查已儲存的剪輯中，哪些故事段落能對應到單一影片來源區間。可將 JSON 交給 Storytelling 審閱，包含尚未對應的段落。",
+    help: "檢查已儲存的剪輯。若段落包含多個鏡頭，可為 Storytelling 選一個代表鏡頭。選擇只會用於這次下載。",
     privacy:
-      "檔案包含段落標題、意圖與時間資訊。分享前請先檢查文字。檔案不含媒體，也不會修改專案。",
+      "JSON 包含段落標題、意圖與時間。分享前請確認文字與授權。檔案不含媒體，也不會修改專案。",
+    saveFirst: "請先完成儲存，再檢查影片涵蓋範圍。",
+    shot: "鏡頭 {index}・時間軸 {at}・來源 {from}–{to}",
+    openBeatLabel: "在大綱開啟「{title}」段落",
+    openBeat: "開啟段落",
+    pick: "「{title}」的代表鏡頭",
+    leaveOpen: "保留未對應狀態",
+    recheck: "重新檢查並清除選擇",
+    gap: {
+      missing: "請為這個段落加入可見的影片片段。",
+      layered: "畫面有疊圖，無法對應到單一來源。請檢查時間軸上的圖層。",
+      choose: "請選擇代表鏡頭，或保留未對應狀態。",
+      media: "請確認來源影片與片長。",
+      speed: "變速後無法直接對應來源時間。請檢查片段速度。",
+      composite: "畫面合成了多個來源。請檢查合成設定。",
+      range: "請確認片段的起點與終點都在來源影片範圍內。",
+    },
     prepare: "檢查影片涵蓋範圍",
     download: "下載涵蓋範圍 JSON",
     loading: "正在檢查已儲存的剪輯…",
@@ -11,7 +27,6 @@ export default {
       "無法建立涵蓋資料。請檢查已儲存的剪輯，使用 1 至 512 個段落，並確認標題與意圖簡短且不含路徑或連結。",
     stale: "專案或已儲存的剪輯已變更。請重新檢查涵蓋範圍再下載。",
     summary: "已對應 {mapped} 段・未對應 {unresolved} 段",
-    unresolved: "下列段落需要一個正常速度且來源時間明確的影片片段。",
   },
   nleHandoff: {
     captionLanguage: "預渲染字幕語言",

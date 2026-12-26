@@ -7,6 +7,7 @@ import {
   createExportProfile,
   frameAlignedAudioTail as calculateFrameAlignedAudioTail,
   type Composition,
+  type Story,
   type ExportFraming,
   type ExportProfile,
   type ExportRatio,
@@ -40,6 +41,7 @@ const props = defineProps<{
   busy: boolean;
   projectId: string;
   projectSettings: ProjectSettings;
+  story?: Story;
   composition: Composition;
   path: string;
   filename?: string;
@@ -51,6 +53,7 @@ const props = defineProps<{
   captionTrackId?: string | null;
 }>();
 const emit = defineEmits<{
+  openBeat: [id: string];
   export: [
     format: string,
     profile?: ExportProfile,
@@ -1092,9 +1095,12 @@ onUnmounted(() => {
       :busy="busy"
     />
     <StorytellingCoverage
+      v-if="story"
+      :story="story"
       :project-id="projectId"
       :composition="composition"
       :busy="isProfileBusy"
+      @open-beat="emit('openBeat', $event)"
     />
     <NleHandoff
       :project-id="projectId"

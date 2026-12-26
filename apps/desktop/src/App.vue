@@ -104,6 +104,11 @@ const ImportPanel = defineAsyncComponent({
   loadingComponent: WorkspaceLoading,
   delay: 150,
 });
+const StorytellingCoverage = defineAsyncComponent({
+  loader: () => import("./components/StorytellingCoverage.vue"),
+  loadingComponent: WorkspaceLoading,
+  delay: 150,
+});
 const ExportWorkspace = defineAsyncComponent({
   loader: () => import("./components/ExportWorkspace.vue"),
   loadingComponent: WorkspaceLoading,
@@ -921,6 +926,57 @@ const compositionStory = computed(() =>
   ),
 );
 const beatTimeline = computed(() => indexBeatTimeline(activeComposition.value));
+const storyCoverageOpen = ref(false);
+watch(
+  [
+    tab,
+    projectGeneration,
+    () => activeStory.value?.id,
+    () => activeComposition.value?.id,
+  ],
+  () => {
+    storyCoverageOpen.value = false;
+  },
+);
+async function openCoverageBeat(beatId: string) {
+  const story = compositionStory.value;
+  if (
+    !story ||
+    beatDirty.value ||
+    busy.value ||
+    relinkBusy.value ||
+    storyReviewBusy.value ||
+    storyReviewPending.value
+  )
+    return;
+  const generation = projectGeneration.value;
+  const compositionId = activeComposition.value?.id;
+  if (tab.value !== "story") await changeTab("story");
+  if (
+    tab.value !== "story" ||
+    generation !== projectGeneration.value ||
+    activeComposition.value?.id !== compositionId ||
+    compositionStory.value?.id !== story.id
+  )
+    return;
+  const index = compositionStory.value.beats.findIndex(
+    (beat) => beat.id === beatId,
+  );
+  if (index < 0 || !(await changeStoryPerspective("outline"))) return;
+  if (
+    generation !== projectGeneration.value ||
+    tab.value !== "story" ||
+    compositionStory.value?.id !== story.id
+  )
+    return;
+  activeStoryId.value = story.id;
+  activeBeatIndex.value = index;
+  await nextTick();
+  if (activeBeat.value?.id === beatId && projectGeneration.value === generation)
+    document
+      .querySelector<HTMLButtonElement>(".beat-list button.active")
+      ?.focus();
+}
 function beatActual(id: string) {
   return beatTimeline.value.get(id)?.duration ?? 0;
 }
@@ -5060,6 +5116,35 @@ onUnmounted(() => {
             :aria-labelledby="`story-tab-${storyPerspective}`"
             tabindex="0"
           >
+            <details
+              v-if="
+                activeComposition?.storyId === activeStory.id &&
+                storyPerspective === 'outline'
+              "
+              class="storytelling-disclosure"
+              data-testid="storytelling-disclosure"
+              :open="storyCoverageOpen"
+              @toggle="
+                storyCoverageOpen = ($event.target as HTMLDetailsElement).open
+              "
+            >
+              <summary>{{ t("storytelling.title") }}</summary>
+              <StorytellingCoverage
+                v-if="storyCoverageOpen"
+                :project-id="project.id"
+                :story="activeStory"
+                :composition="activeComposition"
+                :busy="
+                  !!busy ||
+                  beatDirty ||
+                  relinkBusy ||
+                  storyReviewBusy ||
+                  storyReviewPending
+                "
+                auto-review
+                @open-beat="openCoverageBeat"
+              />
+            </details>
             <!-- Story Graph Perspective -->
             <div
               v-if="storyPerspective === 'graph' && beatDirty && !busy"
@@ -5608,6 +5693,7 @@ onUnmounted(() => {
             </div>
             <ExportWorkspace
               v-if="tab === 'export'"
+              :story="compositionStory"
               :offline-media="
                 assets.some(
                   (asset) =>
@@ -5631,6 +5717,7 @@ onUnmounted(() => {
               :project-content-locale="project.projectContentLocale ?? 'en-US'"
               :quality="outputQuality"
               :caption-track-id="outputCaptionTrackId"
+              @open-beat="openCoverageBeat"
               @look="changeOutputLook"
               @quality="changeOutputQuality"
               @caption-track="changeOutputCaptionTrack"

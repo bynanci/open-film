@@ -1,9 +1,27 @@
 export default {
   storytelling: {
     title: "Storytelling video coverage",
-    help: "Check which story beats have one clear video source range in the saved cut. Storytelling can review the JSON, including unresolved beats.",
+    help: "Check the saved cut. For a montage, choose one shot to represent the beat in Storytelling. Your choices only affect this download.",
     privacy:
-      "The file includes beat titles, intent and timing. Review this text before sharing. No media is included, and the project stays unchanged.",
+      "The JSON includes beat titles, intent and times. Check the text and sharing rights before sending it. No media is included. The project stays unchanged.",
+    saveFirst: "Finish saving the cut before checking coverage.",
+    shot: "Shot {index} · timeline {at} · source {from}–{to}",
+    openBeatLabel: "Open beat “{title}” in the outline",
+    openBeat: "Open beat",
+    pick: "Representative shot for “{title}”",
+    leaveOpen: "Leave unresolved",
+    recheck: "Review again and reset choices",
+    gap: {
+      missing: "Add a visible video clip for this beat.",
+      layered:
+        "An overlay prevents a single source match. Check the layers in the timeline.",
+      choose: "Choose a representative shot or leave this beat unresolved.",
+      media: "Check the source video and its duration.",
+      speed: "A speed change prevents a direct match. Check the clip speed.",
+      composite:
+        "The edited image combines sources. Check the compositing settings.",
+      range: "Check that the clip starts and ends within the source video.",
+    },
     prepare: "Review video coverage",
     download: "Download coverage JSON",
     loading: "Checking the saved cut…",
@@ -12,8 +30,6 @@ export default {
     stale:
       "The project or saved cut changed. Review coverage again before downloading.",
     summary: "{mapped} mapped · {unresolved} unresolved",
-    unresolved:
-      "These beats need a single video clip at normal speed with known source timing.",
   },
   nleHandoff: {
     captionLanguage: "Caption burn-in language",

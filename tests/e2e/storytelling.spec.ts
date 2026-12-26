@@ -11,11 +11,13 @@ const api = "http://127.0.0.1:4310/api";
 for (const { locale, title, missing } of [
   { locale: "en-US", title: "The train arrives", missing: true },
   { locale: "zh-TW", title: "列車進站", missing: false },
+  { locale: "ja-JP", title: "列車の到着", missing: true },
 ] as const)
   test(`downloads ${missing ? "unresolved" : "complete"} Storytelling coverage in ${locale} and rejects a stale review`, async ({
     page,
     request,
   }) => {
+    const montage = locale === "ja-JP";
     const fixture = await createDesktopFixture(0);
     try {
       let sourceId: string;
@@ -39,7 +41,7 @@ for (const { locale, title, missing } of [
         app.project.timelines.push({
           id: "cut",
           storyId: "story",
-          duration: 1,
+          duration: montage ? 2 : 1,
           tracks: [
             {
               id: "main",
@@ -54,6 +56,19 @@ for (const { locale, title, missing } of [
                   timelineStart: 0,
                   timelineDuration: 1,
                 },
+                ...(montage
+                  ? [
+                      {
+                        id: "late-shot",
+                        beatId: "arrival",
+                        assetId: video.id,
+                        sourceIn: 1.5,
+                        sourceOut: 2.5,
+                        timelineStart: 1,
+                        timelineDuration: 1,
+                      },
+                    ]
+                  : []),
               ],
             },
           ],
@@ -69,7 +84,7 @@ for (const { locale, title, missing } of [
       const before = await readFile(join(fixture.project, "project.json"));
       await initialLocale(page, locale);
       await page.goto("/");
-      await navigate(page, "export", locale);
+      await navigate(page, montage ? "story" : "export", locale);
       const prepare = page.getByTestId("storytelling-prepare");
       const save = page.getByTestId("storytelling-download");
       const downloads: string[] = [];
@@ -77,7 +92,44 @@ for (const { locale, title, missing } of [
         downloads.push(download.suggestedFilename()),
       );
       await expect(save).toHaveCount(0);
-      await prepare.click();
+      const endpoint = /\/api\/compositions\/cut\/editor\?view=storytelling$/u;
+      const reads: string[] = [];
+      page.on("request", (req) => {
+        const { pathname, search } = new URL(req.url());
+        if (endpoint.test(req.url()) || pathname === "/api/project")
+          reads.push(pathname + search);
+      });
+      const snapshot = page.waitForResponse(endpoint);
+      if (montage) {
+        await page
+          .getByTestId("storytelling-disclosure")
+          .locator("summary")
+          .click();
+        const chooser = page.getByRole("combobox", {
+          name: uiText(locale, "storytelling.pick", { title }),
+        });
+        const summary = page.getByTestId("storytelling-summary");
+        await expect(summary).toHaveText(
+          uiText(locale, "storytelling.summary", { mapped: 0, unresolved: 2 }),
+        );
+        await expect(chooser.locator("option")).toHaveCount(3);
+        await chooser.selectOption("shot");
+        await expect(summary).toHaveText(
+          uiText(locale, "storytelling.summary", { mapped: 1, unresolved: 1 }),
+        );
+        await chooser.selectOption("");
+        await expect(summary).toHaveText(
+          uiText(locale, "storytelling.summary", { mapped: 0, unresolved: 2 }),
+        );
+        await chooser.selectOption("late-shot");
+        await expect(chooser).toHaveValue("late-shot");
+      } else await prepare.click();
+      const state = await (await snapshot).json();
+      expect(state.assets).toEqual([
+        { id: sourceId, mediaType: "video", duration: 3 },
+      ]);
+      expect(JSON.stringify(state)).not.toContain(fixture.root);
+      expect(reads).toEqual(["/api/compositions/cut/editor?view=storytelling"]);
       await expect(page.getByTestId("storytelling-summary")).toHaveText(
         uiText(locale, "storytelling.summary", {
           mapped: 1,
@@ -123,8 +175,8 @@ for (const { locale, title, missing } of [
           status: "mapped",
           asset_ref: { asset_id: asset.asset_id, revision: asset.revision },
           source_range: {
-            start: { numerator: "1", denominator: "2" },
-            end: { numerator: "3", denominator: "2" },
+            start: { numerator: montage ? "3" : "1", denominator: "2" },
+            end: { numerator: montage ? "5" : "3", denominator: "2" },
           },
         },
         ...(missing
@@ -138,15 +190,37 @@ for (const { locale, title, missing } of [
           : []),
       ]);
 
-      // Simulate a changed revision or a race between the editor and project
-      // reads. Neither response should let the old review download again.
-      await page.route("**/api/compositions/cut/editor", async (route) => {
+      expect(reads).toEqual(
+        Array(2).fill("/api/compositions/cut/editor?view=storytelling"),
+      );
+      if (montage) {
+        expect(raw).not.toContain("late-shot");
+        await page
+          .getByRole("button", {
+            name: uiText(locale, "storytelling.openBeatLabel", {
+              title: "The missing reply",
+            }),
+          })
+          .click();
+        const active = page.locator(".beat-list button.active");
+        await expect(active).toContainText("The missing reply");
+        await expect(active).toBeFocused();
+        await expect(
+          page.getByRole("combobox", {
+            name: uiText(locale, "storytelling.pick", { title }),
+          }),
+        ).toHaveValue("late-shot");
+      }
+      // Simulate a changed revision or unreviewed story text.
+      // Neither response should let the old review download again.
+      await page.route(endpoint, async (route) => {
         const response = await route.fetch();
         const editor = await response.json();
         if (missing) editor.revision = "f".repeat(64);
         else editor.story.beats[0].title = "An unreviewed change";
         await route.fulfill({ response, json: editor });
       });
+      await expect(save).toBeEnabled();
       await save.click();
       await expect(page.getByTestId("storytelling-error")).toHaveText(
         uiText(locale, "storytelling.stale"),
