@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import type { RecordAudioPlaybackOptions } from "../../apps/desktop/src/recordAudioPlayback";
 import {
   flatten,
   hostNode,
@@ -23,6 +24,7 @@ async function settle() {
 }
 afterEach(() => vi.unstubAllGlobals());
 function fixture(prepare?: (...args: unknown[]) => Promise<unknown>) {
+  const playbackStates: RecordAudioPlaybackOptions["onState"][] = [];
   const play = vi.fn(async () => {}),
     dispose = vi.fn(),
     load = vi.fn(),
@@ -76,7 +78,20 @@ function fixture(prepare?: (...args: unknown[]) => Promise<unknown>) {
       "../api": { api: { silenceAudition, recordAudioPcm: vi.fn() } },
       "../i18n": { localizeError: () => "audition error" },
       "../recordAudioPlayback": {
-        createRecordAudioPlayback: () => ({ play, dispose, load }),
+        createRecordAudioPlayback: ({
+          onState,
+        }: RecordAudioPlaybackOptions) => {
+          playbackStates.push(onState);
+          return {
+            play,
+            dispose,
+            load: (descriptor: unknown) => {
+              load(descriptor);
+              // Loading the descriptor signals ready before playback starts.
+              onState("ready");
+            },
+          };
+        },
       },
     },
   );
@@ -107,6 +122,7 @@ function fixture(prepare?: (...args: unknown[]) => Promise<unknown>) {
     mounted,
     button,
     click,
+    playbackStates,
     silenceAudition,
     play,
     dispose,
@@ -114,6 +130,61 @@ function fixture(prepare?: (...args: unknown[]) => Promise<unknown>) {
     close,
   };
 }
+it("releases the completed audition without losing the rendered comparison", async () => {
+  const f = fixture();
+  try {
+    await f.click("prepare");
+    await f.click("before");
+    const before = f.playbackStates[0]!;
+    expect(f.button("before").props["aria-pressed"]).toBe(true);
+    expect(f.close).not.toHaveBeenCalled();
+    before("playing");
+    before("ready");
+    await settle();
+    expect(f.button("before").props["aria-pressed"]).toBe(false);
+    expect(f.dispose).toHaveBeenCalledTimes(1);
+    expect(f.close).toHaveBeenCalledTimes(1);
+    await f.click("after");
+    before("failed", "editor.soundTiming.previewFailed");
+    await settle();
+    expect(f.button("after").props["aria-pressed"]).toBe(true);
+    expect(f.close).toHaveBeenCalledTimes(1);
+    expect(f.silenceAudition).toHaveBeenCalledTimes(1);
+  } finally {
+    f.mounted.unmount();
+  }
+});
+
+it.each(["initial", "buffering"])(
+  "clears %s playback errors when retrying with the other mix",
+  async (phase) => {
+    const f = fixture();
+    const alert = () =>
+      flatten(f.mounted.root).find((node) => node.props.role === "alert");
+    try {
+      if (phase === "initial")
+        f.play.mockRejectedValueOnce(new Error("Playback failed"));
+      await f.click("prepare");
+      await f.click("before");
+      if (phase === "buffering") {
+        f.playbackStates[0]!("buffering");
+        f.playbackStates[0]!("failed", "editor.soundTiming.resumeRequired");
+        await settle();
+        expect(alert()?.text).toBe("editor.soundTiming.resumeRequired");
+      }
+      expect(alert()).toBeDefined();
+      expect(f.button("before").props["aria-pressed"]).toBe(false);
+      expect(f.close).toHaveBeenCalledTimes(1);
+      await f.click("after");
+      expect(alert()).toBeUndefined();
+      expect(f.button("retry")).toBeUndefined();
+      expect(f.button("after").props["aria-pressed"]).toBe(true);
+      expect(f.silenceAudition).toHaveBeenCalledTimes(1);
+    } finally {
+      f.mounted.unmount();
+    }
+  },
+);
 it("plays both rendered seam windows through existing PCM playback and retires playback on revision changes", async () => {
   const f = fixture();
   try {
