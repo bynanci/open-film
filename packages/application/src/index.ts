@@ -1448,6 +1448,7 @@ export class OpenFilmApplication {
     this.project = validateProject(project);
     this.persistedProject = savedScriptProjectIdentity(this.project);
     this.persistenceConflict = false;
+    this.microPreview.clear();
     this.generation += 1;
   }
 

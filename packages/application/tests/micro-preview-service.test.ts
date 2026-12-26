@@ -367,6 +367,73 @@ describe("MicroPreviewService", () => {
     );
   });
 
+  it("bounds retained cuts while keeping recently scrubbed and reopened proposals", async () => {
+    const preview = (index: number) =>
+      app.microPreview.previewAdjacentScenes("c2", {
+        type: "dip-to-black",
+        duration: index / 10,
+      });
+    const first = await preview(1);
+    const reopened = await preview(2);
+    const evicted = await preview(3);
+    for (let i = 4; i <= 8; i++) await preview(i);
+    await app.microPreview.seek(first.id, 0);
+    expect((await preview(2)).id).toBe(reopened.id);
+    const newest = await preview(9);
+    for (const proposal of [first, reopened, newest])
+      await expect(
+        app.microPreview.seek(proposal.id, 0),
+      ).resolves.toBeDefined();
+    const stale = { code: "microPreview.staleProposal", status: 409 };
+    await expect(app.microPreview.seek(evicted.id, 0)).rejects.toMatchObject(
+      stale,
+    );
+    await expect(app.microPreview.apply(evicted.id)).rejects.toMatchObject(
+      stale,
+    );
+    expect(
+      app.project.timelines[0]!.tracks[0]!.clips[1]!.transition,
+    ).toBeUndefined();
+  });
+
+  it("clears only the owning project and invalidates handles even on identical restores", async () => {
+    const preview = () =>
+      app.microPreview.previewAdjacentScenes("c2", {
+        type: "dip-to-white",
+        duration: 1,
+      });
+    const proposal = await preview();
+    app.microPreview.clearProject("other-project");
+    await expect(app.microPreview.seek(proposal.id, 0)).resolves.toBeDefined();
+    app.microPreview.clearProject(app.project.id);
+    const stale = { code: "microPreview.staleProposal", status: 409 };
+    await expect(app.microPreview.seek(proposal.id, 0)).rejects.toMatchObject(
+      stale,
+    );
+    const reopened = await preview();
+    app.acceptRestoredProject(structuredClone(app.project));
+    await expect(app.microPreview.apply(reopened.id)).rejects.toMatchObject(
+      stale,
+    );
+  });
+
+  it("does not retire a same-id preview reopened during an apply", async () => {
+    const preview = () =>
+      app.microPreview.previewAdjacentScenes("c2", {
+        type: "crossfade",
+        duration: 1,
+      });
+    const editor = new TimelineEditor(app);
+    // Simulate a no-op acknowledgement that leaves the base revision unchanged.
+    vi.spyOn(editor, "edit").mockResolvedValueOnce(editor.get(compositionId));
+    const original = await preview();
+    const pending = app.microPreview.apply(original.id, { editor });
+    const reopened = await preview();
+    await pending;
+    expect(reopened.id).toBe(original.id);
+    await expect(app.microPreview.seek(reopened.id, 0)).resolves.toBeDefined();
+  });
+
   it("cancels ephemeral proposal and frees cached proposals on project clear", async () => {
     const proposal = await app.microPreview.previewAdjacentScenes("c2", {
       type: "dip-to-black",

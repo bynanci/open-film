@@ -41,6 +41,10 @@ export interface MicroPreviewApplyOptions {
   editor?: TimelineEditor;
 }
 
+// Each proposal owns a full copy of the cut. Changing selection can retire
+// a preview in the UI without sending a cancellation to this service.
+const MAX_RETAINED_PROPOSALS = 8;
+
 export class MicroPreviewService {
   private readonly cachedProposals = new Map<
     string,
@@ -48,6 +52,16 @@ export class MicroPreviewService {
   >();
 
   constructor(private readonly app: OpenFilmApplication) {}
+
+  private retain(proposal: SceneMicroPreviewProposal): void {
+    // Map insertion order tracks the latest creation or successful seek.
+    this.cachedProposals.delete(proposal.id);
+    this.cachedProposals.set(proposal.id, proposal);
+    if (this.cachedProposals.size > MAX_RETAINED_PROPOSALS) {
+      const oldest = this.cachedProposals.keys().next().value!;
+      this.cachedProposals.delete(oldest);
+    }
+  }
 
   private getStoryAndComposition(compositionId?: string) {
     const composition =
@@ -109,7 +123,7 @@ export class MicroPreviewService {
       transition,
     });
 
-    this.cachedProposals.set(proposal.id, proposal);
+    this.retain(proposal);
     return proposal;
   }
 
@@ -176,12 +190,14 @@ export class MicroPreviewService {
           404,
         );
     }
-    return sampleMicroPreviewFrame(
+    const frame = sampleMicroPreviewFrame(
       proposal,
       [...assets.values()],
       offsetSeconds,
       timebase,
     );
+    this.retain(proposal);
+    return frame;
   }
 
   cancel(proposalId: string): void {
@@ -189,15 +205,9 @@ export class MicroPreviewService {
   }
 
   clearProject(projectId?: string): void {
-    if (!projectId) {
-      this.cachedProposals.clear();
-      return;
-    }
-    for (const [id, proposal] of this.cachedProposals.entries()) {
-      if (proposal.id.includes(projectId)) {
-        this.cachedProposals.delete(id);
-      }
-    }
+    // This service belongs to one project. Proposal ids are opaque hashes.
+    if (projectId === undefined || projectId === this.app.project.id)
+      this.clear();
   }
 
   clear(): void {
@@ -266,6 +276,8 @@ export class MicroPreviewService {
       ],
     });
 
-    this.cachedProposals.delete(proposalId);
+    // A new preview of the same cut may reuse this id while the edit saves.
+    if (this.cachedProposals.get(proposalId) === proposal)
+      this.cachedProposals.delete(proposalId);
   }
 }
