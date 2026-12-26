@@ -77,16 +77,33 @@ function sample(
   pixels: Buffer,
   predicate: (index: number, x: number, y: number) => boolean,
 ) {
+  // A 4:2:0 chroma cell covers four luma samples. The first matching cell
+  // in scan order often touches the contrasting outline. Select the cell
+  // with the largest matching neighbourhood in the source raster alone,
+  // before reading the encoded output. Keep the same per-channel limit.
+  let best: { x: number; y: number } | undefined;
+  let bestScore = -1;
+  const matches = (x: number, y: number) =>
+    predicate((y * width + x) * 4, x, y);
   for (let y = 2; y < height - 2; y += 2)
-    for (let x = 2; x < width - 2; x += 2)
+    for (let x = 2; x < width - 2; x += 2) {
       if (
-        [0, 1].every((dy) =>
-          [0, 1].every((dx) =>
-            predicate(((y + dy) * width + x + dx) * 4, x + dx, y + dy),
-          ),
-        )
+        !matches(x, y) ||
+        !matches(x + 1, y) ||
+        !matches(x, y + 1) ||
+        !matches(x + 1, y + 1)
       )
-        return { x, y };
+        continue;
+      let score = 0;
+      for (let dy = -2; dy <= 3; dy++)
+        for (let dx = -2; dx <= 3; dx++) if (matches(x + dx, y + dy)) score++;
+      if (score === 36) return { x, y };
+      if (score > bestScore) {
+        best = { x, y };
+        bestScore = score;
+      }
+    }
+  if (best) return best;
   throw new Error("No flat witness patch for the requested glyph/effect.");
 }
 function assertPatch(
