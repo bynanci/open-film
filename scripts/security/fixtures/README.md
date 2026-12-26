@@ -33,3 +33,9 @@ Both current graphs must have zero vulnerabilities and zero yanked packages.
 The current registry control must still detect the original GLib advisory.
 The actual tree must have no unsoundness findings. The two graphs keep identical
 dependencies and features with only GLib's source and checksum changed.
+
+The raw historical stdout SHA-256 is
+`61f30234436c0590eac9cd5eb5d01d009dcd052afad14f3c03f7882a1af317d0`.
+The original lock is unchanged. The 2026-12-26 application lock updates
+cookie, form_urlencoded, pin-project-lite, serde, serde_core, serde_derive,
+serde_json, tao and url. All 431 package entries retain their dependency edges.

@@ -2,9 +2,9 @@
 
 This runner measures a checkout-built **native Tauri app**, not Chromium/Vite.
 It does not certify an installer, actual screen presentation, real-media decode,
-or leak freedom. Actual workstation execution remains a manual gate. This cloud
-environment has no display or workstation connection; no workstation timings or
-memory results have been recorded here.
+or leak freedom. Actual workstation execution remains a manual gate. The Linux
+virtual-display measurements below describe a checkout build with a prestarted
+service and generated footage.
 
 ## Prepare on the workstation
 
@@ -81,6 +81,15 @@ use `/` or escaped `\\`). Do not commit this file or personal paths.
 
 The example measures the one-hour soak. For each short trial, change the
 label and output directory and set `durationSeconds` to 30.
+
+Set the initial workspace to Library for each project run. The app remembers
+the last workspace by project ID, which is the same across verified fixture
+copies. With a persistent QA profile, return to Library before closing each
+trial, including the warm-up. Alternatively, use a fresh isolated QA data
+profile every time and declare the shared warm caches separately. Keep the
+same policy for all revisions. A restored Edit view cannot satisfy the Library
+startup checkpoint or a timed navigation into Edit. Preserve any failed
+readiness attempt separately and repeat the series under consistent conditions.
 
 Close previous native apps/services first. Port 4310 must be free. The runner
 starts its own built Node service, waits for that process's readiness event and
@@ -341,6 +350,32 @@ The report distinguishes completion, missing Edit scenario, interruption, app
 exit and failure; none is a workstation QA `passed` certificate. Keep evidence
 immutable once cited.
 The strict [workstation QA 1.0.0 contract](workstation-qa.md) remains unchanged.
+
+## Linux virtual display on 2026-12-26
+
+The checkout at `b90c6a22a80682fcc4043d0ba4e79347f12a0157` ran the generated
+2,000-asset, 500-clip project under WebKitGTK 2.52.6 on Debian 13, Xvfb at
+1440 × 900 and scale 1. The release build used the explicit benchmark feature.
+Each 30-second trial had a fresh QA profile and a warm shared cache. The OS
+cache was uncontrolled. These results predate the dependency updates.
+
+| Measurement            |  Run 1 |  Run 2 |  Run 3 | Median |
+| ---------------------- | -----: | -----: | -----: | -----: |
+| Library ready, ms      |   2928 |   3926 |   4853 |   3926 |
+| Edit ready, ms         |   1474 |   1879 |   2737 |   1879 |
+| Peak combined PSS, MiB | 485.79 | 479.73 | 478.20 | 479.73 |
+
+One initial attempt restored Edit and never reached Library. A fresh profile
+resolved that precondition. The excluded warm-up had one partial memory sample.
+All 23 retained samples were complete. All three retained runs opened the saved
+cut and closed both processes normally, including the service acknowledgement.
+Right moved to the next source on all three runs. In run 2 the captured label
+still showed that source 1.3 seconds after Left. The other two runs showed the
+original source again. Audio hardware was unavailable.
+
+The spread warrants further measurement. These short trials do not establish a
+speedup, installed cold startup, interactive 4K performance or long-session
+memory stability.
 
 ## Current validation state
 
