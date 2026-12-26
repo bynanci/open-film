@@ -56,14 +56,26 @@ def compare_graphs(actual,registry,actual_lock,registry_lock):
     return True
 
 
-def capture_current_registry_control(control,output,manifest_text,original_lock,must):
+def current_registry_seed(actual_lock):
+    """Keep every current pin and edge, restoring only the reviewed registry GLib."""
+    actual=lock_identity(actual_lock,False)
+    header=b'[[package]]\nname = "glib"\nversion = "0.18.5"\n'
+    require(actual_lock.count(header)==1,'unexpected GLib lock entry')
+    fields=('source = "'+REGISTRY+'"\nchecksum = "'+source.ARCHIVE_SHA+'"\n').encode()
+    seed=actual_lock.replace(header,header+fields,1)
+    require(lock_identity(seed,True)==actual,'current registry seed changed the lock graph')
+    return seed
+
+
+def capture_current_registry_control(control,output,manifest_text,registry_seed,must):
     parsed=tomllib.loads(manifest_text);require('patch' not in parsed,'registry control retains a Cargo patch')
     (control/'Cargo.toml').write_text(manifest_text)
-    (control/'Cargo.lock').write_bytes(original_lock)
-    command=['cargo','+1.99.0','metadata','--format-version','1','--filter-platform',closure.TARGET,
+    (control/'Cargo.lock').write_bytes(registry_seed)
+    command=['cargo','+1.99.0','metadata','--locked','--format-version','1','--filter-platform',closure.TARGET,
              '--manifest-path',str(control/'Cargo.toml')]
     raw=must(command,'current-registry-metadata',control.parent)
     current=json.loads(raw);current_lock=(control/'Cargo.lock').read_bytes()
+    require(current_lock==registry_seed,'Cargo changed the current registry seed')
     (output/'current-registry-Cargo.toml').write_text(manifest_text)
     (output/'current-registry-Cargo.lock').write_bytes(current_lock)
     return current,current_lock
@@ -246,12 +258,10 @@ def capture_audits(repository,output):
             shutil.copytree(repository/closure.APP,control,ignore=shutil.ignore_patterns('target','gen','resources'))
             text=(control/'Cargo.toml').read_text();require(text.count(PATCH_SECTION)==1,'unexpected source patch declaration')
             text=text.replace(PATCH_SECTION,'')
-            # Main already pins the reviewed Tokio fix. Start from its exact
-            # registry lock and let metadata add the newly declared Linux test
-            # dependency to the root package. `cargo update -p tokio` can
-            # reselect unrelated broad-bound edges and invalidate the control.
-            record['currentRegistrySeedSHA256']=source.LOCK_SHA
-            current,current_lock=capture_current_registry_control(control,output,text,original,must)
+            # The immutable historical lock belongs only to the historical scan.
+            seed=current_registry_seed(lock)
+            record['currentRegistrySeedSHA256']=source.sha(seed)
+            current,current_lock=capture_current_registry_control(control,output,text,seed,must)
             record['currentRegistryGraphEquivalent']=compare_graphs(metadata,current,lock,current_lock)
             record['currentRegistryLockSHA256']=source.sha(current_lock)
             record['currentRegistryManifestSHA256']=source.sha(text.encode())

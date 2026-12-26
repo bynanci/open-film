@@ -81,7 +81,10 @@ for name, report in audit["reports"].items():
     (ad / (name + ".stderr")).write_bytes(b"")
 registry = copy.deepcopy(metadata)
 registry["packages"][1]["source"] = policy.REGISTRY
-registry_lock = lock.replace(b'name = "glib"\nversion = "0.18.5"\n', ('name = "glib"\nversion = "0.18.5"\nsource = "' + policy.REGISTRY + '"\nchecksum = "' + policy.source.ARCHIVE_SHA + '"\n').encode())
+registry_lock = policy.auditor.current_registry_seed(lock)
+audit["currentRegistryLockSHA256"] = audit["currentRegistrySeedSHA256"] = policy.source.sha(registry_lock)
+audit["reports"]["actual"]["lockSHA256"] = audit["lockSHA256"]
+audit["reports"]["currentRegistry"]["lockSHA256"] = audit["currentRegistryLockSHA256"]
 (ad / "current-registry-Cargo.lock").write_bytes(registry_lock)
 (ad / "historical-Cargo.lock").write_bytes((root / policy.source.INPUTS / "original-registry-Cargo.lock").read_bytes())
 for path, value in ((evidence / "source.json", source), (evidence / "closure.json", closure), (evidence / "controls/regression.json", regression), (evidence / "metadata.json", metadata), (ad / "audit.json", audit), (ad / "actual-metadata.stdout", metadata), (ad / "current-registry-metadata.stdout", registry)):

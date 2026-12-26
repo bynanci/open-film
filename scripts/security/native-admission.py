@@ -19,6 +19,20 @@ controls=module('controls','run-glib-controls.py')
 auditor=module('auditor','audit-native.py')
 require=source.require
 REGISTRY='registry+https://github.com/rust-lang/crates.io-index'
+# Complete findings for the immutable original lock at RustSec bc59f0e1.
+# This pin covers every field and multiplicity, including yanks, affected
+# versions and package checksums. It never applies to either current graph.
+HISTORICAL_FINDINGS_SHA='f8293cadd13f742bf96ec061aff2ff04b761ecdee5d74b62351c68caa3433575'
+
+
+def historical_findings_sha(raw):
+    def fingerprints(records):
+        return sorted(source.sha(source.canonical(record)) for record in records)
+    findings={
+        'vulnerabilities':fingerprints(raw['vulnerabilities']['list']),
+        'warnings':{key:fingerprints(records) for key,records in raw['warnings'].items()},
+    }
+    return source.sha(source.canonical(findings))
 
 
 def no_duplicates(pairs):
@@ -54,6 +68,19 @@ def validate_shape(raw):
         for record in entries:
             require(isinstance(record,dict) and set(record)=={'kind','package','advisory','affected','versions'},'unknown warning record')
             require(record['kind']==category,'warning category mismatch')
+            if category=='yanked':
+                # cargo-audit omits empty dependency lists from yanked packages.
+                package=record['package']
+                require(isinstance(package,dict) and set(package) in (
+                    {'name','version','source','checksum','replace'},
+                    {'name','version','source','checksum','replace','dependencies'}),
+                    'unknown yanked package shape')
+                require(all(record[key] is None for key in ('advisory','versions','affected'))
+                        and package['source']==REGISTRY and package['replace'] is None
+                        and isinstance(package.get('dependencies',[]),list)
+                        and all(isinstance(package[key],str) and package[key] for key in ('name','version','checksum')),
+                        'malformed yanked package')
+                continue
             package=record['package'];require(isinstance(package,dict) and set(package)=={'name','version','source','checksum','dependencies','replace'},'unknown scanner package record')
             require(isinstance(package['name'],str) and isinstance(package['version'],str) and isinstance(package['dependencies'],list) and package['replace'] is None,'malformed package identity')
             advisory=record['advisory'];require(set(advisory)=={'aliases','categories','collection','cvss','date','description','expect-deleted','id','informational','keywords','license','package','references','related','source','title','url','withdrawn'},'unknown advisory schema')
@@ -79,13 +106,19 @@ def validate_report(name,report,db_commit):
     require(report['stderr']=='','scanner infrastructure error/stderr')
     raw=report['raw'];validate_shape(raw)
     require(raw['lockfile']['dependency-count']==report['dependencyCount'],'raw lock dependency count mismatch')
-    require(not raw['vulnerabilities']['found'],'additional vulnerability')
+    historical=name=='historical'
+    if historical:
+        require(report.get('lockSHA256')==source.LOCK_SHA,'wrong historical scan input')
+        require(historical_findings_sha(raw)==HISTORICAL_FINDINGS_SHA,'historical findings changed, review required')
+    else:
+        require(not raw['vulnerabilities']['found'],'additional vulnerability')
+        require(not raw['warnings'].get('yanked'),'yanked package in current graph')
     unsound=raw['warnings'].get('unsound',[])
     require(report['returncode']==(1 if unsound else 0),'scanner status inconsistent with --deny unsound findings')
     glib=[]
     for record in unsound:
         if record['advisory']['id']=='RUSTSEC-2024-0429':glib_finding(record,allow_path=name=='actual');glib.append(record)
-        else:raise ValueError('additional current unsound advisory: '+record['advisory']['id'])
+        elif not historical:raise ValueError('additional current unsound advisory: '+record['advisory']['id'])
     require(len(glib)==(0 if name=='actual' else 1),'actual patched scan or registry baseline GLib result mismatch')
     require(any(record['advisory']['id']=='RUSTSEC-2024-0370' and record['package']['name']=='proc-macro-error' and record['package']['version']=='1.0.4' for record in raw['warnings'].get('unmaintained',[])),'known proc-macro-error warning missing')
     return raw
@@ -109,6 +142,10 @@ def evaluate_native(source_evidence,closure_evidence,regression,audit):
         for key in ('candidateSHA','lockSHA256','sourceSHA256'):
             require(audit.get(key) and audit[key]==closure_evidence.get(key)==regression.get(key),'stale/mismatched '+key)
         require(set(audit['reports'])=={'actual','currentRegistry','historical'},'incomplete three-graph audit')
+        require(audit['reports']['actual'].get('lockSHA256')==audit['lockSHA256'],'actual scanner lock mismatch')
+        require(audit.get('currentRegistrySeedSHA256') and
+                audit['currentRegistrySeedSHA256']==audit.get('currentRegistryLockSHA256')==
+                audit['reports']['currentRegistry'].get('lockSHA256'),'registry scanner lock mismatch')
         for name,report in audit['reports'].items():validate_report(name,report,audit['dbCommit'])
         require(len({r['raw']['database']['advisory-count'] for r in audit['reports'].values()})==1,'database advisory count mismatch')
         result.update(sourceRemediation='verified',admission='pass')
@@ -145,7 +182,10 @@ def verify_admission(repository, directory, result=None):
     audit_actual=json.loads((directory/'audit/actual-metadata.stdout').read_bytes())
     audit_registry=json.loads((directory/'audit/current-registry-metadata.stdout').read_bytes())
     require(auditor.graph_identity(metadata,False)==auditor.graph_identity(audit_actual,False),'audit and closure graphs differ')
-    require(auditor.compare_graphs(audit_actual,audit_registry,lock,(directory/'audit/current-registry-Cargo.lock').read_bytes()),'current registry graph differs')
+    registry_lock=(directory/'audit/current-registry-Cargo.lock').read_bytes()
+    require(auditor.compare_graphs(audit_actual,audit_registry,lock,registry_lock),'current registry graph differs')
+    require(registry_lock==auditor.current_registry_seed(lock) and
+            source.sha(registry_lock)==audit.get('currentRegistrySeedSHA256'),'registry control bytes changed')
     original=(directory/'audit/historical-Cargo.lock').read_bytes()
     require(source.sha(original)==source.LOCK_SHA,'captured historical lock changed')
     auditor.verify_advisory_database(directory/'audit/advisory-db',directory/'audit',audit)

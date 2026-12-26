@@ -74,6 +74,16 @@ class ClosureTests(unittest.TestCase):
     def test_stale_lock(self):
         self.lock += b'\n';self.refuse()
 
+    def test_rejects_a_changed_registry_package_even_when_the_checkout_matches(self):
+        for before,after in ((b'1.0.157',b'1.0.151'), (b'0.37.2',b'0.37.1'),
+                             (b'windows-sys 0.61.2',b'windows-sys 0.60.2')):
+            with self.subTest(before=before):
+                changed=self.lock.replace(before,after,1)
+                self.assertNotEqual(changed,self.lock)
+                (self.app/'Cargo.lock').write_bytes(changed)
+                with self.assertRaisesRegex(ValueError,'reviewed security update'):
+                    m.verify_lock(changed,self.root)
+
     def test_altered_source(self):
         (self.root/'vendor/glib-0.18.5/LICENSE').write_text('altered');self.refuse()
 
