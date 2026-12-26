@@ -171,6 +171,20 @@ export async function downloadPinnedBytes(
         redirected = true;
         break;
       }
+      // A shared runner can be denied an unauthenticated API download even
+      // while the same public release is available. Only the initial pinned
+      // API endpoint can take this path, within the existing redirect budget.
+      const windows = pins.tools["win32-x64"];
+      if (
+        redirects === 0 &&
+        response.status === 403 &&
+        url.href === windows.url
+      ) {
+        await response.body?.cancel().catch(() => undefined);
+        url = trustedUrl(windows.releaseUrl);
+        redirected = true;
+        break;
+      }
       if (!response.ok) {
         if (
           transientDownloadStatuses.has(response.status) &&
@@ -214,23 +228,40 @@ export async function downloadPinnedBytes(
   }
   throw new Error("Render QA download redirect limit exceeded");
 }
+// FFmpeg publishes major.minor releases (9.1) as well as patch releases
+// (9.0.2). Preserve the exact upstream identity throughout the receipt.
+export function isRenderQaVersion(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length <= 32 &&
+    /^\d+\.\d+(?:\.\d+)?$/u.test(value)
+  );
+}
+
+export function parseRenderQaBanner(
+  tool: "ffmpeg" | "ffprobe",
+  stdout: string,
+) {
+  const first = stdout.split(/\r?\n/u, 1)[0] ?? "";
+  const match = /^(ffmpeg|ffprobe) version ([^ +-]+)/u.exec(first);
+  if (
+    !match ||
+    match[1] !== tool ||
+    !isRenderQaVersion(match[2]) ||
+    first.length > 250 ||
+    [...first].some((character) => character.charCodeAt(0) < 32)
+  )
+    throw new Error("Render QA tool version mismatch");
+  return { first, version: match[2] };
+}
+
 export function admitToolVersion(
   tool: "ffmpeg" | "ffprobe",
   stdout: string,
   expected: string,
 ): string {
-  const first = stdout.split(/\r?\n/u)[0] ?? "";
-  const version = /^(ffmpeg|ffprobe) version (\d+\.\d+\.\d+)(?:[- +]|$)/u.exec(
-    first,
-  );
-  if (
-    !version ||
-    version[1] !== tool ||
-    version[2] !== expected ||
-    first.length > 250 ||
-    [...first].some((character) => character.charCodeAt(0) < 32)
-  )
-    throw new Error("Render QA tool version mismatch");
+  const { first, version } = parseRenderQaBanner(tool, stdout);
+  if (version !== expected) throw new Error("Render QA tool version mismatch");
   return first;
 }
 export function admitBrewFormula(input: unknown, installed: boolean): void {
@@ -277,12 +308,7 @@ export function admitBrewFormula(input: unknown, installed: boolean): void {
       rejected: fields,
       expected: { stable: p.version, revision: p.revision, bottle: p.sha256 },
       observed: {
-        stable:
-          typeof stable === "string" &&
-          stable.length <= 32 &&
-          /^\d+\.\d+\.\d+$/u.test(stable)
-            ? stable
-            : "invalid",
+        stable: isRenderQaVersion(stable) ? stable : "invalid",
         revision:
           typeof revision === "number" &&
           Number.isSafeInteger(revision) &&

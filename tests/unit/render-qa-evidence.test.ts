@@ -255,3 +255,13 @@ it.each(["fontSubstitution", "sourceMutation"] as const)(
     );
   },
 );
+
+it("requires the reviewed macOS FFmpeg release on both observed binaries", () => {
+  const evidence = syntheticRenderQaEvidence("darwin-arm64");
+  expect(validateRenderQaEvidence(evidence)).toBe(evidence);
+  for (const version of ["9.10", "9.1.0", "9.1.", ["9.1"]]) {
+    const changed = structuredClone(evidence);
+    Object.assign(changed.observedTools.ffprobe, { version });
+    expect(() => validateRenderQaEvidence(changed)).toThrow();
+  }
+});

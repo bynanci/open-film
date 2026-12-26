@@ -91,3 +91,89 @@ test("does not require an exact name match when the email is the same", () => {
   );
   assert.equal(result.valid, true);
 });
+
+test("uses the read-only PR event and checks out only default-branch policy code", async () => {
+  const { readFileSync } = await import("node:fs");
+  const workflow = readFileSync(
+    ".github/workflows/contributor-provenance.yml",
+    "utf8",
+  );
+  assert.match(workflow, /^ {2}pull_request:$/mu);
+  assert.doesNotMatch(
+    workflow,
+    /^ {2}pull_request_target:|: write$|secrets\.|\b(?:npm|pnpm|yarn)\b/mu,
+  );
+  assert.match(
+    workflow,
+    /permissions:\n {2}contents: read\n {2}pull-requests: read\n/u,
+  );
+  assert.match(workflow, /^ {10}persist-credentials: false$/mu);
+  const refs = workflow.match(/^ {10}ref: .+$/gmu);
+  assert.deepEqual(refs, [
+    "          ref: ${{ github.event.pull_request.base.ref == github.event.repository.default_branch && github.event.pull_request.base.sha || github.event.repository.default_branch }}",
+  ]);
+  assert.match(
+    workflow,
+    /OPENFILM_PR_HEAD: \$\{\{ github.event.pull_request.head.sha \}\}/u,
+  );
+  assert.match(workflow, /run: node scripts\/ci\/check-pr-provenance.mjs/u);
+});
+
+test("checks the same complete PR revision before and after pagination", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const head = "b".repeat(40);
+  const base = { sha: "c".repeat(40) };
+  const pull = { head: { sha: head }, base, commits: 2 };
+  const first = commit(
+    "First change\n\nSigned-off-by: Contributor <contributor@example.org>",
+  );
+  const last = { ...first, sha: head };
+  function run(commits, finalPull = pull) {
+    const fixture = JSON.stringify([pull, commits, finalPull]);
+    const result = spawnSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `
+      const responses = ${fixture};
+      globalThis.fetch = async (url, init) => {
+        if (init.redirect !== "error" || init.method) throw Error("Unexpected write or redirect");
+        return Response.json(responses.shift());
+      };
+      await import("./scripts/ci/check-pr-provenance.mjs");
+    `,
+      ],
+      {
+        encoding: "utf8",
+        env: {
+          GITHUB_REPOSITORY: "fixture/project",
+          OPENFILM_PR_NUMBER: "1",
+          OPENFILM_PR_HEAD: head,
+          GITHUB_TOKEN: "fixture-only",
+          ...(process.platform === "win32"
+            ? { SystemRoot: process.env.SystemRoot }
+            : {}),
+        },
+      },
+    );
+    assert.ifError(result.error);
+    return result;
+  }
+  assert.equal(run([first, last]).status, 0);
+  assert.match(run([last]).stderr, /incomplete/u);
+  assert.match(run([last, last]).stderr, /duplicated/u);
+  assert.match(run([commit("Unsigned"), last]).stderr, /missing final-block/u);
+  assert.match(
+    run([first, last], { ...pull, head: { sha: "d".repeat(40) } }).stderr,
+    /head changed/u,
+  );
+  assert.match(
+    run([first, last], { ...pull, base: { sha: "e".repeat(40) } }).stderr,
+    /PR changed/u,
+  );
+  assert.match(
+    run([first, last], { ...pull, commits: 3 }).stderr,
+    /PR changed/u,
+  );
+});

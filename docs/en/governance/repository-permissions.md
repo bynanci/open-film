@@ -80,10 +80,18 @@ Do not add someone else's sign-off or automatically treat DCO as a CLA.
 Automated bot contributions require their own reviewed exception policy;
 this initial checker has no blanket bot bypass.
 
-The trusted workflow uses pull_request_target solely to inspect GitHub API
-metadata. GitHub's security guidance warns against running untrusted PR code
-under this trigger. Never add PR checkout, package installation, PR-authored
-shell commands, secrets or writable tokens to that workflow.
+GitHub [blocks the pull_request_target event by default on public repositories](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target).
+The read-only `pull_request` job checks out four policy files from the exact
+default-branch base commit. For other PR targets it reads the repository's
+default branch. It checks the PR head through GitHub's API, including a second
+read after pagination. Never add a PR source checkout, dependency installation,
+PR-authored commands, secrets or writable tokens to this job.
+
+The workflow definition itself is part of the PR under this event. Review any
+change to the workflow and its policy files independently before merging.
+The green check alone cannot establish the integrity of a modified workflow.
+Where available, enforce a centrally managed required workflow separately.
+Keep the repository's default Actions event restrictions in place.
 
 ## Official builds and releases
 
