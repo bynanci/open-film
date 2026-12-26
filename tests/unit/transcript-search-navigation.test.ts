@@ -49,6 +49,7 @@ interface Editor {
   loadPage: (offset: number) => Promise<boolean>;
   find: () => Promise<void>;
   searchInsertedText: (event: Partial<InputEvent>) => void;
+  setSearchComposition: (active: boolean) => void;
   seekMatch: (direction: number) => Promise<void>;
   command: (value: core.TranscriptCommand) => boolean;
 }
@@ -87,7 +88,7 @@ beforeAll(async () => {
   );
   editorFactory = await compile(
     source.match(/<script setup[^>]*>([\s\S]*?)<\/script>/)![1]!,
-    "return {state,query,caseSensitive,filter,visible,search,searchIsCurrent,searchBusy,matchIndex,currentMatch,selectedId,localError,load,loadPage,find,searchInsertedText,seekMatch,command};",
+    "return {state,query,caseSensitive,filter,visible,search,searchIsCurrent,searchBusy,matchIndex,currentMatch,selectedId,localError,load,loadPage,find,searchInsertedText,setSearchComposition,seekMatch,command};",
   );
 });
 afterEach(async () => {
@@ -278,21 +279,48 @@ describe("actual transcript component with SQLite search pages", () => {
     api.transcriptSearch.mockClear();
     editor.query.value = "🌏";
     editor.searchInsertedText({ inputType: "insertText", data: "🌏" });
+    await vi.advanceTimersByTimeAsync(249);
+    expect(api.transcriptSearch).not.toHaveBeenCalled();
+    editor.setSearchComposition(true);
     editor.searchInsertedText({
       inputType: "insertText",
       data: "拼音",
       isComposing: true,
     });
-    await vi.advanceTimersByTimeAsync(249);
+    // Some keyboards omit isComposing during candidate selection.
+    editor.searchInsertedText({ inputType: "insertText", data: "拼音" });
+    await vi.advanceTimersByTimeAsync(1000);
     expect(api.transcriptSearch).not.toHaveBeenCalled();
     editor.query.value = "🌏拼音";
     editor.searchInsertedText({});
+    editor.setSearchComposition(false);
     await vi.advanceTimersByTimeAsync(249);
     expect(api.transcriptSearch).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     expect(api.transcriptSearch).toHaveBeenCalledTimes(1);
     expect(api.transcriptSearch.mock.calls[0]?.[1]).toBe("🌏拼音");
     await api.transcriptSearch.mock.results[0]!.value;
+  });
+
+  it("resumes a paused query after cancelling composition or returning to the editor", async () => {
+    const { editor, api, props } = await fixture(2);
+    api.transcriptSearch.mockClear();
+    editor.query.value = "first";
+    editor.setSearchComposition(true);
+    editor.setSearchComposition(false);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(api.transcriptSearch).toHaveBeenCalledTimes(1);
+    await api.transcriptSearch.mock.results[0]!.value;
+    editor.query.value = "second";
+    editor.setSearchComposition(true);
+    props.active = false;
+    await vi.advanceTimersByTimeAsync(500);
+    expect(api.transcriptSearch).toHaveBeenCalledTimes(1);
+    props.active = true;
+    await vi.advanceTimersByTimeAsync(250);
+    expect(api.transcriptSearch).toHaveBeenCalledTimes(2);
+    expect(api.transcriptSearch.mock.calls[1]?.[1]).toBe("second");
+    await api.transcriptSearch.mock.results[1]!.value;
   });
 
   it("forwards the caller's signal to the search fetch", async () => {

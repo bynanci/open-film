@@ -148,6 +148,7 @@ let polling: ReturnType<typeof setTimeout> | undefined;
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 let searchRead: AbortController | undefined;
 let searchGeneration = 0;
+let searchComposing = false;
 let completedRefresh: Promise<void> | undefined;
 const searchContext = shallowRef<{
   query: string;
@@ -299,26 +300,29 @@ function panelRefresh<T>(
   publish: (value?: T) => void,
 ) {
   let generation = 0;
-  const active = () => ownsEditor() && visible();
-  async function refresh() {
-    if (!active()) return;
+  let reading = false;
+  const owner = () => (ownsEditor() && visible() ? sourceKey.value : null);
+  async function refresh(background = false) {
+    if (!owner() || (background && reading)) return;
     const stamp = ++generation;
-    const current = () => stamp === generation && active();
+    reading = true;
+    const current = () => stamp === generation && owner() !== null;
     try {
       const result = await read();
       if (current()) publish(result);
     } catch (cause) {
       if (current()) localError.value = cause;
+    } finally {
+      if (stamp === generation) reading = false;
     }
   }
   watch(
-    active,
-    (open) => {
-      if (open) void refresh();
-      else {
-        generation++;
-        publish();
-      }
+    owner,
+    (key, previous) => {
+      generation++;
+      reading = false;
+      if (previous) publish();
+      if (key) void refresh();
     },
     { flush: "sync" },
   );
@@ -348,7 +352,7 @@ async function updateAncillary() {
   ]);
 }
 async function refreshCompletedTranscriptions() {
-  if (disposed) return;
+  if (!ownsTranscript()) return;
   if (completedRefresh) return completedRefresh;
   if (status.value === "loading") return;
   const completed = transcriptionJobs.value.filter(
@@ -378,7 +382,10 @@ async function refreshCompletedTranscriptions() {
   }
 }
 async function poll() {
-  await updateAncillary();
+  // A slow disclosure must not hold up completion retries or the other panel.
+  void refreshProviders(true);
+  void refreshRevisions(true);
+  await refreshCompletedTranscriptions();
   if (!disposed) polling = setTimeout(() => void poll(), 1200);
 }
 function seek(value: number) {
@@ -461,13 +468,15 @@ async function split(cursor = false) {
       splitTime: playhead.value,
     });
 }
-function ownsEditor() {
+function ownsTranscript() {
   return (
     !disposed &&
-    props.active &&
     props.projectId === transcriptProjectId &&
     props.asset.id === transcriptAssetId
   );
+}
+function ownsEditor() {
+  return props.active && ownsTranscript();
 }
 function stopSearch() {
   // The save queue has its own lifetime. Only cancel the read-only search.
@@ -479,15 +488,22 @@ function stopSearch() {
   searchBusy.value = false;
 }
 function scheduleSearch() {
-  if (!ownsEditor() || !query.value) return;
+  if (!ownsEditor() || !query.value || searchComposing) return;
   searchBusy.value = true;
   searchTimer = setTimeout(() => void find(), 250);
+}
+function setSearchComposition(active: boolean) {
+  if (searchComposing === active) return;
+  searchComposing = active;
+  // An earlier keystroke's timer can expire while an IME candidate is open.
+  if (active) stopSearch();
+  else if (!searchIsCurrent.value) scheduleSearch();
 }
 function searchInsertedText(event: Event) {
   // v-model has already scheduled the query. Keep its composition handling
   // and the typing debounce, but consume a complete insertion immediately.
   const { inputType, data, isComposing } = event as InputEvent;
-  if (searchTimer === undefined || isComposing) return;
+  if (searchTimer === undefined || searchComposing || isComposing) return;
   if (
     inputType === "insertFromPaste" ||
     inputType === "insertFromDrop" ||
@@ -518,7 +534,7 @@ function finishSearch(stamp: number) {
 }
 async function find() {
   stopSearch();
-  if (!ownsEditor()) return;
+  if (!ownsEditor() || searchComposing) return;
   const stamp = searchGeneration,
     requestedQuery = query.value,
     requestedCase = caseSensitive.value;
@@ -945,6 +961,10 @@ watch(
   () => state.value?.document?.segments,
   (segments) => {
     if (!segments?.length) {
+      if (!state.value?.document) {
+        historyOpen.value = false;
+        searchComposing = false;
+      }
       selectedId.value = "";
       text.value = "";
       return;
@@ -967,6 +987,7 @@ watch(
   () => props.active,
   (active) => {
     if (!active) {
+      searchComposing = false;
       stopSearch();
       player.value?.pause();
     } else if (!searchIsCurrent.value) scheduleSearch();
@@ -1137,9 +1158,12 @@ onBeforeUnmount(() => {
                   ref="searchInput"
                   v-model="query"
                   type="search"
-                  @input="searchInsertedText"
                   :placeholder="t('transcript.searchPlaceholder')"
-                  maxlength="20000" /></label
+                  maxlength="20000"
+                  @input="searchInsertedText"
+                  @compositionstart="setSearchComposition(true)"
+                  @compositionend="setSearchComposition(false)"
+                  @change="setSearchComposition(false)" /></label
               ><label class="editor-field"
                 >{{ t("transcript.replacement")
                 }}<input v-model="replacement" maxlength="20000"
@@ -1412,6 +1436,7 @@ onBeforeUnmount(() => {
                 :disabled="
                   busy ||
                   !revisionSelection ||
+                  !revisions.some((item) => item.id === revisionSelection) ||
                   revisionSelection === state.revision
                 "
                 @click="restore(revisionSelection)"

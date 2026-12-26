@@ -461,6 +461,74 @@ describe("Transcript workspace completed transcription jobs", () => {
     expect(editor.localError.value).toBeFalsy();
   });
 
+  it("refreshes an open provider panel on source change and leaves it closed on return", async () => {
+    const { editor, api, props } = await fixture(document("Old", "old"));
+    const obsolete =
+      deferred<Awaited<ReturnType<typeof api.intelligenceProviders>>>();
+    api.intelligenceProviders.mockImplementationOnce(() => obsolete.promise);
+    editor.transcriptionOpen.value = true;
+    props.asset.uri = "replacement.mp4";
+    await vue.nextTick();
+    expect(api.intelligenceProviders).toHaveBeenCalledTimes(2);
+    expect(editor.transcriptionReady.value).toBe(true);
+    obsolete.reject(new Error("Old source"));
+    await vue.nextTick();
+    expect(editor.localError.value).toBeFalsy();
+
+    props.active = false;
+    editor.transcriptionOpen.value = false;
+    props.active = true;
+    await editor.poll();
+    expect(editor.transcriptionReady.value).toBe(false);
+    expect(api.intelligenceProviders).toHaveBeenCalledTimes(2);
+    editor.transcriptionOpen.value = true;
+    await vue.nextTick();
+    expect(editor.transcriptionReady.value).toBe(true);
+    props.projectId = "other";
+    await editor.poll();
+    expect(api.intelligenceProviders).toHaveBeenCalledTimes(3);
+    expect(editor.transcriptionReady.value).toBe(false);
+  });
+
+  it("handles completion while inactive but rejects a different project's job snapshot", async () => {
+    const { editor, api, props, publish } = await fixture(
+      document("Old", "old"),
+    );
+    props.active = false;
+    publish(document("While away", "away"), [job("original")]);
+    await editor.poll();
+    expect(editor.state.value?.revision).toBe("away");
+    props.projectId = "other";
+    props.active = true;
+    publish(document("Unrelated", "other"), [job("different-project")]);
+    await editor.poll();
+    expect(editor.state.value?.revision).toBe("away");
+    expect(api.transcript).toHaveBeenCalledTimes(2);
+    expect(api.intelligenceProviders).not.toHaveBeenCalled();
+    expect(api.transcriptRevisions).not.toHaveBeenCalled();
+  });
+
+  it("keeps retrying completion and provider updates during a slow history read", async () => {
+    const { editor, api, publish } = await fixture(document("Old", "old"));
+    const slow =
+      deferred<Awaited<ReturnType<typeof api.transcriptRevisions>>>();
+    api.transcriptRevisions.mockImplementationOnce(() => slow.promise);
+    editor.historyOpen.value = true;
+    editor.transcriptionOpen.value = true;
+    await editor.poll();
+    api.transcript.mockRejectedValueOnce(new Error("Read interrupted"));
+    publish(document("Fresh", "fresh"), [job("retry")]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(editor.status.value).toBe("failed");
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(editor.state.value?.revision).toBe("fresh");
+    expect(api.transcriptRevisions).toHaveBeenCalledTimes(1);
+    expect(api.intelligenceProviders).toHaveBeenCalledTimes(2);
+    slow.resolve({ revisions: [], total: 0 });
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(editor.revisions.value[0]?.id).toBe("fresh");
+  });
+
   it("retries failed completion reads without requiring an open panel", async () => {
     const { editor, api, publish } = await fixture(document("Old", "old"));
     await editor.poll();
