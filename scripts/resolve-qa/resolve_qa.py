@@ -17,6 +17,7 @@ import sys
 import uuid
 
 SCHEMA = 1
+FIXTURES = ("cuts", "fractional", "edited", "sync-30", "sync-fractional")
 MANUAL_CHECKS = [
     "First/last video frames and source-out timing", "Still-image appearance",
     "Audio playback, channel routing and levels", "Layer compositing and gap playback",
@@ -42,10 +43,14 @@ def read_json(path):
     return json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
 
 
+def json_text(value):
+    return json.dumps(value, ensure_ascii=False, indent=2) + "\n"
+
+
 def write_json(path, value):
     path = pathlib.Path(path)
     temporary = path.with_name(path.name + ".writing")
-    temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    temporary.write_text(json_text(value), encoding="utf-8")
     temporary.replace(path)
 
 
@@ -65,12 +70,26 @@ def member(root, relative):
 
 def load_bundle(root):
     root = pathlib.Path(root).resolve()
-    bundle = read_json(root / "bundle.json")
+    bundle = read_json(member(root, "bundle.json"))
     if bundle.get("schemaVersion") != SCHEMA or bundle.get("kind") != "openfilm-resolve-qa":
         raise ValueError("Unsupported bundle schema; regenerate with pnpm test:interchange --output.")
+    inventory = set()
     for item in bundle["files"]:
+        if item["path"] in inventory:
+            raise ValueError("Duplicate bundle inventory member: " + item["path"])
+        inventory.add(item["path"])
         if digest(member(root, item["path"])) != item["sha256"]:
             raise ValueError("Bundle hash mismatch: " + item["path"])
+    names = set()
+    for item in bundle["fixtures"]:
+        name = item["name"]
+        if name not in FIXTURES or name in names or item["path"] != name + ".otio":
+            raise ValueError("Unknown, duplicate or misnamed fixture in bundle.")
+        names.add(name)
+        if item["path"] not in inventory:
+            raise ValueError("Missing fixture in bundle hash inventory: " + item["path"])
+    if not names or "manifest.json" not in inventory:
+        raise ValueError("Missing fixtures or manifest in bundle hash inventory.")
     for asset in bundle["assets"]:
         if digest(member(root, asset["relativePath"])) != asset["sha256"]:
             raise ValueError("Media hash mismatch: " + asset["relativePath"])
@@ -96,10 +115,14 @@ def fresh_directory(root, prefix):
     return path
 
 
+def local_urls(root, bundle):
+    return {asset["originalUri"]: member(root, asset["relativePath"]).as_uri() for asset in bundle["assets"]}
+
+
 def prepare(root):
     root = pathlib.Path(root).resolve()
     bundle = load_bundle(root)
-    replacements = {asset["originalUri"]: member(root, asset["relativePath"]).as_uri() for asset in bundle["assets"]}
+    replacements = local_urls(root, bundle)
     # Validate every document before creating output; never rewrite the originals.
     documents = {item["name"]: rewrite_urls(read_json(member(root, item["path"])), replacements) for item in bundle["fixtures"]}
     output = fresh_directory(root, "prepared")
@@ -120,16 +143,23 @@ def prepare(root):
 def load_prepared(root, prepared, fixture):
     root, prepared = pathlib.Path(root).resolve(), pathlib.Path(prepared).resolve()
     bundle = load_bundle(root)
-    record = read_json(prepared / "prepared.json")
-    if record["bundleSha256"] != digest(root / "bundle.json") or record["bundleRoot"] != str(root):
+    record = read_json(member(prepared, "prepared.json"))
+    if (record["schemaVersion"] != SCHEMA or record["openfilm"] != bundle["openfilm"] or
+            record["bundleSha256"] != digest(root / "bundle.json") or record["bundleRoot"] != str(root)):
         raise ValueError("Bundle moved or changed after preparation; run prepare again at its new location.")
-    item = next((item for item in record["fixtures"] if item["name"] == fixture), None)
-    if item is None:
+    original = next((item for item in bundle["fixtures"] if item["name"] == fixture), None)
+    selected = [item for item in record["fixtures"] if item["name"] == fixture]
+    if original is None or len(selected) != 1:
         raise ValueError("Unknown fixture: " + fixture)
-    path = member(prepared, item["path"])
-    if digest(path) != item["sha256"]:
+    # Reconstruct the only permitted transformation. A new digest in prepared.json
+    # must never redefine the expected cuts, timing or linked media.
+    item = selected[0]
+    path = member(prepared, original["path"])
+    expected = rewrite_urls(read_json(member(root, original["path"])), local_urls(root, bundle))
+    if (item["path"] != original["path"] or item["frameRate"] != original["frameRate"] or
+            digest(path) != item["sha256"] or path.read_text(encoding="utf-8") != json_text(expected)):
         raise ValueError("Prepared timeline changed; run prepare again instead of overwriting evidence.")
-    return bundle, path, read_json(path)
+    return bundle, path, expected
 
 
 def seconds(value):
@@ -395,7 +425,7 @@ def main():
     parser.add_argument("command", choices=["prepare", "probe", "manual", "run"])
     parser.add_argument("--bundle", type=pathlib.Path, default=pathlib.Path(__file__).resolve().parent)
     parser.add_argument("--prepared", type=pathlib.Path)
-    parser.add_argument("--fixture", choices=["cuts", "fractional", "edited", "sync-30", "sync-fractional"], default="cuts")
+    parser.add_argument("--fixture", choices=FIXTURES, default="cuts")
     parser.add_argument("--api", help="Installed Resolve Developer/Scripting folder; never download a replacement API module.")
     args = parser.parse_args()
     try:

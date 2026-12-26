@@ -91,6 +91,49 @@ class WorkstationTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Prepared timeline changed"):
             qa.load_prepared(self.root, prepared, "cuts")
 
+    def test_preparation_requires_the_original_timeline_and_manifest_in_the_hash_inventory(self):
+        for missing in ["cuts.otio", "manifest.json"]:
+            with self.subTest(missing=missing):
+                files = [item for item in self.bundle["files"] if item["path"] != missing]
+                qa.write_json(self.root / "bundle.json", {**self.bundle, "files": files})
+                with self.assertRaisesRegex(ValueError, "inventory"):
+                    qa.prepare(self.root)
+        self.assertEqual(list(self.root.glob("prepared-*")), [])
+
+    def test_preparation_binds_distinct_fixture_names_to_their_own_documents(self):
+        cuts = self.bundle["fixtures"][0]
+        for fixtures in [[cuts, cuts], [{**cuts, "name": "sync-30"}], [{**cuts, "name": "unexpected"}]]:
+            with self.subTest(fixtures=fixtures):
+                qa.write_json(self.root / "bundle.json", {**self.bundle, "fixtures": fixtures})
+                with self.assertRaisesRegex(ValueError, "fixture"):
+                    qa.prepare(self.root)
+        self.assertEqual(list(self.root.glob("prepared-*")), [])
+
+    def test_rehashed_prepared_edits_do_not_redefine_expected_timing_or_relinking(self):
+        for change in ["timing", "relink", "fixture"]:
+            with self.subTest(change=change):
+                prepared = qa.prepare(self.root)
+                record = qa.read_json(prepared / "prepared.json")
+                timeline = qa.read_json(prepared / "cuts.otio")
+                clip = timeline["tracks"]["children"][0]["children"][1]
+                if change == "timing":
+                    clip["source_range"]["duration"] = rational(2)
+                elif change == "relink":
+                    clip["media_reference"]["target_url"] = "file:///different.mp4"
+                else:
+                    record["fixtures"][0]["path"] = "different.otio"
+                path = prepared / record["fixtures"][0]["path"]
+                qa.write_json(path, timeline)
+                record["fixtures"][0]["sha256"] = qa.digest(path)
+                qa.write_json(prepared / "prepared.json", record)
+                with self.assertRaisesRegex(ValueError, "Prepared timeline changed"):
+                    qa.manual_record(self.root, prepared, "cuts")
+                with patch.object(qa, "connect") as connect, self.assertRaisesRegex(ValueError, "Prepared timeline changed"):
+                    qa.run(self.root, prepared, "cuts")
+                connect.assert_not_called()
+        self.assertEqual(list(self.root.glob("manual-*")), [])
+        self.assertEqual(list(self.root.glob("run-*")), [])
+
     def test_unknown_source_url_is_not_silently_left_on_another_machine(self):
         self.document["tracks"]["children"][0]["children"][1]["media_reference"]["target_url"] = "file:///unknown/source.mp4"
         with self.assertRaisesRegex(ValueError, "Unlisted OTIO"):
