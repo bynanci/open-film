@@ -37,7 +37,7 @@ async function getApi(path) {
   return response.json();
 }
 
-async function main() {
+async function readPull() {
   const pull = await getApi("pulls/" + number);
   if (pull?.head?.sha?.toLowerCase() !== expectedHead) {
     throw new Error(
@@ -45,6 +45,18 @@ async function main() {
     );
   }
 
+  if (
+    !Number.isSafeInteger(pull.commits) ||
+    pull.commits < 1 ||
+    !/^[0-9a-f]{40}$/u.test(pull.base?.sha ?? "")
+  ) {
+    throw new Error("Incomplete GitHub PR metadata for provenance.");
+  }
+  return pull;
+}
+
+async function main() {
+  const pull = await readPull();
   const commits = [];
   for (let page = 1; page <= 3; page += 1) {
     const batch = await getApi(
@@ -62,12 +74,19 @@ async function main() {
   }
 
   if (
-    commits.length === 0 ||
+    commits.length !== pull.commits ||
+    new Set(commits.map((commit) => commit.sha)).size !== commits.length ||
     commits.at(-1)?.sha?.toLowerCase() !== expectedHead
   ) {
-    throw new Error("PR commit list is empty or its head SHA is stale.");
+    throw new Error("PR commit list is incomplete, duplicated or stale.");
   }
 
+  // Pagination is not atomic. Reject a changed base or head instead of
+  // accepting an incomplete set of commits from two different PR revisions.
+  const current = await readPull();
+  if (current.base.sha !== pull.base.sha || current.commits !== pull.commits) {
+    throw new Error("PR changed while its commits were being checked.");
+  }
   const failures = commits.flatMap(
     (commit) => validateDcoCommit(commit).errors,
   );

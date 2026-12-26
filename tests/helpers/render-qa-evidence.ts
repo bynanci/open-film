@@ -3,6 +3,7 @@ import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { randomUUID, createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
+import { isRenderQaVersion } from "../../scripts/ci/render-qa-tools.js";
 import pins from "../../fixtures/render-qa/toolchain.json";
 import type { RenderQaToolReceipt } from "../../scripts/ci/setup-render-qa.js";
 import {
@@ -238,7 +239,7 @@ export function validateRenderQaEvidence(
     if (
       !hash(tool.sha256) ||
       !hash(tool.configurationSha256) ||
-      !/^\d+\.\d+\.\d+$/u.test(String(tool.version))
+      !isRenderQaVersion(tool.version)
     )
       throw new Error("Invalid observed render QA tools");
   }

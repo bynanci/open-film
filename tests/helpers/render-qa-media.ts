@@ -4,7 +4,7 @@ import { delimiter, join } from "node:path";
 import { runProcess } from "@openfilm/media";
 import type { RenderQaToolReceipt } from "../../scripts/ci/setup-render-qa.js";
 import {
-  admitToolVersion,
+  parseRenderQaBanner,
   qaSha256,
 } from "../../scripts/ci/render-qa-tools.js";
 
@@ -37,9 +37,7 @@ export async function observeRenderQaTools(
     ).stdout
       .toString()
       .trim();
-    const version = /^\w+ version (\d+\.\d+\.\d+)/u.exec(versionOutput)?.[1];
-    if (!version) throw new Error("Render QA tool version is unavailable");
-    admitToolVersion(name, versionOutput, version);
+    const { version } = parseRenderQaBanner(name, versionOutput);
     const configurationSha256 = qaSha256(versionOutput);
     if (
       hosted &&
