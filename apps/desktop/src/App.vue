@@ -378,7 +378,8 @@ async function waitForImportPanelMount() {
   );
 }
 const assets = ref<MediaAsset[]>([]);
-const assetCache = ref<Record<string, MediaAsset>>({});
+const assetCache = ref<Record<string, MediaAsset>>(Object.create(null));
+const cachedAssets = computed(() => Object.values(assetCache.value));
 const mediaStatus = ref<MediaStatus | null>(null);
 const mediaStatusError = ref<unknown>("");
 const checkingMedia = ref(false);
@@ -1090,7 +1091,7 @@ async function projectVersionRestored(restored: OpenFilmProject) {
   beatDirty.value = false;
   categoryDirty.value = false;
   selectedAssetId.value = "";
-  assetCache.value = {};
+  assetCache.value = Object.create(null);
   assets.value = [];
   sourceVersion.value++;
   previewVersion.value = 0;
@@ -1183,13 +1184,14 @@ let mediaRefreshOwner:
   | undefined;
 
 function cacheAssets(incoming: MediaAsset[], mutated = false) {
-  const next = { ...assetCache.value };
+  // Update only the touched IDs. Vue tracks each consumer by key, and
+  // the Storyboard and Relink lists expand only when the cache changes.
+  const current = assetCache.value;
   for (const asset of incoming) {
-    next[asset.id] = asset;
+    current[asset.id] = asset;
     if (mutated)
       assetMutations.set(asset.id, (assetMutations.get(asset.id) ?? 0) + 1);
   }
-  assetCache.value = next;
 }
 function cacheFetchedAssets(
   incoming: MediaAsset[],
@@ -1553,7 +1555,7 @@ async function resetProjectView() {
   total.value = 0;
   librarySummary.value = { total: 0, images: 0, videos: 0, audio: 0 };
   resetAssetPagination();
-  assetCache.value = {};
+  assetCache.value = Object.create(null);
   mediaStatus.value = null;
   relinkOpen.value = false;
   sourceVersion.value += 1;
@@ -2843,7 +2845,7 @@ async function changeWorkspace() {
     assets.value = [];
     total.value = 0;
     librarySummary.value = { total: 0, images: 0, videos: 0, audio: 0 };
-    assetCache.value = {};
+    assetCache.value = Object.create(null);
     selectedAssetId.value = "";
     mediaStatus.value = null;
     checkingMedia.value = false;
@@ -3651,7 +3653,7 @@ onUnmounted(() => {
       <RelinkMedia
         v-if="relinkOpen && tab === 'library'"
         :key="`${project.id}:${relinkAssetIds?.join(',') ?? relinkLibraryId ?? 'all'}`"
-        :assets="Object.values(assetCache)"
+        :assets="cachedAssets"
         :asset-ids="relinkAssetIds"
         :library-id="relinkLibraryId"
         :libraries="mediaStatus?.libraries"
@@ -5056,7 +5058,7 @@ onUnmounted(() => {
               :key="`storyboard-${activeStory.id}`"
               :story="activeStory"
               :composition="activeComposition"
-              :assets="Object.values(assetCache)"
+              :assets="cachedAssets"
               :media-statuses="sourceStatuses"
               :active-beat-id="activeBeat?.id"
               :disabled="
