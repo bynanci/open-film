@@ -56,7 +56,7 @@ describe("real SQLite catalog", () => {
       );
       expect(catalog.getEditorAssets(ids, false)).toEqual(expected);
       expect(catalog.getEditorAssets(new Set(), false)).toEqual(
-        new Map([
+        new Map<string, MediaAsset>([
           [locked.id, locked],
           [audio.id, audio],
         ]),
