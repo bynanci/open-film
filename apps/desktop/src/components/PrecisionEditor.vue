@@ -206,7 +206,7 @@ let analysisRead = 0;
 let jobRead = 0;
 let controller = new AbortController();
 let polling: ReturnType<typeof setTimeout> | undefined;
-let hoverFrame = 0;
+let hoverFrame: number | undefined;
 let lastHoverSeek: number | undefined;
 let disposed = false;
 let drag: {
@@ -991,6 +991,18 @@ function snapped(
       : undefined;
   return result.time;
 }
+function cancelHoverPreview() {
+  if (hoverFrame !== undefined) cancelAnimationFrame(hoverFrame);
+  hoverFrame = undefined;
+  lastHoverSeek = undefined;
+}
+function takeDragPreview() {
+  if (dragFrame !== undefined) cancelAnimationFrame(dragFrame);
+  dragFrame = undefined;
+  const time = pendingDragSeek;
+  pendingDragSeek = undefined;
+  return time;
+}
 function scheduleDragPreview(time: number) {
   pendingDragSeek = time;
   if (dragFrame === undefined) {
@@ -1004,7 +1016,8 @@ function scheduleDragPreview(time: number) {
   }
 }
 function startDrag(event: PointerEvent, side: "in" | "out") {
-  if (!stageable.value || !surface.value) return;
+  if (drag || !stageable.value || !surface.value) return;
+  cancelHoverPreview();
   event.preventDefault();
   event.stopPropagation();
   stop();
@@ -1020,6 +1033,7 @@ function startDrag(event: PointerEvent, side: "in" | "out") {
   surface.value.setPointerCapture(event.pointerId);
 }
 function movePointer(event: PointerEvent) {
+  if (drag && drag.pointerId !== event.pointerId) return;
   const at = pointerTime(event);
   hoverTime.value = at;
   if (drag) {
@@ -1047,28 +1061,33 @@ function movePointer(event: PointerEvent) {
   } else if (hoverPreview.value && !playing.value) {
     if (!shouldSeekHover(lastHoverSeek, at, props.asset?.frameRate ?? 30))
       return;
+    cancelHoverPreview();
     lastHoverSeek = at;
-    cancelAnimationFrame(hoverFrame);
-    hoverFrame = requestAnimationFrame(() => seek(at));
+    const stamp = generation;
+    hoverFrame = requestAnimationFrame(() => {
+      hoverFrame = undefined;
+      if (current(stamp) && hoverPreview.value && !playing.value && !drag)
+        seek(at);
+    });
   }
 }
 function finishDrag(event: PointerEvent) {
-  if (dragFrame !== undefined) {
-    cancelAnimationFrame(dragFrame);
-    dragFrame = undefined;
-  }
   const captured = drag;
+  if (!captured || captured.pointerId !== event.pointerId) return;
+  const time = takeDragPreview();
   drag = null;
   if (surface.value?.hasPointerCapture(event.pointerId))
     surface.value.releasePointerCapture(event.pointerId);
-  if (captured && captured.snapshot !== clipSnapshot.value)
+  if (captured.snapshot !== clipSnapshot.value)
     marks.value = markStale(marks.value);
+  // Pointer-up can precede the queued repaint. Show the final staged mark
+  // without submitting the trim or replaying a seek that already ran.
+  else if (time !== undefined && props.active && sourceVerified.value)
+    seek(time);
 }
 function cancelDrag() {
-  if (dragFrame !== undefined) {
-    cancelAnimationFrame(dragFrame);
-    dragFrame = undefined;
-  }
+  cancelHoverPreview();
+  takeDragPreview();
   if (drag) {
     trimIn.value = drag.initialIn;
     trimOut.value = drag.initialOut;
@@ -1372,7 +1391,8 @@ onBeforeUnmount(() => {
   controller.abort();
   editController.abort();
   haltPolling();
-  cancelAnimationFrame(hoverFrame);
+  cancelHoverPreview();
+  takeDragPreview();
   window.removeEventListener("keydown", keyboard);
   document.removeEventListener("visibilitychange", visibilityChanged);
   stop();
@@ -1952,7 +1972,7 @@ defineExpose({
             @pointermove="movePointer"
             @pointerleave="
               hoverTime = undefined;
-              lastHoverSeek = undefined;
+              cancelHoverPreview();
             "
             @pointerup="finishDrag"
             @pointercancel="cancelDrag"
