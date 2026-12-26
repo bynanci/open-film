@@ -1135,7 +1135,10 @@ export class VisualQaService {
     }
   }
 
-  async readReport(reportId: string): Promise<VisualQaReport | undefined> {
+  async readReport(
+    reportId: string,
+    options: { verifyOutput?: boolean; signal?: AbortSignal } = {},
+  ): Promise<VisualQaReport | undefined> {
     if (!UUID.test(reportId)) return undefined;
     try {
       const path = await existingProjectCachePath(
@@ -1157,7 +1160,24 @@ export class VisualQaService {
       )
         return undefined;
       try {
-        await this.assertCurrent(report);
+        if (options.verifyOutput) {
+          // An approval consumes the rendered evidence itself. Ordinary reads
+          // (including frame requests) should never hash a whole MP4 per frame.
+          const rendered = await existingProjectCachePath(
+            this.host.directory,
+            "visual-qa",
+            reportId,
+            "render.mp4",
+          );
+          if (
+            !report.output ||
+            !rendered ||
+            !(await lstat(rendered)).isFile() ||
+            (await hashFile(rendered, options.signal)) !== report.output.sha256
+          )
+            throw new StaleVisualQaError();
+        }
+        await this.assertCurrent(report, options);
       } catch (error) {
         if (!(error instanceof StaleVisualQaError)) return undefined;
         // Derive a stale view without mutating historical evidence on disk.

@@ -556,11 +556,43 @@ describe(
       const renderArt = runA.artifacts.find((a) => a.kind === "preview-video");
       expect(renderArt?.path).toBeDefined();
 
-      // Tamper with artifact file by truncating to 0 bytes
       const resolvedRenderPath =
         renderArt!.path!.startsWith("/") || /^[a-zA-Z]:/.test(renderArt!.path!)
           ? renderArt!.path!
           : join(projectDir, renderArt!.path!);
+      const options = {
+        baseRunId: runA.id,
+        storyId: "story_m11a",
+        assetIds: ["asset_a"],
+        narration: { type: "none" as const },
+      };
+      const prior = await app.pipeline.analyzeChangeImpact(
+        "guided-story-to-video",
+        options,
+      );
+      expect(prior.steps[5]?.status).toBe("reuse");
+      const bytes = await readFile(resolvedRenderPath);
+      bytes[bytes.length - 1] = bytes[bytes.length - 1]! ^ 1;
+      await writeFile(resolvedRenderPath, bytes);
+      const changed = await app.pipeline.analyzeChangeImpact(
+        "guided-story-to-video",
+        options,
+      );
+      expect(changed.steps[5]?.status).toBe("rerun");
+      expect(changed.steps[6]?.status).toBe("needs-review");
+      expect(changed.steps[7]?.status).toBe("rerun");
+      const incremental = await app.pipeline.createIncrementalRun(
+        "guided-story-to-video",
+        {
+          ...options,
+          compositionTarget: { version: 1, mode: "new-cut" },
+          impactReport: prior,
+        },
+      );
+      expect(
+        incremental.stepAttempts.slice(5).map((step) => step.status),
+      ).toEqual(["pending", "pending", "pending"]);
+
       await writeFile(resolvedRenderPath, Buffer.alloc(0));
 
       const impact = await app.pipeline.analyzeChangeImpact(

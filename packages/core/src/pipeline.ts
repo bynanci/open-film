@@ -165,6 +165,8 @@ export interface PipelineReviewRecord {
   stepId: string;
   decision: "accepted" | "rejected" | "skipped";
   reviewedAt: string;
+  /** Binds a visual review to the exact complete report, including sources and output. */
+  reportSha256?: string;
   reviewedBy?: string;
   notes?: string;
   adjustedOutputs?: Record<string, unknown>;

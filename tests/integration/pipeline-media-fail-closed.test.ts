@@ -81,12 +81,22 @@ async function fixture() {
   const app = {
     directory,
     project,
-    catalog: { getAsset: vi.fn(), iterateAssetSummaries: () => [] },
+    catalog: {
+      getAsset: vi.fn(),
+      getEditorAssets: () => new Map(),
+      iterateAssetSummaries: () => [],
+    },
     motionGeneration: { list: () => [] },
     prepareComposition: vi.fn(() => structuredClone(composition)),
     save: vi.fn(async () => {}),
     render: vi.fn(async () => writeVideo("cache/preview.mp4")),
-    visualQa: { run: vi.fn(async () => qaReport) },
+    visualQa: {
+      run: vi.fn(async (compositionId: string) => {
+        qaReport.compositionId = compositionId;
+        return qaReport;
+      }),
+      readReport: vi.fn(async () => structuredClone(qaReport)),
+    },
     exportMp4: vi.fn(async () => ({
       path: await writeVideo("exports/finished.mp4"),
       report: {},
@@ -157,9 +167,14 @@ describe("Pipeline media failures never become success artifacts", () => {
     const adoptedId = app.project.timelines[0]!.id;
     expect(adoptedId).toMatch(/^pipeline:/);
     expect(result.stepAttempts[4]?.outputs?.compositionId).toBe(adoptedId);
-    expect(app.exportMp4).toHaveBeenCalledWith(adoptedId, {
-      signal: expect.any(AbortSignal),
-    });
+    expect(app.exportMp4).toHaveBeenCalledWith(
+      adoptedId,
+      { signal: expect.any(AbortSignal) },
+      {
+        report: expect.objectContaining({ compositionId: adoptedId }),
+        assertCurrent: expect.any(Function),
+      },
+    );
     const artifact = result.artifacts.find((a) => a.kind === "export-file");
     expect(artifact?.path).toBeTruthy();
     const output = resolve(app.directory, artifact!.path!);
@@ -192,6 +207,49 @@ describe("Pipeline media failures never become success artifacts", () => {
     expect(result.stepAttempts[7]?.error?.message).toBe("Disk full");
     expect(result.artifacts.some((a) => a.kind === "export-file")).toBe(false);
   });
+
+  it("rechecks report identity when retrying an export with no findings", async () => {
+    const { app, pipeline, run, qaReport } = await fixture();
+    app.exportMp4.mockRejectedValueOnce(new Error("Disk full"));
+    expect((await pipeline.startRun(run.id)).status).toBe("failed");
+    qaReport.output!.sha256 = "a".repeat(64);
+    const retried = await pipeline.retryRun(run.id);
+    expect(retried.status).toBe("failed");
+    expect(retried.stepAttempts[6]?.error?.code).toBe("STALE_REVIEW");
+    expect(app.exportMp4).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["preview-video", "export-file"])(
+    "rechecks a same-size %s replacement after an incremental run was prepared",
+    async (kind) => {
+      const { app, pipeline, run } = await fixture();
+      expect((await pipeline.startRun(run.id)).status).toBe("succeeded");
+      const incremental = await pipeline.createIncrementalRun(run.recipeId, {
+        compositionTarget: { version: 1, mode: "new-cut" },
+        baseRunId: run.id,
+        storyId: "story",
+      });
+      expect(incremental.stepAttempts[7]?.reuseSource?.runId).toBe(run.id);
+      const artifact = incremental.artifacts.find(
+        (entry) => entry.kind === kind,
+      )!;
+      const changed = Buffer.from(video);
+      changed[changed.length - 1] = changed[changed.length - 1]! ^ 1;
+      await writeFile(artifact.path!, changed);
+      expect((await pipeline.startRun(incremental.id)).status).toBe(
+        "succeeded",
+      );
+      expect(app.render).toHaveBeenCalledTimes(
+        kind === "preview-video" ? 2 : 1,
+      );
+      expect(app.visualQa.run).toHaveBeenCalledTimes(
+        kind === "preview-video" ? 2 : 1,
+      );
+      expect(app.exportMp4).toHaveBeenCalledTimes(2);
+      expect(incremental.stepAttempts[7]?.reuseSource).toBeUndefined();
+      expect(run.stepAttempts[7]?.status).toBe("succeeded");
+    },
+  );
 
   it("does not publish a cancelled QA result", async () => {
     const { app, pipeline, run } = await fixture();
