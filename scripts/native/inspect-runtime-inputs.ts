@@ -9,6 +9,30 @@ import {
 import { assertBinaryArchitecture, assertRegularInput } from "./input-files.js";
 import type { InputFile, RuntimeInputs } from "./stage.js";
 
+/** Intake and staging must agree on the full destination, including bin/. */
+export class RuntimeDestinations {
+  // Null marks a file. Directories may be shared only with identical spelling.
+  private readonly paths = new Map<string, string | null>();
+
+  reserve(root: string, path: string): string {
+    const target = runtimePath(root, path);
+    for (
+      let cursor = path;
+      cursor;
+      cursor = cursor.includes("/")
+        ? cursor.slice(0, cursor.lastIndexOf("/"))
+        : ""
+    ) {
+      const key = cursor.toLowerCase();
+      const prior = this.paths.get(key);
+      if (prior !== undefined && (prior !== cursor || cursor === path))
+        throw new Error("Conflicting runtime destination");
+      this.paths.set(key, cursor === path ? null : cursor);
+    }
+    return target;
+  }
+}
+
 /** Cross-host, read-only intake. It never loads tools, addons or project code.
  * This is a pin/format check, not a license review or target execution receipt.
  */
@@ -82,9 +106,10 @@ export async function inspectRuntimeInputs(inputs: RuntimeInputs) {
     await inspect(`${id}:license`, input.licenseFile, input.licenseSha256);
     if (inspectBinary) await binary(input.source, executable);
   };
-  const destinations = new Set<string>();
+  const destinations = new RuntimeDestinations();
   for (const id of ["node", "ffmpeg", "ffprobe", "font"] as const) {
-    destinations.add(
+    destinations.reserve(
+      "/intake",
       id === "font"
         ? "fonts/default.ttf"
         : `bin/${id}${inputs.platform === "win32" ? ".exe" : ""}`,
@@ -102,19 +127,17 @@ export async function inspectRuntimeInputs(inputs: RuntimeInputs) {
     for (const support of input.supportFiles ?? []) {
       try {
         runtimePath("/intake", support.destination);
+        destinations.reserve("/intake", `bin/${support.destination}`);
       } catch {
         throw new Error("Invalid runtime support path");
       }
-      const destination = `bin/${support.destination}`.toLowerCase();
       if (
         !/^[a-z0-9][a-z0-9._-]{0,39}$/u.test(support.id) ||
         typeof support.executable !== "boolean" ||
-        owners.has(support.id) ||
-        destinations.has(destination)
+        owners.has(support.id)
       )
         throw new Error("Invalid or duplicate support input");
       owners.add(support.id);
-      destinations.add(destination);
       await tool(`tool:${id}:${support.id}`, support, support.executable, true);
     }
   }

@@ -43,7 +43,10 @@ import {
   type LicenseReceipt,
 } from "./attribution.js";
 import { assertBinaryArchitecture, assertRegularInput } from "./input-files.js";
-import { inspectRuntimeInputs } from "./inspect-runtime-inputs.js";
+import {
+  inspectRuntimeInputs,
+  RuntimeDestinations,
+} from "./inspect-runtime-inputs.js";
 import { getExclusiveDirectoryRenamer } from "../../packages/application/src/exclusive-directory-rename.js";
 
 // Full upstream notices reviewed from the integrity-pinned Koffi3.3.3 tarball.
@@ -127,7 +130,7 @@ export async function stageRuntime(
     throw error;
   });
   const files: RuntimeFile[] = [];
-  const destinations = new Map<string, string>();
+  const destinations = new RuntimeDestinations();
   const nativePaths = new Set<string>();
   let stagedBytes = 0;
   const components: RuntimeComponent[] = [];
@@ -146,19 +149,7 @@ export async function stageRuntime(
     executable = false,
     expected?: string,
   ) => {
-    runtimePath(stage, path);
-    for (
-      let cursor = path;
-      cursor;
-      cursor = cursor.includes("/")
-        ? cursor.slice(0, cursor.lastIndexOf("/"))
-        : ""
-    ) {
-      const prior = destinations.get(cursor.toLowerCase());
-      if (prior && (prior !== cursor || cursor === path))
-        throw new Error("Conflicting runtime destination");
-      destinations.set(cursor.toLowerCase(), cursor);
-    }
+    const target = destinations.reserve(stage, path);
     const info = await lstat(source);
     if (!info.isFile() || info.isSymbolicLink())
       throw new Error("Runtime inputs must be regular files");
@@ -174,7 +165,6 @@ export async function stageRuntime(
     const sha256 = await runtimeHash(source);
     if (expected && sha256 !== expected)
       throw new Error("Runtime input hash mismatch");
-    const target = runtimePath(stage, path);
     await mkdir(dirname(target), { recursive: true });
     await copyFile(source, target, constants.COPYFILE_EXCL);
     await chmod(target, executable ? 0o755 : 0o644);
