@@ -27,6 +27,7 @@ const seamIndex = ref(0);
 const result = ref<SilenceAuditionResult>();
 const preparing = ref(false);
 const error = ref<unknown>();
+const playbackError = ref<string>();
 const status = ref("ready");
 const mode = ref<"before" | "after">();
 let generation = 0;
@@ -55,7 +56,13 @@ function stop() {
   if (context) void context.close().catch(() => {});
   context = undefined;
   mode.value = undefined;
+  playbackError.value = undefined;
   status.value = "ready";
+}
+function failPlayback(diagnostic = "editor.soundTiming.previewFailed") {
+  stop();
+  playbackError.value = diagnostic;
+  status.value = "failed";
 }
 function clear() {
   generation++;
@@ -123,8 +130,12 @@ async function play(value: "before" | "after") {
       context,
       readPcm: api.recordAudioPcm,
       onTime: () => {},
-      onState: (state) => {
-        if (stamp === playbackGeneration) status.value = state;
+      onState: (state, diagnostic) => {
+        if (stamp !== playbackGeneration) return;
+        if (state === "failed") return failPlayback(diagnostic);
+        // load() also signals ready, before a mix has been selected for play.
+        if (state === "ready" && mode.value) return stop();
+        status.value = state;
       },
     });
     const range = seam.value;
@@ -134,12 +145,8 @@ async function play(value: "before" | "after") {
       value === "before" ? range.beforeStartSample : range.afterStartSample,
       value === "before" ? range.beforeEndSample : range.afterEndSample,
     );
-  } catch (cause) {
-    if (stamp === playbackGeneration) {
-      stop();
-      error.value = cause;
-      status.value = "failed";
-    }
+  } catch {
+    if (stamp === playbackGeneration) failPlayback();
   }
 }
 watch(
@@ -197,7 +204,7 @@ defineExpose({ stop });
       >
         {{
           t(
-            error
+            error || playbackError
               ? "precision.silence.audition.retry"
               : "precision.silence.audition.prepare",
           )
@@ -216,6 +223,7 @@ defineExpose({ stop });
       {{ t("precision.silence.audition.rendering") }}
     </p>
     <p v-else-if="error" role="alert">{{ localizeError(error) }}</p>
+    <p v-else-if="playbackError" role="alert">{{ t(playbackError) }}</p>
     <template v-if="result">
       <p>
         {{

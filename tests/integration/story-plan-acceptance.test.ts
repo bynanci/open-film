@@ -286,6 +286,19 @@ describe("M9B Acceptance: Graph to Reviewable Storyboard Plan", () => {
     expect(persistedTimeline).toBeDefined();
     expect(persistedTimeline?.duration).toBe(30);
 
+    const retry = reopenedApp.storyPlan.acceptPlan(
+      plan.storyId,
+      JSON.parse(JSON.stringify(plan)),
+    );
+    expect(retry.acceptanceMapping).toEqual(acceptanceMapping);
+    expect(
+      retry.acceptanceMapping.sceneToClipIds[plan.scenes[0]!.sceneId],
+    ).toEqual([clips[0]!.id]);
+    expect(
+      retry.acceptanceMapping.sceneToClipIds[plan.scenes[3]!.sceneId],
+    ).toEqual([clips[3]!.id]);
+    expect(reopenedApp.project.timelines).toHaveLength(2);
+
     await reopenedApp.close();
   });
 

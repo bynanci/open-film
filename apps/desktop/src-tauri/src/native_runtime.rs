@@ -234,7 +234,33 @@ impl Default for NativeService {
         }))
     }
 }
+// The checkout runner owns a prestarted service. A packaged runtime always
+// requires verification, even when a valid benchmark event sink is present.
+fn checkout_allowed(expected: &str, debug: bool, benchmark_build: bool, benchmark: bool) -> bool {
+    expected == "unconfigured" && (debug || (benchmark_build && benchmark))
+}
+
 impl NativeService {
+    pub fn checkout_start(&self, benchmark: bool) -> Option<Value> {
+        if !checkout_allowed(
+            option_env!("OPENFILM_RUNTIME_MANIFEST_SHA256").unwrap_or("unconfigured"),
+            cfg!(debug_assertions),
+            cfg!(feature = "native-benchmark"),
+            benchmark,
+        ) {
+            return None;
+        }
+        Some(self.development_status())
+    }
+
+    fn development_status(&self) -> Value {
+        // RuntimeGate consults status during close. Keep it consistent with startup.
+        if let Ok(mut status) = self.0.status.lock() {
+            *status = json!({"state":"development"});
+        }
+        self.status()
+    }
+
     pub fn status(&self) -> Value {
         let mut value = self
             .0
@@ -556,6 +582,36 @@ mod tests {
         );
     }
     #[test]
+    fn checkout_requires_a_dev_build_or_explicit_benchmark_with_recorder() {
+        for debug in [false, true] {
+            for build in [false, true] {
+                for enabled in [false, true] {
+                    assert!(!checkout_allowed(&"1".repeat(64), debug, build, enabled));
+                }
+            }
+        }
+        assert!(!checkout_allowed("unconfigured", false, false, true));
+        assert!(!checkout_allowed("unconfigured", false, true, false));
+        assert!(!checkout_allowed("unconfigured", false, false, false));
+        assert!(checkout_allowed("unconfigured", true, false, false));
+        assert!(checkout_allowed("unconfigured", false, true, true));
+    }
+
+    #[test]
+    fn checkout_close_retains_development_state_and_close_request() {
+        let service = NativeService::default();
+        assert_eq!(service.development_status()["state"], "development");
+        service.request_close();
+        let pending = service.status();
+        assert_eq!(pending["state"], "development");
+        let request = pending["closeRequestId"].as_u64().unwrap();
+        assert_eq!(service.development_status(), pending);
+        service.acknowledge_close(request).unwrap();
+        assert_eq!(service.status(), json!({"state":"development"}));
+        assert!(!service.has_child());
+    }
+
+    #[test]
     fn rejects_unconfigured_runtime_before_execution() {
         assert!(verified_entries(Path::new("/missing"), "unconfigured", || false).is_err());
     }
@@ -673,11 +729,27 @@ mod tests {
             let bytes = fs::read(root.join(name)).unwrap();
             json!({"path":name,"sha256":format!("{:x}",Sha256::digest(&bytes)),"size":bytes.len(),"executable":name=="node","component":"synthetic-test-only"})
         }).collect();
-        let manifest = serde_json::to_vec(&json!({"schemaVersion":1,"appVersion":env!("CARGO_PKG_VERSION"),"nodeVersion":"24.14.0","platform":std::env::consts::OS.replace("macos","darwin"),"architecture":std::env::consts::ARCH.replace("x86_64","x64").replace("aarch64","arm64"),"projectSchema":"1.0.0","entries":entries,"files":files,"components":[{"id":"synthetic-test-only"}],"updates":{"mode":"manual","automatic":false,"signatureRequired":true},"optionalCapabilities":{"exiftool":false,"whisper":false},"distribution":{"status":"test-only"}})).unwrap();
+        // Only this synthetic success fixture should reach launch in release tests.
+        let manifest = serde_json::to_vec(&json!({"schemaVersion":1,"appVersion":env!("CARGO_PKG_VERSION"),"nodeVersion":"24.14.0","platform":std::env::consts::OS.replace("macos","darwin"),"architecture":std::env::consts::ARCH.replace("x86_64","x64").replace("aarch64","arm64"),"projectSchema":"1.0.0","entries":entries,"files":files,"components":[{"id":"synthetic-test-only"}],"updates":{"mode":"manual","automatic":false,"signatureRequired":true},"optionalCapabilities":{"exiftool":false,"whisper":false},"distribution":{"status":"reviewed"}})).unwrap();
         let expected = format!("{:x}", Sha256::digest(&manifest));
         fs::write(root.join("runtime-manifest.json"), manifest).unwrap();
         (root, data, expected)
     }
+    #[cfg(all(unix, not(debug_assertions)))]
+    #[test]
+    fn release_rejects_an_unreviewed_runtime_with_a_matching_digest() {
+        let (root, _, _) = verified_shell_fixture("exit 1");
+        let path = root.join("runtime-manifest.json");
+        let mut manifest: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        manifest["distribution"]["status"] = json!("test-only");
+        let bytes = serde_json::to_vec(&manifest).unwrap();
+        let expected = format!("{:x}", Sha256::digest(&bytes));
+        fs::write(&path, bytes).unwrap();
+        let error = verified_entries(&root, &expected, || false).unwrap_err();
+        fs::remove_dir_all(root).unwrap();
+        assert_eq!(error, "runtime.license");
+    }
+
     #[cfg(unix)]
     #[test]
     fn cancels_a_verified_pending_launcher_and_rejects_its_late_ready_message() {

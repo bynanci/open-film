@@ -1,3 +1,4 @@
+import { verifyOwnedLaunch } from "./verify-launch.js";
 import { runtimeEnvironment } from "../../apps/server/src/native-launcher.js";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -60,38 +61,7 @@ try {
       ),
     },
   );
-  let ready = false;
-  let closed = false;
-  let pending = "";
-  child.stderr.on("data", () => {});
-  child.stdout.on("data", (bytes: Buffer) => {
-    pending += bytes.toString("utf8");
-    if (pending.length > 16384) {
-      child.stdin.end();
-      return;
-    }
-    for (;;) {
-      const end = pending.indexOf("\n");
-      if (end < 0) break;
-      const line = pending.slice(0, end);
-      pending = pending.slice(end + 1);
-      const value = JSON.parse(line) as { state?: string };
-      if (value.state === "ready") {
-        ready = true;
-        child.stdin.write('{"type":"shutdown"}\n');
-      }
-      if (value.state === "closed") closed = true;
-      if (value.state === "blocked") child.stdin.end();
-    }
-  });
-  const timer = setTimeout(() => child.stdin.end(), 60000);
-  const code = await new Promise<number | null>((accept, reject) => {
-    child.once("exit", accept);
-    child.once("error", reject);
-  });
-  clearTimeout(timer);
-  if (code !== 0 || !ready || !closed)
-    throw new Error("Owned runtime start/close smoke failed");
+  const { ready, closed } = await verifyOwnedLaunch(child);
   console.log(
     JSON.stringify({
       verified: true,

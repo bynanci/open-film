@@ -139,6 +139,35 @@ export function useTimelineEditor(
     state.value = next;
     changed(next);
   }
+  // A fresh editor GET updates assets, history and the inspector even when
+  // the rail is unchanged. Share only matching JSON clips with this instance's
+  // last saved cut. Metadata and history can change at the same revision.
+  function reuseLoadedClips(saved: EditorState, previous: EditorState | null) {
+    if (
+      !previous ||
+      previous !== state.value ||
+      previous.composition.id !== compositionId ||
+      saved.composition.id !== compositionId ||
+      previous.story.id !== saved.story.id ||
+      previous.composition.storyId !== saved.composition.storyId
+    )
+      return saved;
+    const tracks = saved.composition.tracks.map((track, index) => {
+      const prior = previous.composition.tracks[index];
+      if (!prior || prior.id !== track.id || prior.type !== track.type)
+        return track;
+      const clips = track.clips.map((clip, position) => {
+        const old = prior.clips[position];
+        return old &&
+          old.id === clip.id &&
+          JSON.stringify(old) === JSON.stringify(clip)
+          ? old
+          : clip;
+      });
+      return { ...track, clips };
+    });
+    return { ...saved, composition: { ...saved.composition, tracks } };
+  }
   function retainDraft(snapshot = state.value): boolean {
     pendingCount.value = pending.length;
     // Recovery owns the existing bytes until its initial snapshot/receipt is
@@ -289,6 +318,8 @@ export function useTimelineEditor(
       historyRequest
     )
       return;
+    const previous =
+      status.value === "saved" && !pending.length ? state.value : null;
     status.value = "loading";
     let recovered: Draft | null = null;
     try {
@@ -369,7 +400,7 @@ export function useTimelineEditor(
       } else {
         const saved = await api.editor(compositionId);
         if (disposed) return;
-        publish(saved);
+        publish(reuseLoadedClips(saved, previous));
         status.value = "saved";
         reportNotice("");
       }

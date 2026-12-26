@@ -316,6 +316,7 @@ test("rehearses saved lines privately and downloads a matching Storytelling scri
     );
     await reading("time").click();
     await expect(reading("script")).toBeDisabled();
+    await expect(reading("edit")).toBeDisabled();
     await reading("time").click();
     await expect(reading("result")).toContainText("試讀用時");
     await reading("next").click();
@@ -370,6 +371,18 @@ test("rehearses saved lines privately and downloads a matching Storytelling scri
       status: "estimated",
     });
     expect(sheet.cues[1].timing.kind).toBe("unknown");
+    // The middle beat is silent. The second narration belongs to beat three.
+    await reading("edit").click();
+    await expect(page.locator(".beat-list button.active")).toContainText(
+      "尾聲",
+    );
+    const narration = page.getByTestId("beat-script-narration");
+    await expect(narration).toHaveValue(lines[1]!);
+    await expect(narration).toBeFocused();
+    await navigate(page, "export", locale);
+    await page.getByTestId("storytelling-prepare").click();
+    await reading("toggle").click();
+    await expect(reading("text")).toHaveText(lines[0]!);
     await page.route(
       /\/api\/compositions\/voice-cut\/editor\?view=storytelling$/u,
       async (route) => {

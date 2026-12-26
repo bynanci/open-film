@@ -44,6 +44,7 @@ interface Probe {
   renders: RenderCounts;
   instrumentedComponents: string[];
   longTasks: number[];
+  clipClickToFrameMs: number[];
   mutations: Record<string, number>;
   observers: MutationObserver[];
   mountedComponents: Record<string, number>;
@@ -176,12 +177,30 @@ test("measures bounded synthetic Library, Story, Timeline, Precision and Transcr
       renders: {},
       instrumentedComponents: [],
       longTasks: [],
+      clipClickToFrameMs: [],
       mutations: {},
       observers: [],
       mountedComponents: {},
       initialRenderInstrumented: false,
       mountHookInstalled: false,
     };
+    // Measure from the browser event to its next frame callback, independent
+    // of Playwright's actionability checks and inspector assertions. This is
+    // a scheduling measurement, not a display scanout or decode timestamp.
+    document.addEventListener(
+      "click",
+      (event) => {
+        if (
+          !(event.target instanceof Element) ||
+          !event.target.closest(".editor-clip")
+        )
+          return;
+        const times = window.__interactionProbe.clipClickToFrameMs;
+        const start = event.timeStamp;
+        requestAnimationFrame(() => times.push(performance.now() - start));
+      },
+      true,
+    );
     new PerformanceObserver((list) =>
       window.__interactionProbe.longTasks.push(
         ...list.getEntries().map((entry) => entry.duration),
@@ -241,6 +260,7 @@ test("measures bounded synthetic Library, Story, Timeline, Precision and Transcr
       await page.evaluate(() => {
         window.__interactionProbe.renders = {};
         window.__interactionProbe.longTasks = [];
+        window.__interactionProbe.clipClickToFrameMs = [];
         window.__interactionProbe.mutations = {};
       });
     const start = performance.now();
@@ -503,8 +523,11 @@ test("measures bounded synthetic Library, Story, Timeline, Precision and Transcr
       ).toHaveText("Memory 0000.mp4");
     });
     async function editorContract() {
+      // These verification reads can be more than a server keep-alive apart.
+      // Do not reuse a socket that may expire between selection batches.
       const response = await request.get(
         `${api}/compositions/benchmark-cut/editor`,
+        { headers: { Connection: "close" } },
       );
       expect(response.ok()).toBe(true);
       const state = (await response.json()) as EditorState;
@@ -558,6 +581,7 @@ test("measures bounded synthetic Library, Story, Timeline, Precision and Transcr
       });
       Object.assign(sample, { attemptedClicks, actualSelectionChanges });
       expect(attemptedClicks).toBe(20);
+      expect(sample.clipClickToFrameMs).toHaveLength(attemptedClicks);
       expect(actualSelectionChanges).toBe(19);
       expect(await editorContract()).toEqual(selectionContract);
       expect(
@@ -638,6 +662,10 @@ test("measures bounded synthetic Library, Story, Timeline, Precision and Transcr
       expect(sample.componentInstances.TimelineClip ?? []).toEqual(
         firstInstances.TimelineClip ?? [],
       );
+      if (process.env.OPENFILM_RAIL_BASELINE !== "1") {
+        expect(sample.instrumentedComponents).toContain("TimelineClip");
+        expect(sample.renders.TimelineClip?.calls ?? 0).toBe(0);
+      }
       expect(
         sample.requests.filter((path) =>
           /\/compositions\/.+\/editor/.test(path),

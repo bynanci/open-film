@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import type { Composition, MediaAsset, Story } from "@openfilm/core";
-import { beatTimelineDuration } from "../../apps/desktop/src/duration";
+import { indexBeatTimeline } from "../../apps/desktop/src/duration";
 import {
   flatten,
   loadComponent,
@@ -74,7 +74,7 @@ const dependencies = {
         params?.duration ? `${key}:${params.duration}` : key,
     }),
   },
-  "../duration": { beatTimelineDuration, durationStatus: () => "ideal" },
+  "../duration": { indexBeatTimeline, durationStatus: () => "ideal" },
   "../i18n": {
     formatDuration: (n: number) => `${n}s`,
     formatNumber: (n: number) => `${n}`,

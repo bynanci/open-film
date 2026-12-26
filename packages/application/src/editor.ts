@@ -1191,11 +1191,12 @@ export class TimelineEditor {
     const implicitPool = story.beats.some(
       (beat) => beat.candidateAssetIds === undefined,
     );
-    for (const asset of this.application.catalog.iterateAssetSummaries())
-      if (implicitPool || asset.state.locked || asset.mediaType === "audio")
-        ids.add(asset.id);
-    const assets = [...ids].sort().map((id) => {
-      const asset = this.application.catalog.getAsset(id);
+    const assets = this.application.catalog.getEditorAssets(ids, implicitPool);
+    for (const id of assets.keys()) ids.add(id);
+    // Revision ordering uses JavaScript UTF-16 order, which can differ from
+    // SQLite's binary text order. Keep missing IDs in the same ordering.
+    return [...ids].sort().map((id) => {
+      const asset = assets.get(id);
       if (!asset)
         throw new TimelineEditorError(
           `Timeline or story asset not found: ${id}`,
@@ -1203,7 +1204,6 @@ export class TimelineEditor {
         );
       return asset;
     });
-    return assets;
   }
 
   revisionForDocument(document: EditorDocument): string {

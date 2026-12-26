@@ -166,6 +166,86 @@ async function fixture() {
 }
 
 describe("durable timeline editor", () => {
+  it("hydrates the exact editing pool in bulk and preserves revision order", async () => {
+    const { app, editor } = await fixture();
+    const originalStory = app.project.stories[0]!;
+    const originalCut = app.project.timelines[0]!;
+    const story = structuredClone(originalStory);
+    const cut = structuredClone(originalCut);
+    const candidateIds = ["spare", "\u{1f3ac}", "\ue000"];
+    const extraIds = [
+      "selected",
+      "constraint",
+      "secondary",
+      "audio",
+      "locked",
+      ...candidateIds.slice(1),
+    ];
+    for (const id of extraIds) {
+      app.catalog.upsertAsset({
+        id,
+        name: id,
+        uri: `file:///originals/${encodeURIComponent(id)}.bin`,
+        mediaType: id === "audio" ? "audio" : "image",
+        state: { locked: id === "locked" },
+        tags: [],
+        metadata: { "test.original": id },
+      });
+    }
+    story.beats[0]!.candidateAssetIds = candidateIds;
+    story.beats[0]!.selectedAssetIds = ["selected", "spare"];
+    story.beats[0]!.constraints = [
+      { type: "must-exclude", assetIds: ["constraint"] },
+      { type: "chronological" },
+    ];
+    cut.tracks[0]!.clips[1]!.layout = {
+      version: 1,
+      preset: "diptych",
+      secondary: { assetId: "secondary" },
+    };
+    app.project.stories[0] = story;
+    app.project.timelines[0] = cut;
+    try {
+      const ids = ["video", "photo", "spare", ...extraIds].sort();
+      const expected = ids.map((id) => app.catalog.getAsset(id)!);
+      const summaries = vi.spyOn(app.catalog, "iterateAssetSummaries");
+      const single = vi.spyOn(app.catalog, "getAsset");
+      const explicit = editor.get("timeline");
+      expect(explicit.assets).toEqual(expected);
+      expect(editor.revisionForDocument({ composition: cut, story })).toBe(
+        explicit.revision,
+      );
+      delete story.beats[0]!.candidateAssetIds;
+      const implicit = editor.get("timeline");
+      expect(implicit.assets.map(({ id }) => id)).toEqual(
+        [...ids, "outside"].sort(),
+      );
+      expect(implicit.revision).not.toBe(explicit.revision);
+      story.beats[0]!.candidateAssetIds = candidateIds;
+      expect(editor.get("timeline")).toEqual(explicit);
+      expect(summaries).not.toHaveBeenCalled();
+      expect(single).not.toHaveBeenCalled();
+    } finally {
+      app.project.stories[0] = originalStory;
+      app.project.timelines[0] = originalCut;
+    }
+  });
+
+  it("reports the first sorted missing asset with explicit and implicit pools", async () => {
+    const { editor } = await fixture();
+    const document = editor.get("timeline");
+    document.story.beats[0]!.selectedAssetIds = ["missing-z", "missing-a"];
+    for (const implicit of [false, true]) {
+      if (implicit) delete document.story.beats[0]!.candidateAssetIds;
+      expect(() => editor.revisionForDocument(document)).toThrow(
+        expect.objectContaining({
+          status: 404,
+          message: "Timeline or story asset not found: missing-a",
+        }),
+      );
+    }
+  });
+
   it("adds a catalog photo outside the beat as a separate retry-safe background edit", async () => {
     const { app, editor } = await fixture();
     const keyed = await editor.edit("timeline", {

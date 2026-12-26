@@ -1,8 +1,8 @@
 import { TimelineEditor } from "./editor.js";
 // Modified by OpenFilm contributors on 2026-10-23. See LICENSE and NOTICE.
 import { createHash, randomUUID } from "node:crypto";
-import { readFile, writeFile, mkdir, stat } from "node:fs/promises";
-import { dirname } from "node:path";
+import { lstat, readFile, realpath, writeFile, mkdir } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import {
   type PipelineRecipe,
   type PipelineRun,
@@ -25,10 +25,68 @@ import {
   isImpactReportStale,
   isRunOutdated,
 } from "@openfilm/core";
-import { safeProjectCachePath, checkAbort } from "@openfilm/media";
+import { safeProjectCachePath, checkAbort, hashFile } from "@openfilm/media";
 import type { OpenFilmApplication } from "./index.js";
+import type { VisualQaReport } from "./visual-qa.js";
 import { savedScriptProjectIdentity } from "./scene-script-review.js";
 import { createReviewOwner, reviewOwnerState } from "./review-owner.js";
+
+function digest(value: unknown): string {
+  return createHash("sha256").update(JSON.stringify(value)).digest("hex");
+}
+
+class StaleReviewError extends Error {
+  constructor() {
+    super(
+      "Visual QA is stale. Prepare a new preview and review it before export.",
+    );
+  }
+}
+
+/** Never trust a path supplied by a persisted run to point outside its project. */
+async function inspectOutput(
+  directory: string,
+  artifact: PipelineArtifactRecord,
+  signal?: AbortSignal,
+) {
+  if (
+    !artifact.path ||
+    !["preview-video", "export-file"].includes(artifact.kind)
+  )
+    throw new Error("Missing pipeline file evidence.");
+  const root = join(
+    await realpath(directory),
+    artifact.kind === "preview-video" ? "cache" : "exports",
+  );
+  const path = resolve(directory, artifact.path);
+  if ((await realpath(dirname(path))) !== root)
+    throw new Error("Unexpected pipeline output directory.");
+  const inspect = async () => {
+    const info = await lstat(path, { bigint: true });
+    if (!info.isFile() || !info.size)
+      throw new Error(
+        "Pipeline output is not a non-empty regular file (corrupted cache).",
+      );
+    if (
+      artifact.sizeBytes !== undefined &&
+      Number(info.size) !== artifact.sizeBytes
+    )
+      throw new Error("Pipeline output size mismatch.");
+    return info;
+  };
+  const before = await inspect();
+  const outputHash = await hashFile(path, signal);
+  const after = await inspect();
+  if (
+    before.dev !== after.dev ||
+    before.ino !== after.ino ||
+    before.size !== after.size ||
+    before.ctimeNs !== after.ctimeNs ||
+    before.mtimeNs !== after.mtimeNs
+  )
+    throw new Error("Pipeline output changed during verification.");
+  return { outputHash, sizeBytes: Number(after.size) };
+}
 
 /** Built-in canonical guided recipe: Assets/Story -> Scenes -> Narration -> Timing/Captions -> Adopt -> Render -> QA -> Export. */
 export const guidedStoryToVideoRecipe: PipelineRecipe = {
@@ -569,6 +627,61 @@ export class PipelineService {
     }
   }
 
+  /** Verify the original report, including findings, sources and its separate QA render. */
+  private async reviewedReport(
+    run: PipelineRun,
+    signal?: AbortSignal,
+  ): Promise<VisualQaReport> {
+    const qa = run.artifacts.findLast((item) => item.kind === "qa-report");
+    const preview = run.artifacts.findLast(
+      (item) => item.kind === "preview-video",
+    );
+    const reportId = qa?.metadata?.reportId;
+    const review = run.stepAttempts.find(
+      (step) => step.stepId === qa?.stepId,
+    )?.reviewRecord;
+    if (
+      !qa ||
+      !preview?.outputHash ||
+      qa.metadata?.previewSha256 !== preview.outputHash ||
+      qa.metadata.projectRevisionSha256 !==
+        digest(this.getCurrentProjectRevision()) ||
+      typeof reportId !== "string"
+    )
+      throw new StaleReviewError();
+
+    const report = await this.app.visualQa.readReport(reportId, {
+      verifyOutput: true,
+      signal,
+    });
+    checkAbort(signal);
+    if (
+      !report ||
+      report.status !== "complete" ||
+      !report.output ||
+      report.id !== reportId ||
+      report.projectId !== run.projectId ||
+      report.compositionId !==
+        run.stepAttempts.find((s) => s.stepId === "step-5")?.outputs
+          ?.compositionId ||
+      report.output.sha256 !== qa.metadata.outputSha256 ||
+      report.sources.some((source) => {
+        const current = this.app.catalog.getAsset(source.assetId);
+        return (
+          !current ||
+          (current.contentHash && current.contentHash !== source.sha256)
+        );
+      }) ||
+      (report.issues.length > 0 &&
+        (review?.reportSha256 !== qa.outputHash ||
+          !["accepted", "skipped"].includes(review?.decision ?? ""))) ||
+      digest(report) !== qa.outputHash ||
+      isRunOutdated(run, this.getCurrentProjectRevision())
+    )
+      throw new StaleReviewError();
+    return report;
+  }
+
   /**
    * Verifies that a cached artifact from a previous run is strictly valid:
    * non-empty on disk, matches size/hash, referenced assets exist in catalog, and required consent is held.
@@ -578,6 +691,7 @@ export class PipelineService {
     baseRun: PipelineRun,
     currentSignature: string,
     runInputs: PipelineInputSnapshot,
+    signal?: AbortSignal,
   ): Promise<{
     ok: boolean;
     reason: string;
@@ -635,34 +749,38 @@ export class PipelineService {
       }
     }
 
-    // Check physical artifacts on disk
-    const artifact = baseRun.artifacts.find((a) => a.stepId === step.id);
-    if (artifact && artifact.path) {
+    const artifact = baseRun.artifacts.findLast((a) => a.stepId === step.id);
+    // Files from releases without a digest are cache misses, even at the same size.
+    if (step.type === "render" || step.type === "export") {
+      if (isRunOutdated(baseRun, this.getCurrentProjectRevision()))
+        return {
+          ok: false,
+          reason: "The saved project changed since rendering.",
+        };
+      const kind = step.type === "render" ? "preview-video" : "export-file";
+      if (
+        artifact?.kind !== kind ||
+        !artifact.outputHash ||
+        !artifact.sizeBytes
+      )
+        return { ok: false, reason: "Missing pipeline output evidence." };
       try {
-        const resolvedPath =
-          artifact.path.startsWith("/") || /^[a-zA-Z]:/.test(artifact.path)
-            ? artifact.path
-            : `${this.app.directory}/${artifact.path}`;
-        const fileStat = await stat(resolvedPath);
-        if (fileStat.size === 0) {
+        const file = await inspectOutput(this.app.directory, artifact, signal);
+        if (file.outputHash !== artifact.outputHash)
           return {
             ok: false,
-            reason: `Artifact file '${artifact.path}' is empty (corrupted cache).`,
+            reason: "Pipeline output hash mismatch (corrupted cache).",
           };
-        }
-        if (
-          artifact.sizeBytes !== undefined &&
-          fileStat.size !== artifact.sizeBytes
-        ) {
-          return {
-            ok: false,
-            reason: `Artifact file size mismatch: expected ${artifact.sizeBytes} bytes, found ${fileStat.size} bytes (tampering detected).`,
-          };
-        }
+      } catch {
+        return { ok: false, reason: "Missing or corrupted pipeline output." };
+      }
+    } else if (step.type === "visual-qa") {
+      try {
+        await this.reviewedReport(baseRun, signal);
       } catch {
         return {
           ok: false,
-          reason: `Artifact file '${artifact.path}' missing on disk (cache miss).`,
+          reason: "Visual QA evidence changed or is unavailable.",
         };
       }
     }
@@ -753,7 +871,19 @@ export class PipelineService {
       );
       const baseSig = baseAttempt?.inputSignature;
 
+      // A replacement cut, preview or QA decision invalidates the exact
+      // evidence consumed downstream, even if local options did not change.
+      const upstreamChanged =
+        ["render", "visual-qa", "export"].includes(step.type) &&
+        step.inputs.some((input) =>
+          stepsImpact.some(
+            (prior) =>
+              prior.stepId === input.name.split(".")[0] &&
+              prior.status !== "reuse",
+          ),
+        );
       if (
+        !upstreamChanged &&
         baseSig &&
         baseSig === currentSig &&
         baseAttempt?.status === "succeeded"
@@ -783,13 +913,14 @@ export class PipelineService {
             stepId: step.id,
             stepType: step.type,
             stepName: step.name,
-            status: "rerun",
+            status: step.requiresReview ? "needs-review" : "rerun",
             reason: verification.reason,
             inputsChanged: ["artifact-invalidated"],
             currentSignature: currentSig,
             baseSignature: baseSig,
           });
-          rerunCount++;
+          if (step.requiresReview) needsReviewCount++;
+          else rerunCount++;
         }
       } else {
         const inputsChanged: string[] = [];
@@ -896,18 +1027,29 @@ export class PipelineService {
       impactReport?: PipelineChangeImpactReport;
     } = {},
   ): Promise<PipelineRun> {
-    const currentRev = this.getCurrentProjectRevision();
-    const impactReport =
-      options.impactReport ??
-      (await this.analyzeChangeImpact(recipeId, options));
     const recipe = this.getRecipe(recipeId);
-
-    // Stale check
-    if (isImpactReportStale(impactReport, currentRev)) {
+    const prior = options.impactReport;
+    if (
+      prior &&
+      (prior.recipeId !== recipeId ||
+        (options.baseRunId !== undefined &&
+          prior.baseRunId !== options.baseRunId) ||
+        isImpactReportStale(prior, this.getCurrentProjectRevision()))
+    )
       throw new Error(
-        `Impact report is stale: report generated at revision '${impactReport.projectRevision}' but current revision is '${currentRev}'.`,
+        "Impact report is stale. Analyze the current revision again.",
       );
-    }
+
+    // A client-supplied impact report is advisory. Files and options may
+    // have changed since it was displayed without a project revision change.
+    const impactReport = await this.analyzeChangeImpact(recipeId, {
+      ...options,
+      baseRunId: options.baseRunId ?? prior?.baseRunId,
+    });
+    if (isImpactReportStale(impactReport, this.getCurrentProjectRevision()))
+      throw new Error(
+        "Impact report is stale. Analyze the current revision again.",
+      );
 
     // Create a new run with fresh snapshot and current expectedRevision
     const newRun = await this.createRun(recipeId, options);
@@ -924,8 +1066,9 @@ export class PipelineService {
           const newAttempt = newRun.stepAttempts[i]!;
 
           newAttempt.status = "succeeded";
-          newAttempt.inputs = baseAttempt?.inputs;
-          newAttempt.outputs = baseAttempt?.outputs;
+          newAttempt.inputs = structuredClone(baseAttempt?.inputs);
+          newAttempt.outputs = structuredClone(baseAttempt?.outputs);
+          newAttempt.reviewRecord = structuredClone(baseAttempt?.reviewRecord);
           newAttempt.inputSignature = stepImpact.currentSignature;
           newAttempt.reuseSource = {
             runId: baseRun.id,
@@ -973,6 +1116,53 @@ export class PipelineService {
     return newRun;
   }
 
+  private resetMediaSteps(run: PipelineRun, first: number): void {
+    const replaced = new Set<string>();
+    for (let index = first; index < run.stepAttempts.length; index++) {
+      const previous = run.stepAttempts[index]!;
+      replaced.add(previous.stepId);
+      run.stepAttempts[index] = {
+        stepId: previous.stepId,
+        attemptNumber: previous.attemptNumber + (previous.startedAt ? 1 : 0),
+        status: "pending",
+      };
+    }
+    run.artifacts = run.artifacts.filter((item) => !replaced.has(item.stepId));
+    run.currentStepIndex = Math.min(first, run.currentStepIndex);
+  }
+
+  /** Fully reused runs can sit idle or be reopened before the user starts them. */
+  private async recheckReusedDelivery(
+    run: PipelineRun,
+    recipe: PipelineRecipe,
+    signal: AbortSignal,
+  ) {
+    if (
+      !recipe.steps.some(
+        (step, index) =>
+          step.type === "export" && run.stepAttempts[index]?.reuseSource,
+      )
+    )
+      return;
+    for (const [index, step] of recipe.steps.entries()) {
+      if (!["render", "visual-qa", "export"].includes(step.type)) continue;
+      const attempt = run.stepAttempts[index]!;
+      checkAbort(signal);
+      const result = await this.verifyArtifactForReuse(
+        step,
+        run,
+        attempt.inputSignature ?? "",
+        run.inputSnapshot,
+        signal,
+      );
+      checkAbort(signal);
+      if (!result.ok) {
+        this.resetMediaSteps(run, index);
+        return;
+      }
+    }
+  }
+
   /** Starts or resumes execution of a run. */
   async startRun(
     runId: string,
@@ -1006,6 +1196,8 @@ export class PipelineService {
     // Heavy operations serialize with concurrency = 1
     const execute = async () => {
       try {
+        await this.recheckReusedDelivery(run, recipe, mergedSignal);
+        checkAbort(mergedSignal);
         for (let idx = run.currentStepIndex; idx < recipe.steps.length; idx++) {
           checkAbort(mergedSignal);
           run.currentStepIndex = idx;
@@ -1065,6 +1257,24 @@ export class PipelineService {
           const attempt = run.stepAttempts[run.currentStepIndex];
           if (attempt) attempt.status = "cancelled";
           run.status = "cancelled";
+        } else if (err instanceof StaleReviewError) {
+          // A failed publication must not leave an accepted, reusable review.
+          const reviewIndex = recipe.steps.findIndex(
+            (step) => step.type === "visual-qa",
+          );
+          const review =
+            run.stepAttempts[reviewIndex] ??
+            run.stepAttempts[run.currentStepIndex]!;
+          const current = run.stepAttempts[run.currentStepIndex]!;
+          current.status = "pending";
+          review.status = "failed";
+          review.reviewRecord = undefined;
+          review.error = { code: "STALE_REVIEW", message: err.message };
+          if (reviewIndex >= 0) run.currentStepIndex = reviewIndex;
+          run.status = "failed";
+          run.freshness = isRunOutdated(run, this.getCurrentProjectRevision())
+            ? "outdated"
+            : "current";
         } else {
           const attempt = run.stepAttempts[run.currentStepIndex];
           if (attempt) {
@@ -1131,16 +1341,39 @@ export class PipelineService {
       throw new Error(`Step '${stepId}' not found in run.`);
     }
     const attempt = run.stepAttempts[stepIdx]!;
-    if (attempt.status !== "waiting-review") {
+    if (
+      run.status !== "waiting-review" ||
+      run.currentStepIndex !== stepIdx ||
+      attempt.status !== "waiting-review"
+    ) {
       throw new Error(
         `Step '${stepId}' is not in 'waiting-review' (current status: '${attempt.status}').`,
       );
     }
 
+    const qa = run.artifacts.findLast(
+      (item) => item.stepId === stepId && item.kind === "qa-report",
+    );
+    if (
+      decision !== "rejected" &&
+      qa &&
+      (run.freshness !== "current" || !qa.outputHash)
+    ) {
+      attempt.status = "failed";
+      attempt.error = {
+        code: "STALE_REVIEW",
+        message: new StaleReviewError().message,
+      };
+      run.status = "failed";
+      run.updatedAt = new Date().toISOString();
+      await this.persistRuns();
+      return run;
+    }
     const reviewRecord: PipelineReviewRecord = {
       stepId,
       decision,
       reviewedAt: new Date().toISOString(),
+      ...(qa?.outputHash ? { reportSha256: qa.outputHash } : {}),
       notes: reviewData?.notes,
       adjustedOutputs: reviewData?.adjustedOutputs,
     };
@@ -1177,9 +1410,17 @@ export class PipelineService {
       );
     }
 
-    // Reset current step attempt for retry
+    // Never retry a stale review as an export-only operation. Refresh both
+    // preview and QA when the same saved edit is still current.
     const attempt = run.stepAttempts[run.currentStepIndex];
-    if (attempt) {
+    if (attempt?.error?.code === "STALE_REVIEW") {
+      if (run.freshness !== "current") return run;
+      const renderIndex = this.getRecipe(run.recipeId).steps.findIndex(
+        (step) => step.type === "render",
+      );
+      if (renderIndex < 0) return run;
+      this.resetMediaSteps(run, renderIndex);
+    } else if (attempt) {
       attempt.status = "pending";
       attempt.attemptNumber++;
       attempt.error = undefined;
@@ -1604,6 +1845,12 @@ export class PipelineService {
             run.stepAttempts.find((s) => s.stepId === "step-5")?.outputs ?? {};
           const compositionId = String(step5Outputs.compositionId ?? "");
 
+          const preview = run.artifacts.findLast(
+            (a) => a.kind === "preview-video",
+          );
+          const revision = this.getCurrentProjectRevision();
+          if (!preview?.outputHash || isRunOutdated(run, revision))
+            throw new StaleReviewError();
           const report = await this.app.visualQa.run(compositionId, { signal });
           checkAbort(signal);
           if (report.status !== "complete" || !report.output) {
@@ -1612,18 +1859,31 @@ export class PipelineService {
             );
           }
 
+          if (
+            report.projectId !== run.projectId ||
+            report.compositionId !== compositionId ||
+            revision !== this.getCurrentProjectRevision()
+          )
+            throw new StaleReviewError();
           const artifact: PipelineArtifactRecord = {
             id: `art_${randomUUID().slice(0, 8)}`,
             stepId: step.id,
             kind: "qa-report",
+            outputHash: digest(report),
             metadata: {
               status: report.status,
               issuesCount: report.issues?.length ?? 0,
+              reportId: report.id,
+              projectRevisionSha256: digest(revision),
+              compositionRevision: report.compositionRevision,
+              previewSha256: preview.outputHash,
+              outputSha256: report.output.sha256,
             },
           };
 
           return {
             outputs: {
+              reportId: report.id,
               qaStatus: report.status,
               issuesCount: report.issues?.length ?? 0,
             },
@@ -1638,12 +1898,40 @@ export class PipelineService {
           const compositionId = String(step5Outputs.compositionId ?? "");
           const format = run.inputSnapshot.exportFormat ?? "mp4";
 
+          // Execute this check inside the serialized task, including automatic
+          // approvals, explicit skips, reopened runs and export retries.
+          const assertCurrent = () => {
+            checkAbort(signal);
+            if (isRunOutdated(run, this.getCurrentProjectRevision()))
+              throw new StaleReviewError();
+          };
+          assertCurrent();
+          const preview = run.artifacts.findLast(
+            (a) => a.kind === "preview-video",
+          );
+          if (!preview?.outputHash) throw new StaleReviewError();
+          const verified = await inspectOutput(
+            this.app.directory,
+            preview,
+            signal,
+          ).catch(() => undefined);
+          checkAbort(signal);
+          if (verified?.outputHash !== preview.outputHash)
+            throw new StaleReviewError();
+          const report = await this.reviewedReport(run, signal);
+          assertCurrent();
           // Reuse the atomic, source-preserving application exporters. A path
           // label is not evidence that an export completed successfully.
           const exportPath =
             format === "mp4"
-              ? (await this.app.exportMp4(compositionId, { signal })).path
-              : await this.app.export(format, compositionId);
+              ? (
+                  await this.app.exportMp4(
+                    compositionId,
+                    { signal },
+                    { report, assertCurrent },
+                  )
+                ).path
+              : await this.app.export(format, compositionId, assertCurrent);
           checkAbort(signal);
 
           const artifact: PipelineArtifactRecord = {
@@ -1669,15 +1957,10 @@ export class PipelineService {
         art.inputSignature = inputSignature;
         art.adapterVersion = "1.0.0";
         if (art.path) {
-          const resolvedPath =
-            art.path.startsWith("/") || /^[a-zA-Z]:/.test(art.path)
-              ? art.path
-              : `${this.app.directory}/${art.path}`;
-          const fileStat = await stat(resolvedPath);
-          if (!fileStat.isFile() || fileStat.size === 0) {
-            throw new Error("Pipeline output is not a non-empty regular file.");
-          }
-          art.sizeBytes = fileStat.size;
+          Object.assign(
+            art,
+            await inspectOutput(this.app.directory, art, signal),
+          );
         }
         checkAbort(signal);
         art.verifiedAt = new Date().toISOString();

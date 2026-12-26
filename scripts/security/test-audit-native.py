@@ -43,7 +43,37 @@ class CurrentRegistryTests(unittest.TestCase):
     def test_current_registry_wrong_glib_checksum(self):
         self.registry_lock=self.registry_lock.replace(m.source.ARCHIVE_SHA.encode(),b'0'*64);self.refuse()
 
-    def test_registry_control_reuses_baseline_lock_without_updating_other_packages(self):
+    def test_registry_seed_changes_only_the_current_glib_source_and_checksum(self):
+        root=HERE.parents[1]
+        lock=(root/m.closure.APP/'Cargo.lock').read_bytes()
+        original=(root/m.source.INPUTS/'original-registry-Cargo.lock').read_bytes()
+        seed=m.current_registry_seed(lock)
+        fields=('source = "'+m.REGISTRY+'"\nchecksum = "'+m.source.ARCHIVE_SHA+'"\n').encode()
+        self.assertEqual(seed.count(fields),1)
+        self.assertEqual(seed.replace(fields,b''),lock)
+        self.assertEqual(m.lock_identity(seed,True),m.lock_identity(lock,False))
+        self.assertNotEqual(seed,original)
+        self.assertEqual(m.source.sha(original),m.source.LOCK_SHA)
+        self.assertEqual((root/m.closure.APP/'Cargo.lock').read_bytes(),lock)
+
+    def test_registry_seed_rejects_missing_duplicate_foreign_or_already_registry_glib(self):
+        glib=b'[[package]]\nname = "glib"\nversion = "0.18.5"\n'
+        for lock in (glib.replace(b'glib',b'other'),glib*2,glib.replace(b'0.18.5',b'0.18.6'),
+                     glib+b'source = "git+https://foreign.invalid"\n',
+                     glib+b'checksum = "bad"\n',m.current_registry_seed(glib)):
+            with self.subTest(lock=lock),self.assertRaises(ValueError):
+                m.current_registry_seed(lock)
+
+    def test_registry_control_rejects_rewritten_seed_even_if_graph_is_identical(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);control=root/'src-tauri';control.mkdir()
+            def rewrite(command,name,cwd):
+                (control/'Cargo.lock').write_bytes(self.registry_lock+b'\n')
+                return json.dumps(self.registry).encode()
+            with self.assertRaisesRegex(ValueError,'registry seed'):
+                m.capture_current_registry_control(control,root,'[package]\nname="openfilm-desktop"\n',self.registry_lock,rewrite)
+
+    def test_registry_control_uses_locked_current_seed_without_updating_other_packages(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp);control=root/'src-tauri';control.mkdir();output=root/'evidence';output.mkdir()
             commands=[]
@@ -54,6 +84,7 @@ class CurrentRegistryTests(unittest.TestCase):
                 control,output,'[package]\nname="openfilm-desktop"\n',self.registry_lock,must)
             self.assertEqual(len(commands),1)
             self.assertIn('metadata',commands[0][0])
+            self.assertIn('--locked',commands[0][0])
             self.assertNotIn('update',commands[0][0])
             self.assertEqual(current_lock,self.registry_lock)
             self.assertEqual((output/'current-registry-Cargo.lock').read_bytes(),self.registry_lock)

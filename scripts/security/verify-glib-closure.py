@@ -20,7 +20,7 @@ FAMILY={'glib':'0.18.5','glib-macros':'0.18.5','glib-sys':'0.18.1','gobject-sys'
         'gio':'0.18.4','gio-sys':'0.18.1','gdk':'0.18.2','gdk-sys':'0.18.2',
         'gtk':'0.18.2','gtk-sys':'0.18.2','webkit2gtk':'2.0.2','webkit2gtk-sys':'2.0.2',
         'tauri':'2.12.1','tauri-runtime':'2.12.1','tauri-runtime-wry':'2.12.1',
-        'wry':'0.57.0','tao':'0.37.1'}
+        'wry':'0.57.0','tao':'0.37.2'}
 
 
 def environment(repository):
@@ -43,14 +43,35 @@ def candidate(repository):
     return subprocess.check_output(['git','rev-parse','HEAD'],cwd=repository,text=True).strip()
 
 
+# The original GLib comparison lock stays immutable. The current Linux
+# candidate has nine registry patch updates. No dependency edges were changed.
+REVIEWED_LOCK_SHA = '6f289f1dd62ede12dfa93a5f2b70f8c44358c4917943ea043a2f1f05eb5e50ce'
+REVIEWED_UPDATES = {
+    'cookie':'0.18.3', 'form_urlencoded':'1.2.3', 'pin-project-lite':'0.2.19',
+    'serde':'1.0.230', 'serde_core':'1.0.230', 'serde_derive':'1.0.230',
+    'serde_json':'1.0.157', 'tao':'0.37.2', 'url':'2.5.9',
+}
+
+
 def verify_lock(lock,repository):
     require(lock == (repository/APP/'Cargo.lock').read_bytes(),'stale lock hash')
     current=tomllib.loads(lock.decode())
-    original=tomllib.loads((repository/source.INPUTS/'original-registry-Cargo.lock').read_text())
+    require(source.sha(lock)==REVIEWED_LOCK_SHA,'application lock differs from reviewed security update')
+    baseline=(repository/source.INPUTS/'original-registry-Cargo.lock').read_bytes()
+    require(source.sha(baseline)==source.LOCK_SHA,'historical registry lock changed')
+    original=tomllib.loads(baseline.decode())
+    old={p['name']:p for p in original['package'] if p['name'] in REVIEWED_UPDATES}
+    require(set(old)==set(REVIEWED_UPDATES),'incomplete historical package set')
     def normalized(value):
         result=[]
         for entry in value['package']:
             item=dict(entry)
+            if value is current and item['name'] in REVIEWED_UPDATES:
+                name=item['name']
+                require(item['version']==REVIEWED_UPDATES[name],'unexpected registry package version')
+                # The complete lock digest above pins each new registry checksum.
+                # Restore only these two fields for the structural comparison.
+                item.update(version=old[name]['version'],checksum=old[name]['checksum'])
             if item['name']=='glib':
                 if value is current:
                     require(item['version']=='0.18.5' and 'source' not in item and 'checksum' not in item,'lock selects foreign GLib')

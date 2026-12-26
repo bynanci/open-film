@@ -1,16 +1,30 @@
 <script setup lang="ts">
 // SPDX-License-Identifier: Apache-2.0
-import { onBeforeUnmount, onMounted, ref, shallowRef, toRaw, watch } from "vue";
+import {
+  defineAsyncComponent,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef,
+  toRaw,
+  watch,
+} from "vue";
 import { useI18n } from "vue-i18n";
 import type { Composition, Story } from "@openfilm/core";
 import {
   reviewStorytellingCoverage,
   type StorytellingReviewRow,
 } from "@openfilm/exporters";
-import StorytellingReading from "./StorytellingReading.vue";
+import WorkspaceLoading from "./WorkspaceLoading.vue";
 import { api } from "../api";
 import { formatDuration } from "../i18n/format";
 
+// The narration tools are only needed after a review with spoken lines.
+const StorytellingReading = defineAsyncComponent({
+  loader: () => import("./StorytellingReading.vue"),
+  loadingComponent: WorkspaceLoading,
+  delay: 150,
+});
 const props = defineProps<{
   projectId: string;
   composition: Composition;
@@ -18,7 +32,10 @@ const props = defineProps<{
   busy: boolean;
   autoReview?: boolean;
 }>();
-const emit = defineEmits<{ openBeat: [beatId: string] }>();
+const emit = defineEmits<{
+  openBeat: [beatId: string];
+  editNarration: [beatId: string];
+}>();
 const { t } = useI18n();
 type Snapshot = Awaited<ReturnType<typeof api.storytellingSnapshot>>;
 function inspect(snapshot: Snapshot, choices = new Map<string, string>()) {
@@ -264,6 +281,7 @@ async function run(
       :composition="review.snapshot.composition"
       :busy="busy || loading"
       @download="run(true, $event)"
+      @edit-narration="emit('editNarration', $event)"
     />
   </section>
 </template>

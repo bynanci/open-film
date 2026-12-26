@@ -97,6 +97,7 @@ import {
   realpath,
   rename,
   rm,
+  stat,
 } from "node:fs/promises";
 import {
   basename,
@@ -920,8 +921,7 @@ export class OpenFilmApplication {
     this.catalog.withProjectWrite(() => {
       let next: OpenFilmProject | undefined;
       // Keep moved catalog locations and their manifest library roots together.
-      for (const summary of this.catalog.iterateAssetSummaries()) {
-        let asset = this.catalog.getAsset(summary.id)!;
+      for (let asset of this.catalog.iterateAssetsById()) {
         const managed = asset.metadata["openfilm.managedSource"] as
           { relativePath?: unknown; uri?: unknown } | undefined;
         const uri = managedSourceUri(this.directory, asset);
@@ -1448,6 +1448,7 @@ export class OpenFilmApplication {
     this.project = validateProject(project);
     this.persistedProject = savedScriptProjectIdentity(this.project);
     this.persistenceConflict = false;
+    this.microPreview.clear();
     this.generation += 1;
   }
 
@@ -2415,8 +2416,46 @@ export class OpenFilmApplication {
   async exportMp4(
     compositionId?: string,
     options: FilmRenderOptions = {},
+    review?: { report: VisualQaReport; assertCurrent: () => void },
   ): Promise<{ path: string; report: ExportReport }> {
-    const path = await this.renderFilm(compositionId, options, true);
+    let snapshot: RenderOptions["snapshot"];
+    if (review) {
+      // An internal Pipeline approval must survive asynchronous rendering all
+      // the way to the atomic publication boundary. Never accept it via HTTP.
+      review.assertCurrent();
+      const { report } = review;
+      const digest = (value: unknown) =>
+        createHash("sha256").update(JSON.stringify(value)).digest("hex");
+      const assets = this.compositionAssets(this.composition(compositionId));
+      const assetsSha256 = digest(assets);
+      const byId = new Map(assets.map((asset) => [asset.id, asset]));
+      const sources = [];
+      for (const source of report.sources) {
+        checkAbort(options.signal);
+        const asset = byId.get(source.assetId);
+        if (!asset)
+          throw new Error("A reviewed source is no longer available.");
+        const { size } = await stat(localPath(asset.uri));
+        sources.push({ ...source, size });
+      }
+      snapshot = {
+        compositionSha256: report.compositionRevision,
+        settingsSha256: digest(report.settings),
+        assetsSha256,
+        sources,
+        assertCurrent: () => {
+          review.assertCurrent();
+          if (
+            digest(this.compositionAssets(this.composition(compositionId))) !==
+            assetsSha256
+          )
+            throw new Error("A source changed during reviewed export.");
+        },
+      };
+    }
+    const path = await this.renderFilm(compositionId, options, true, {
+      snapshot,
+    });
     const manifest = JSON.parse(
       await readFile(`${path}.manifest.json`, "utf8"),
     ) as {
@@ -2723,13 +2762,16 @@ export class OpenFilmApplication {
   async export(
     format: "json" | "otio" | "fcpxml" | "edl",
     compositionId?: string,
+    assertCurrent?: () => void,
   ): Promise<string> {
-    return (await this.exportWithReport(format, compositionId)).path;
+    return (await this.exportWithReport(format, compositionId, assertCurrent))
+      .path;
   }
 
   async exportWithReport(
     format: "json" | "otio" | "fcpxml" | "edl",
     compositionId?: string,
+    assertCurrent?: () => void,
   ): Promise<{ path: string; report: ExportReport }> {
     assertProjectPresetIntegrity(this.project);
     const composition = this.composition(compositionId);
@@ -2759,6 +2801,7 @@ export class OpenFilmApplication {
     };
     if (!/^[a-z0-9]+$/u.test(exported.extension))
       throw new Error("Exporter returned an unsafe extension");
+    assertCurrent?.();
     const directory = join(this.directory, "exports");
     safeDirectorySync(directory);
     const path = join(directory, `timeline.${exported.extension}`);

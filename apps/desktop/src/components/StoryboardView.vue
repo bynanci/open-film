@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import type { Composition, MediaAsset, Story } from "@openfilm/core";
-import { beatTimelineDuration, durationStatus } from "../duration";
+import { indexBeatTimeline, durationStatus } from "../duration";
 import { formatDuration as duration, formatNumber } from "../i18n";
 import { sourceUrl, thumbnailUrl, type SourceStatus } from "../api";
 import Icon from "./Icon.vue";
@@ -32,33 +32,12 @@ const assetMap = computed(
 const mappedComposition = computed(() =>
   props.composition?.storyId === props.story.id ? props.composition : null,
 );
-const clipsByBeat = computed(() => {
-  const groups = new Map<
-    string,
-    NonNullable<typeof props.composition>["tracks"][number]["clips"]
-  >();
-  for (const track of mappedComposition.value?.tracks ?? []) {
-    for (const clip of track.clips) {
-      if (clip.beatId)
-        groups.set(clip.beatId, [...(groups.get(clip.beatId) ?? []), clip]);
-    }
-  }
-  return groups;
-});
-const actualDurations = computed(
-  () =>
-    new Map(
-      props.story.beats.map((beat) => [
-        beat.id,
-        beatTimelineDuration(mappedComposition.value, beat.id),
-      ]),
-    ),
-);
+const timeline = computed(() => indexBeatTimeline(mappedComposition.value));
 function getBeatClips(beatId: string) {
-  return clipsByBeat.value.get(beatId) ?? [];
+  return timeline.value.get(beatId)?.clips ?? [];
 }
 function getBeatActualDuration(beatId: string) {
-  return actualDurations.value.get(beatId) ?? 0;
+  return timeline.value.get(beatId)?.duration ?? 0;
 }
 function unavailable(assetId: string) {
   const status = props.mediaStatuses?.[assetId]?.status;

@@ -74,6 +74,12 @@ interface HostNode {
 }
 interface EditorProxy {
   reload: () => Promise<void>;
+  flush: () => Promise<boolean>;
+  startMicroPreview: () => Promise<void>;
+  seekMicroPreview: (offset: number) => Promise<void>;
+  applyMicroPreview: () => Promise<void>;
+  cancelMicroPreview: () => void;
+  activeMicroPreview: core.SceneMicroPreviewProposal | null;
   hasPending: boolean;
   navigateToTime: (time: number) => Promise<boolean>;
   navigateToRecordFrame: (frame: number) => Promise<boolean>;
@@ -243,6 +249,7 @@ async function mountTimeline(
   statuses: Record<string, SourceStatus> = {},
   expertMode = false,
   realSource = false,
+  projectId = "project",
 ) {
   const storage = new Map<string, string>();
   const local = {
@@ -304,6 +311,20 @@ async function mountTimeline(
     ],
   };
   const api = {
+    previewMicroPreview: vi.fn(
+      async (_id: string, input: solver.BuildMicroPreviewOptions) =>
+        solver.buildMicroPreviewProposal(saved, input),
+    ),
+    seekMicroPreview: vi.fn(
+      async (_id: string, input: { offsetSeconds: number }) => ({
+        frame: Math.round((2 + input.offsetSeconds) * 30),
+        time: 2 + input.offsetSeconds,
+        visual: [],
+        audible: [],
+      }),
+    ),
+    applyMicroPreview: vi.fn(async () => ({ ok: true, state: saved })),
+    cancelMicroPreview: vi.fn(async () => ({ ok: true })),
     editor: vi.fn(async () => saved),
     edit: vi.fn(async () => saved),
     history: vi.fn(async () => saved),
@@ -328,9 +349,11 @@ async function mountTimeline(
       : sourceResponse,
   );
   const clipLabels = vi.fn();
+  const laneLabels = vi.fn();
   const locale = vue.ref("en-US");
   const useI18n = () => ({
     t: (key: string, values?: Record<string, unknown>) => {
+      if (key === "editor.beats.clipsLabel") laneLabels(values?.title);
       if (key === "editor.clip.select" || key === "editor.clip.selectLocked")
         clipLabels(key, values);
       return `${locale.value}:${key}:${JSON.stringify(values ?? {})}`;
@@ -403,6 +426,7 @@ async function mountTimeline(
       }),
       setCutDeskSplitRatio: vi.fn(),
       setCutDeskMonitorLayout: vi.fn(),
+      setEditorInspectorOpen: vi.fn(),
     },
     "../nativeBenchmark": {
       nativeBenchmark: createNativeBenchmark({
@@ -585,7 +609,7 @@ async function mountTimeline(
       null,
   });
   const props = vue.reactive({
-    projectId: "project",
+    projectId,
     compositionId: "composition",
     active: true,
     expertMode,
@@ -604,10 +628,14 @@ async function mountTimeline(
   });
   let editor!: EditorProxy;
   const timebaseChange = vi.fn();
+  const changed = vi.fn();
+  const edited = vi.fn();
   const wrapper = {
     setup: () => () =>
       vue.h(parent, {
         ...props,
+        onChange: changed,
+        onEdited: edited,
         onTimebaseChange: timebaseChange,
         ref: (instance: EditorProxy | null) => {
           if (instance) editor = instance;
@@ -646,8 +674,12 @@ async function mountTimeline(
   };
   return {
     root,
+    editor,
+    changed,
+    edited,
     api,
     clipLabels,
+    laneLabels,
     props,
     locale,
     timebaseChange,
@@ -710,6 +742,249 @@ async function mountTimeline(
     assertReadOnly,
   };
 }
+
+describe("Transition preview slider", () => {
+  async function setup() {
+    const state = fixture(2);
+    state.composition.tracks[0]!.clips[1]!.transition = {
+      type: "crossfade",
+      duration: 1,
+    };
+    const view = await mountTimeline(state);
+    await view.click(1);
+    const pauseSeek = () => {
+      let resume!: () => void;
+      let reject!: (error: Error) => void;
+      const paused = new Promise<void>((resolve, fail) => {
+        resume = resolve;
+        reject = fail;
+      });
+      const seek = view.api.seekMicroPreview.getMockImplementation()!;
+      view.api.seekMicroPreview.mockImplementationOnce(async (...args) => {
+        await paused;
+        return seek(...args);
+      });
+      return { resume, reject };
+    };
+    const offsets = () =>
+      view.api.seekMicroPreview.mock.calls.map(
+        ([, body]) => body.offsetSeconds,
+      );
+    return { ...view, pauseSeek, offsets };
+  }
+
+  async function beginApply() {
+    const view = await setup();
+    await view.editor.startMicroPreview();
+    const proposalId = view.editor.activeMicroPreview!.id;
+    const saved = { ...fixture(2), revision: "after-apply" };
+    let release!: () => void;
+    const barrier = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    view.api.applyMicroPreview.mockImplementationOnce(async () => {
+      await barrier;
+      return { ok: true, state: saved };
+    });
+    view.changed.mockClear();
+    view.edited.mockClear();
+    const pending = view.editor.applyMicroPreview();
+    await settle();
+    return { ...view, proposalId, pending, release, saved };
+  }
+
+  it.each(["clip", "collapse", "inactive"])(
+    "publishes the acknowledged apply exactly once after %s hides the preview",
+    async (reason) => {
+      const view = await beginApply();
+      if (reason === "clip") await view.click(0);
+      if (reason === "collapse")
+        await view.clickControl("editor.hideInspector");
+      if (reason === "inactive") view.props.active = false;
+      await settle();
+      expect(view.editor.activeMicroPreview).toBeNull();
+      expect.soft(view.editor.hasPending).toBe(true);
+      expect.soft(await view.editor.flush()).toBe(false);
+      if (reason === "clip") await view.click(1);
+      await view.editor.startMicroPreview();
+      await view.editor.applyMicroPreview();
+      view.release();
+      await view.pending;
+      expect(view.api.applyMicroPreview).toHaveBeenCalledOnce();
+      expect(view.api.previewMicroPreview).toHaveBeenCalledOnce();
+      expect(view.api.applyMicroPreview).toHaveBeenCalledWith(view.proposalId, {
+        projectId: "project",
+        compositionId: "composition",
+      });
+      expect(view.changed).toHaveBeenCalledExactlyOnceWith(view.saved);
+      expect(view.edited).toHaveBeenCalledOnce();
+      expect(view.editor.hasPending).toBe(false);
+      expect(await view.editor.flush()).toBe(true);
+    },
+  );
+
+  it.each(["projectId", "compositionId", "revision"] as const)(
+    "does not publish a stale apply after a %s change",
+    async (reason) => {
+      const view = await beginApply();
+      if (reason === "revision") {
+        await view.reload({ ...fixture(2), revision: "newer" });
+        view.changed.mockClear();
+      } else {
+        const previous = view.props[reason];
+        view.props[reason] = "other";
+        await settle();
+        view.props[reason] = previous;
+        await settle();
+        await view.editor.startMicroPreview();
+      }
+      view.release();
+      await view.pending;
+      expect(view.edited).not.toHaveBeenCalled();
+      expect(view.changed).not.toHaveBeenCalled();
+      expect(view.editor.hasPending).toBe(false);
+      if (reason !== "revision")
+        expect(view.editor.activeMicroPreview?.id).toBe(view.proposalId);
+    },
+  );
+
+  it("keeps just the final drag position during the first seek and blocks apply until settled", async () => {
+    const view = await setup();
+    const first = view.pauseSeek();
+    const start = view.editor.startMicroPreview();
+    await settle();
+    const slider = flatten(view.root).find(
+      (node) =>
+        node.tag === "input" &&
+        node.props.type === "range" &&
+        node.props.max === 5,
+    )!;
+    const drag = (value: number) =>
+      (slider.props.onInput as (event: object) => void)({ target: { value } });
+    drag(0.75);
+    drag(2.2);
+    drag(4.1);
+    await settle();
+    expect(view.offsets()).toEqual([0]);
+    expect.soft(slider.value).toBe(4.1);
+    const last = view.pauseSeek();
+    first.resume();
+    await settle();
+    await settle();
+    expect.soft(view.offsets()).toEqual([0, 4.1]);
+    await view.editor.applyMicroPreview();
+    expect.soft(view.api.applyMicroPreview).not.toHaveBeenCalled();
+    last.resume();
+    await start;
+    await settle();
+    expect(view.offsets()).toEqual([0, 4.1]);
+    expect(view.monitorInstances.at(-1)?.exposed.frame.value).toBe(183);
+    expect(view.api.seekMicroPreview).toHaveBeenLastCalledWith(
+      view.editor.activeMicroPreview!.id,
+      {
+        projectId: "project",
+        compositionId: "composition",
+        offsetSeconds: 4.1,
+      },
+    );
+    view.assertReadOnly();
+    await view.editor.applyMicroPreview();
+    expect(view.api.applyMicroPreview).toHaveBeenCalledOnce();
+    expect(view.editor.activeMicroPreview).toBeNull();
+  });
+
+  it("shows the sampled picture in a paused monitor and releases it on cancel", async () => {
+    const view = await setup();
+    const pictures = () =>
+      flatten(view.root).filter((node) => hasClass(node, "record-monitor"));
+    expect(pictures()).toHaveLength(0);
+    await view.editor.startMicroPreview();
+    await settle();
+    expect(pictures()).toHaveLength(1);
+    const monitor = view.monitorInstances.at(-1)!;
+    expect(monitor.exposed.frame.value).toBe(60);
+    expect(monitor.exposed.playing.value).toBe(false);
+    expect(monitor.vnode.props.composition).toEqual(
+      view.editor.activeMicroPreview!.ephemeralComposition,
+    );
+    await view.editor.seekMicroPreview(2.5);
+    await settle();
+    expect(view.monitorInstances.at(-1)).toBe(monitor);
+    expect(monitor.exposed.frame.value).toBe(135);
+    expect(flatten(view.root).some((node) => node.tag === "audio")).toBe(false);
+    view.editor.cancelMicroPreview();
+    await settle();
+    expect(pictures()).toHaveLength(0);
+    view.assertReadOnly();
+  });
+
+  it("isolates a reopened proposal from the previous seek even when the IDs match", async () => {
+    const view = await setup();
+    await view.editor.startMicroPreview();
+    const previousId = view.editor.activeMicroPreview!.id;
+    const previous = view.pauseSeek();
+    const oldSeek = view.editor.seekMicroPreview(1);
+    void view.editor.seekMicroPreview(2);
+    await settle();
+    const cancel = flatten(view.root).find(
+      (node) =>
+        node.tag === "button" &&
+        node.props.onClick === view.editor.cancelMicroPreview,
+    )!;
+    expect(cancel.props.disabled).toBe(false);
+    view.editor.cancelMicroPreview();
+    expect(view.api.cancelMicroPreview).toHaveBeenCalledWith(
+      previousId,
+      "project",
+    );
+    const current = view.pauseSeek();
+    const start = view.editor.startMicroPreview();
+    await settle();
+    expect(view.editor.activeMicroPreview!.id).toBe(previousId);
+    void view.editor.seekMicroPreview(3);
+    previous.resume();
+    await oldSeek;
+    expect(view.offsets()).toEqual([0, 1, 0]);
+    await view.editor.applyMicroPreview();
+    expect(view.api.applyMicroPreview).not.toHaveBeenCalled();
+    current.resume();
+    await start;
+    expect(view.offsets()).toEqual([0, 1, 0, 3]);
+    view.assertReadOnly();
+  });
+
+  it.each([
+    "cancel",
+    "inactive",
+    "project",
+    "composition",
+    "clip",
+    "revision",
+    "error",
+  ])("drops queued seeks and ignores late frames after %s", async (reason) => {
+    const view = await setup();
+    await view.editor.startMicroPreview();
+    const pending = view.pauseSeek();
+    const seek = view.editor.seekMicroPreview(1);
+    void view.editor.seekMicroPreview(2);
+    if (reason === "cancel") view.editor.cancelMicroPreview();
+    if (reason === "inactive") view.props.active = false;
+    if (reason === "project") view.props.projectId = "other";
+    if (reason === "composition") view.props.compositionId = "other";
+    if (reason === "clip") await view.click(0);
+    if (reason === "revision")
+      await view.reload({ ...fixture(2), revision: "changed" });
+    await settle();
+    if (reason === "error") pending.reject(new Error("stale preview"));
+    else pending.resume();
+    await seek;
+    expect(view.offsets()).toEqual([0, 1]);
+    expect(view.editor.activeMicroPreview).toBeNull();
+    await view.editor.applyMicroPreview();
+    expect(view.api.applyMicroPreview).not.toHaveBeenCalled();
+    view.assertReadOnly();
+  });
+});
 
 describe("Timeline clip render boundary", () => {
   it.each(
@@ -1735,6 +2010,47 @@ describe("Timeline clip render boundary", () => {
     view.assertReadOnly();
   });
 
+  it("updates only affected beat lanes on selection and keeps the selected clip independent of the beat inspector", async () => {
+    const view = await mountTimeline();
+    const lanes = () =>
+      new Set(view.laneLabels.mock.calls.map(([title]) => title));
+    expect(lanes().size).toBe(10);
+    view.laneLabels.mockClear();
+    await view.click(1);
+    expect(lanes()).toEqual(new Set(["Beat 0"]));
+    view.laneLabels.mockClear();
+    await view.click(50);
+    expect(lanes()).toEqual(new Set(["Beat 0", "Beat 1"]));
+    expect(view.button(50).props["aria-pressed"]).toBe(true);
+    const headings = flatten(view.root).filter((item) =>
+      hasClass(item, "editor-beat-heading"),
+    );
+    (headings[3]!.props.onClick as () => void)();
+    await settle();
+    expect(hasClass(headings[3]!.parent!, "selected")).toBe(true);
+    expect(view.button(50).props["aria-pressed"]).toBe(true);
+    view.laneLabels.mockClear();
+    view.props.jobs = [];
+    await settle();
+    expect(view.laneLabels).not.toHaveBeenCalled();
+    view.assertReadOnly();
+  });
+
+  it("keeps unassigned clips selectable in their own lane", async () => {
+    const state = fixture(4);
+    const clips = state.composition.tracks[0]!.clips;
+    delete clips[1]!.beatId;
+    clips[2]!.beatId = "no-longer-in-story";
+    const view = await mountTimeline(state);
+    for (const i of [1, 2, 3]) {
+      await view.click(i);
+      expect(
+        view.buttons().filter((item) => item.props["aria-pressed"]),
+      ).toEqual([view.button(i)]);
+    }
+    view.assertReadOnly();
+  });
+
   it("only reevaluates the previous and next clip bodies on selection", async () => {
     const view = await mountTimeline();
     const identities = view.buttons();
@@ -1778,6 +2094,95 @@ describe("Timeline clip render boundary", () => {
     expect(view.clipLabels.mock.calls.length).toBe(0);
     expect(view.api.editor).toHaveBeenCalledTimes(1);
     view.assertReadOnly();
+  });
+
+  it("refreshes a revisited cut without rendering its unchanged clips or resetting selection", async () => {
+    const saved = fixture(4);
+    const view = await mountTimeline(saved);
+    await view.click(2);
+    const selected = view.button(2);
+    view.clipLabels.mockClear();
+    view.changed.mockClear();
+    view.props.active = false;
+    await settle();
+    view.props.active = true;
+    const next = structuredClone(saved);
+    next.canUndo = false;
+    next.acknowledgedRevision = "latest-receipt";
+    next.story.title = "New title";
+    next.assets[2]!.metadata = { author: "New author" };
+    await view.reload(next);
+    expect(view.api.editor).toHaveBeenCalledTimes(2);
+    expect(view.clipLabels).not.toHaveBeenCalled();
+    expect(view.changed).toHaveBeenCalledExactlyOnceWith(next);
+    const published = view.changed.mock.calls[0]![0] as EditorState;
+    expect(published.assets).toBe(next.assets);
+    expect(published.composition.tracks[0]!.clips[2]).toBe(
+      saved.composition.tracks[0]!.clips[2],
+    );
+    expect(view.button(2)).toBe(selected);
+    expect(selected.props["aria-pressed"]).toBe(true);
+    await view.click(1);
+    expect(view.clipLabels).toHaveBeenCalledTimes(2);
+    expect(selected.props["aria-pressed"]).toBe(false);
+    expect(view.button(1).props["aria-pressed"]).toBe(true);
+    view.assertReadOnly();
+  });
+
+  it("refreshes changed previews and asset labels even with the same revision", async () => {
+    const saved = fixture(4);
+    saved.composition.tracks[0]!.clips[1]!.transition = {
+      type: "crossfade",
+      duration: 0.5,
+    };
+    const view = await mountTimeline(saved);
+    await view.click(1);
+    await view.editor.startMicroPreview();
+    expect(view.editor.activeMicroPreview?.transition.duration).toBe(0.5);
+    view.clipLabels.mockClear();
+    const next = structuredClone(saved);
+    next.composition.tracks[0]!.clips[1]!.transition!.duration = 1;
+    next.assets[3]!.name = "Relinked";
+    next.canRedo = false;
+    await view.reload(next);
+    expect(view.clipLabels).toHaveBeenCalledTimes(2);
+    expect(view.editor.activeMicroPreview).toBeNull();
+    expect(text(view.button(3))).toContain("Relinked");
+    expect(view.changed).toHaveBeenLastCalledWith(next);
+    expect(saved.composition.tracks[0]!.clips[1]!.transition!.duration).toBe(
+      0.5,
+    );
+    await view.editor.startMicroPreview();
+    expect(view.editor.activeMicroPreview?.transition.duration).toBe(1);
+    view.assertReadOnly();
+  });
+
+  it("keeps equal clip identities local to each project and rejects displaced clips", async () => {
+    const original = fixture(2);
+    const first = await mountTimeline(original);
+    const other = structuredClone(original);
+    const second = await mountTimeline(
+      other,
+      {},
+      false,
+      false,
+      "other-project",
+    );
+    await first.reload(structuredClone(original));
+    await second.reload(structuredClone(other));
+    const publishedClip = (view: typeof first) =>
+      (view.changed.mock.calls.at(-1)![0] as EditorState).composition.tracks[0]!
+        .clips[0]!;
+    expect(publishedClip(first)).toBe(original.composition.tracks[0]!.clips[0]);
+    expect(publishedClip(second)).toBe(other.composition.tracks[0]!.clips[0]);
+    expect(publishedClip(second)).not.toBe(publishedClip(first));
+    const moved = structuredClone(other);
+    moved.composition.tracks[0]!.clips.reverse();
+    await second.reload(moved);
+    expect(publishedClip(second)).toBe(moved.composition.tracks[0]!.clips[0]);
+    expect(second.button(0).props["aria-pressed"]).toBe(true);
+    first.assertReadOnly();
+    second.assertReadOnly();
   });
 
   it("distinguishes clip instances that share an asset and selects locked offline clips", async () => {

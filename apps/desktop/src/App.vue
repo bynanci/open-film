@@ -31,7 +31,7 @@ import type {
   WorkspaceId,
   WorkflowStep,
 } from "./appTypes";
-import { beatTimelineDuration, durationStatus } from "./duration";
+import { indexBeatTimeline, durationStatus } from "./duration";
 import { hasGraphicSceneAgentReceipt } from "./graphic-scene-agent-receipt";
 import AppLauncher from "./components/AppLauncher.vue";
 import type { PresetAcceptance } from "@openfilm/application";
@@ -322,10 +322,10 @@ async function handleNavigateStoryFromPipeline(
 }
 
 async function handleNavigateTimelineFromPipeline(
-  _clipId?: string,
-  _time?: number,
+  clipId?: string,
+  time?: number,
 ) {
-  await setWorkspace("edit");
+  await openTimelineTarget({ clipId, time });
 }
 const workspaceInfo = ref<Awaited<ReturnType<typeof api.workspace>> | null>(
   null,
@@ -383,7 +383,8 @@ async function waitForImportPanelMount() {
   );
 }
 const assets = ref<MediaAsset[]>([]);
-const assetCache = ref<Record<string, MediaAsset>>({});
+const assetCache = ref<Record<string, MediaAsset>>(Object.create(null));
+const cachedAssets = computed(() => Object.values(assetCache.value));
 const mediaStatus = ref<MediaStatus | null>(null);
 const mediaStatusError = ref<unknown>("");
 const checkingMedia = ref(false);
@@ -510,7 +511,17 @@ const groupHeading = computed(() =>
     ? `${t(groupSelection.value.kind === "exact" ? "app.library.exactDuplicates" : "app.library.similarFrames")} · ${formatNumber((groupSelection.value.index ?? 0) + 1)}`
     : (groupSelection.value?.title ?? ""),
 );
-const jobs = ref<Job[]>([]);
+// The endpoint returns complete JSON snapshots. Do not proxy every historical
+// job or invalidate the whole workspace on an unchanged poll.
+const jobs = shallowRef<Job[]>([]);
+function publishJobs(next: Job[]) {
+  const previous = jobs.value;
+  if (
+    previous.length !== next.length ||
+    (next.length && JSON.stringify(previous) !== JSON.stringify(next))
+  )
+    jobs.value = next;
+}
 const storyScriptReview = ref<InstanceType<typeof StoryScriptReview> | null>(
   null,
 );
@@ -586,7 +597,7 @@ const recentActivityJob = computed(() => {
 const startedImportJobIds = new Set<string>();
 function transitionedImportCompletion(
   nextJobs: readonly Job[],
-  previousJobs: readonly Job[],
+  previousJobs: ReadonlyMap<string, Job>,
   projectId: string,
 ): ImportCompletionNotice | undefined {
   for (const job of nextJobs) {
@@ -595,7 +606,7 @@ function transitionedImportCompletion(
       !["completed", "failed", "cancelled"].includes(job.status)
     )
       continue;
-    const previous = previousJobs.find((item) => item.id === job.id);
+    const previous = previousJobs.get(job.id);
     const startedHere = startedImportJobIds.has(job.id);
     if ((!previous || previous.status === job.status) && !startedHere) continue;
     startedImportJobIds.delete(job.id);
@@ -839,15 +850,62 @@ async function retryGraphBeatSave() {
       .querySelector<HTMLInputElement>(".inspector-palette input")
       ?.focus();
 }
-async function handleNavigateTimeline(beatId: string) {
-  if (!activeComposition.value) return;
-  const clip = activeComposition.value.tracks
-    .flatMap((t) => t.clips)
-    .find((c) => c.beatId === beatId);
-  await changeTab("edit");
-  if (clip) {
-    timelineEditor.value?.navigateToTime(clip.timelineStart);
+let timelineNavigation = 0;
+async function openTimelineTarget(target: {
+  beatId?: string;
+  clipId?: string;
+  time?: number;
+}) {
+  const serial = ++timelineNavigation;
+  const generation = projectGeneration.value;
+  const key = editorStorageKey.value;
+  const current = () =>
+    serial === timelineNavigation &&
+    generation === projectGeneration.value &&
+    editorStorageKey.value === key &&
+    tab.value === "edit" &&
+    editorMountRequested.value;
+  if (tab.value !== "edit") await changeTab("edit");
+  if (
+    !key ||
+    !current() ||
+    (!target.beatId && !target.clipId && target.time === undefined)
+  )
+    return;
+  // A first visit is lazy. Wait for the authoritative load instead of
+  // dropping the click or issuing a second editor read.
+  const ready = editorReadyPromise;
+  if (!editorFlushReady.value) {
+    await loadTimelineEditor();
+    if (!(await ready)) return;
   }
+  await nextTick();
+  if (!current() || !editorFlushReady.value) return;
+  const composition = activeComposition.value;
+  if (!composition) return;
+  let clip;
+  if (target.beatId || target.clipId) {
+    for (const track of composition.tracks) {
+      if (
+        (track.type !== "video" && track.type !== "overlay") ||
+        track.visible === false
+      )
+        continue;
+      clip = track.clips.find((item) =>
+        target.clipId
+          ? item.id === target.clipId
+          : item.beatId === target.beatId,
+      );
+      if (clip) break;
+    }
+    if (!clip) return;
+  }
+  const time = target.time ?? clip?.timelineStart;
+  if (time !== undefined)
+    await timelineEditor.value?.navigateToTime(time, clip?.id);
+}
+async function handleNavigateTimeline(beatId: string) {
+  if (activeComposition.value) await openTimelineTarget({ beatId });
 }
 const activeCompositionId = ref("");
 const activeComposition = computed(
@@ -867,6 +925,7 @@ const compositionStory = computed(() =>
     (story) => story.id === activeComposition.value?.storyId,
   ),
 );
+const beatTimeline = computed(() => indexBeatTimeline(activeComposition.value));
 const storyCoverageOpen = ref(false);
 watch(
   [
@@ -879,7 +938,8 @@ watch(
     storyCoverageOpen.value = false;
   },
 );
-async function openCoverageBeat(beatId: string) {
+const narrationInput = ref<HTMLTextAreaElement>();
+async function openCoverageBeat(beatId: string, editNarration = false) {
   const story = compositionStory.value;
   if (
     !story ||
@@ -900,26 +960,46 @@ async function openCoverageBeat(beatId: string) {
     compositionStory.value?.id !== story.id
   )
     return;
-  const index = compositionStory.value.beats.findIndex(
-    (beat) => beat.id === beatId,
-  );
-  if (index < 0 || !(await changeStoryPerspective("outline"))) return;
+  if (
+    !compositionStory.value.beats.some((beat) => beat.id === beatId) ||
+    !(await changeStoryPerspective("outline"))
+  )
+    return;
   if (
     generation !== projectGeneration.value ||
     tab.value !== "story" ||
-    compositionStory.value?.id !== story.id
+    activeComposition.value?.id !== compositionId ||
+    compositionStory.value?.id !== story.id ||
+    beatDirty.value
   )
     return;
+  const index = compositionStory.value.beats.findIndex(
+    (beat) => beat.id === beatId,
+  );
+  if (index < 0) return;
   activeStoryId.value = story.id;
   activeBeatIndex.value = index;
   await nextTick();
-  if (activeBeat.value?.id === beatId && projectGeneration.value === generation)
-    document
-      .querySelector<HTMLButtonElement>(".beat-list button.active")
-      ?.focus();
+  if (
+    activeBeat.value?.id !== beatId ||
+    projectGeneration.value !== generation ||
+    activeStory.value?.id !== story.id ||
+    activeComposition.value?.id !== compositionId ||
+    tab.value !== "story"
+  )
+    return;
+  if (editNarration && narrationInput.value) {
+    const tools = narrationInput.value.closest("details");
+    if (tools) tools.open = true;
+    narrationInput.value.focus();
+    return;
+  }
+  document
+    .querySelector<HTMLButtonElement>(".beat-list button.active")
+    ?.focus();
 }
 function beatActual(id: string) {
-  return beatTimelineDuration(activeComposition.value, id);
+  return beatTimeline.value.get(id)?.duration ?? 0;
 }
 const clipCount = computed(
   () =>
@@ -1135,7 +1215,7 @@ async function projectVersionRestored(restored: OpenFilmProject) {
   beatDirty.value = false;
   categoryDirty.value = false;
   selectedAssetId.value = "";
-  assetCache.value = {};
+  assetCache.value = Object.create(null);
   assets.value = [];
   sourceVersion.value++;
   previewVersion.value = 0;
@@ -1228,13 +1308,14 @@ let mediaRefreshOwner:
   | undefined;
 
 function cacheAssets(incoming: MediaAsset[], mutated = false) {
-  const next = { ...assetCache.value };
+  // Update only the touched IDs. Vue tracks each consumer by key, and
+  // the Storyboard and Relink lists expand only when the cache changes.
+  const current = assetCache.value;
   for (const asset of incoming) {
-    next[asset.id] = asset;
+    current[asset.id] = asset;
     if (mutated)
       assetMutations.set(asset.id, (assetMutations.get(asset.id) ?? 0) + 1);
   }
-  assetCache.value = next;
 }
 function cacheFetchedAssets(
   incoming: MediaAsset[],
@@ -1463,7 +1544,6 @@ async function boot() {
     }
     await refreshProject();
     restoreWorkspace(project.value?.id);
-    await refreshRecents();
     if (project.value) {
       storyTitle.value = project.value.title;
       storyTemplate.value = project.value.filmSettings?.templateId ?? "blank";
@@ -1473,7 +1553,7 @@ async function boot() {
       rememberProject();
       await refreshInitialMedia();
       await restoreScriptReviewTarget();
-    }
+    } else void refreshRecents();
   });
   loading.value = false;
   if (
@@ -1554,12 +1634,36 @@ function readRecentProjects(): RecentProject[] {
     return [];
   }
 }
+let recentCheck: AbortController | undefined;
+function cancelRecentCheck() {
+  recentCheck?.abort();
+  recentCheck = undefined;
+}
+watch(
+  loading,
+  (starting) => {
+    if (starting) cancelRecentCheck();
+  },
+  { flush: "sync" },
+);
+onUnmounted(cancelRecentCheck);
 async function refreshRecents() {
-  if (!recentProjects.value.length) return;
+  cancelRecentCheck();
+  if (nativeDisposed || project.value || !recentProjects.value.length) return;
+  // Availability is advisory. Opening a row still performs the normal checks,
+  // even if a slow or disconnected volume has not answered yet.
+  recentProjects.value = recentProjects.value.map((item) => ({
+    ...item,
+    status: "unchecked",
+  }));
+  const controller = new AbortController();
+  recentCheck = controller;
   try {
     const result = await api.projectAvailability(
       recentProjects.value.map((item) => item.path),
+      controller.signal,
     );
+    if (controller.signal.aborted || nativeDisposed || project.value) return;
     recentProjects.value = recentProjects.value.map((item) => ({
       ...item,
       status:
@@ -1568,6 +1672,8 @@ async function refreshRecents() {
     }));
   } catch {
     /* A stored project can still be opened explicitly. */
+  } finally {
+    if (recentCheck === controller) recentCheck = undefined;
   }
 }
 function rememberProject() {
@@ -1591,6 +1697,7 @@ function rememberProject() {
   }
 }
 async function resetProjectView() {
+  cancelRecentCheck();
   outputQuality.value = "standard";
   statusGeneration += 1;
   resetJobView();
@@ -1598,7 +1705,7 @@ async function resetProjectView() {
   total.value = 0;
   librarySummary.value = { total: 0, images: 0, videos: 0, audio: 0 };
   resetAssetPagination();
-  assetCache.value = {};
+  assetCache.value = Object.create(null);
   mediaStatus.value = null;
   relinkOpen.value = false;
   sourceVersion.value += 1;
@@ -2036,21 +2143,21 @@ async function refreshJobs(refreshImportedMedia = true) {
   const projectId = project.value?.id;
   const result = await api.jobs();
   if (generation === jobsGeneration && project.value?.id === projectId) {
+    const prior = new Map(jobs.value.map((job) => [job.id, job]));
     const completion = projectId
-      ? transitionedImportCompletion(result.jobs, jobs.value, projectId)
+      ? transitionedImportCompletion(result.jobs, prior, projectId)
       : undefined;
     if (completion) pendingImportCompletion.value = completion;
     const newlyImported = result.jobs.some(
       (job) =>
         job.type === "import" &&
         ["completed", "failed", "cancelled"].includes(job.status) &&
-        jobs.value.find((previous) => previous.id === job.id)?.status !==
-          job.status,
+        prior.get(job.id)?.status !== job.status,
     );
     if (newlyImported && projectId) queueMediaRefresh(projectId, true);
     // Activity and cancellation evidence are independent of derived reads.
     // Keep failed refreshes pending rather than withholding fresh job status.
-    jobs.value = result.jobs;
+    publishJobs(result.jobs);
     analysisRecovery.value =
       result.analysisRecovery && Object.keys(result.analysisRecovery).length
         ? result.analysisRecovery
@@ -2078,19 +2185,21 @@ async function pollJobs() {
     const result = await api.jobs(controller.signal);
     if (generation !== jobsGeneration || project.value?.id !== projectId)
       return;
+    const prior = new Map(jobs.value.map((job) => [job.id, job]));
+    const changed = (job: Job) => {
+      const previous = prior.get(job.id);
+      return (
+        !previous ||
+        previous.status !== job.status ||
+        previous.progress !== job.progress
+      );
+    };
     const importChanged = result.jobs.some(
-      (job) =>
-        job.type === "import" &&
-        !jobs.value.some(
-          (previous) =>
-            previous.id === job.id &&
-            previous.status === job.status &&
-            previous.progress === job.progress,
-        ),
+      (job) => job.type === "import" && changed(job),
     );
     const importCompletionTransition = transitionedImportCompletion(
       result.jobs,
-      jobs.value,
+      prior,
       projectId,
     );
     if (importCompletionTransition)
@@ -2099,31 +2208,21 @@ async function pollJobs() {
       (job) =>
         job.type === "import" &&
         ["completed", "failed", "cancelled"].includes(job.status) &&
-        jobs.value.find((previous) => previous.id === job.id)?.status !==
-          job.status,
+        prior.get(job.id)?.status !== job.status,
     );
     const renderChanged = result.jobs.some(
       (job) =>
         job.type === "render" &&
         ["completed", "failed", "cancelled"].includes(job.status) &&
-        jobs.value.some(
-          (previous) =>
-            previous.id === job.id && previous.status !== job.status,
-        ),
+        prior.has(job.id) &&
+        prior.get(job.id)?.status !== job.status,
     );
     const scriptReviewChanged = result.jobs.some(
-      (job) =>
-        job.type === "scene-script-review" &&
-        !jobs.value.some(
-          (previous) =>
-            previous.id === job.id &&
-            previous.status === job.status &&
-            previous.progress === job.progress,
-        ),
+      (job) => job.type === "scene-script-review" && changed(job),
     );
     if (importChanged || renderChanged)
       queueMediaRefresh(projectId, newlyImported);
-    jobs.value = result.jobs;
+    publishJobs(result.jobs);
     analysisRecovery.value =
       result.analysisRecovery && Object.keys(result.analysisRecovery).length
         ? result.analysisRecovery
@@ -2334,36 +2433,115 @@ function toggleStoryCreate() {
   if (storyCreateOpen.value) void closeStoryCreate();
   else void openStoryCreate();
 }
-async function loadCandidates() {
-  await loadAssetIds([
-    ...candidateIds.value.slice(
-      candidateOffset.value,
-      candidateOffset.value + 24,
-    ),
-    ...beatDraft.value.selectedAssetIds,
-  ]);
+// Outline, Storyboard and composition hydration can request the same IDs
+// concurrently. Share only unfinished reads within the current project.
+const storyAssetReads = new Map<string, Promise<void>>();
+let storyAssetController = new AbortController();
+function resetStoryAssetReads() {
+  storyAssetController.abort();
+  storyAssetController = new AbortController();
+  storyAssetReads.clear();
 }
-async function loadAssetIds(requested: string[]) {
-  const projectId = project.value?.id;
-  const generation = projectGeneration.value;
+watch(
+  [
+    () => project.value?.id,
+    projectPath,
+    projectGeneration,
+    sourceVersion,
+    assetCache,
+  ],
+  resetStoryAssetReads,
+  { flush: "sync" },
+);
+onUnmounted(resetStoryAssetReads);
+
+const candidatePage = computed(() => {
+  if (
+    !project.value ||
+    tab.value !== "story" ||
+    storyPerspective.value !== "outline" ||
+    !activeBeat.value
+  )
+    return;
+  return {
+    generation: projectGeneration.value,
+    source: sourceVersion.value,
+    ids: [
+      ...candidateIds.value.slice(
+        candidateOffset.value,
+        candidateOffset.value + 24,
+      ),
+      ...beatDraft.value.selectedAssetIds,
+    ],
+  };
+});
+async function loadCandidates() {
+  const page = candidatePage.value;
+  if (page) await loadAssetIds(page.ids, () => page === candidatePage.value);
+}
+async function loadAssetIds(
+  requested: string[],
+  relevant: () => boolean = () => true,
+) {
+  if (!project.value) return;
+  const { signal } = storyAssetController;
   const ids = [...new Set(requested)].filter((id) => !assetCache.value[id]);
-  if (!ids.length) return;
   for (let index = 0; index < ids.length; index += 200) {
+    if (signal.aborted || !relevant()) return;
     const batch = ids.slice(index, index + 200);
-    const result = await api.assets(
-      new URLSearchParams({
-        ids: batch.join(","),
-        limit: String(batch.length),
-      }),
+    const reads = new Map<Promise<void>, string[]>();
+    const missing = new Set<string>();
+    for (const id of batch) {
+      if (assetCache.value[id]) continue;
+      const read = storyAssetReads.get(id);
+      if (!read) missing.add(id);
+      else {
+        const shared = reads.get(read);
+        if (shared) shared.push(id);
+        else reads.set(read, [id]);
+      }
+    }
+    if (missing.size) {
+      const read = Promise.resolve()
+        .then(async () => {
+          if (signal.aborted) return;
+          const result = await api.assets(
+            new URLSearchParams({
+              ids: [...missing].join(","),
+              limit: String(missing.size),
+            }),
+            signal,
+          );
+          if (!signal.aborted) {
+            // A rating, relink or other response published since the request wins.
+            cacheAssets(
+              result.assets.filter(
+                (asset) => missing.has(asset.id) && !assetCache.value[asset.id],
+              ),
+            );
+          }
+        })
+        .finally(() => {
+          if (!signal.aborted)
+            for (const id of missing) storyAssetReads.delete(id);
+        });
+      for (const id of missing) storyAssetReads.set(id, read);
+      reads.set(read, [...missing]);
+    }
+    // A failed shared read matters only for the IDs this caller still needs.
+    // A newer mutation can satisfy them while another batch is pending.
+    await Promise.all(
+      [...reads].map(([read, needed]) =>
+        read.catch((cause) => {
+          if (
+            !signal.aborted &&
+            relevant() &&
+            needed.some((id) => !assetCache.value[id])
+          )
+            throw cause;
+        }),
+      ),
     );
-    if (
-      project.value?.id !== projectId ||
-      projectGeneration.value !== generation
-    )
-      return;
-    // Another beat/read or an edit may have filled the cache while this batch
-    // was pending. Hydration only fills entries that are still missing.
-    cacheAssets(result.assets.filter((asset) => !assetCache.value[asset.id]));
   }
 }
 function hydrateBeat() {
@@ -2421,43 +2599,38 @@ watch(
     () => activeStory.value?.id,
     () => activeBeat.value?.id,
   ],
-  async () => {
-    hydrateBeat();
-    try {
-      await loadCandidates();
-    } catch (cause) {
-      error.value = cause;
-    }
-  },
+  () => hydrateBeat(),
 );
+watch(candidatePage, async (page) => {
+  try {
+    await loadCandidates();
+  } catch (cause) {
+    if (page === candidatePage.value) error.value = cause;
+  }
+});
 watch(
-  () => [
-    tab.value,
-    storyPerspective.value,
-    activeStory.value?.id,
-    JSON.stringify(
-      activeStory.value?.beats.map((beat) => beat.selectedAssetIds ?? []),
-    ),
-  ],
-  async () => {
-    if (
-      tab.value !== "story" ||
-      storyPerspective.value !== "storyboard" ||
-      !activeStory.value
-    )
-      return;
-    const projectId = project.value?.id;
-    const generation = projectGeneration.value;
+  () =>
+    tab.value === "story" &&
+    storyPerspective.value === "storyboard" &&
+    activeStory.value
+      ? {
+          generation: projectGeneration.value,
+          source: sourceVersion.value,
+          ids: activeStory.value.beats.flatMap(
+            (beat) => beat.selectedAssetIds ?? [],
+          ),
+        }
+      : undefined,
+  async (page, _, onCleanup) => {
+    if (!page) return;
+    let current = true;
+    onCleanup(() => {
+      current = false;
+    });
     try {
-      await loadAssetIds(
-        activeStory.value.beats.flatMap((beat) => beat.selectedAssetIds ?? []),
-      );
+      await loadAssetIds(page.ids, () => current);
     } catch (cause) {
-      if (
-        project.value?.id === projectId &&
-        projectGeneration.value === generation
-      )
-        error.value = cause;
+      if (current) error.value = cause;
     }
   },
 );
@@ -2896,7 +3069,7 @@ async function changeWorkspace() {
     assets.value = [];
     total.value = 0;
     librarySummary.value = { total: 0, images: 0, videos: 0, audio: 0 };
-    assetCache.value = {};
+    assetCache.value = Object.create(null);
     selectedAssetId.value = "";
     mediaStatus.value = null;
     checkingMedia.value = false;
@@ -2905,7 +3078,7 @@ async function changeWorkspace() {
     project.value = null;
     projectPath.value = null;
     importOpen.value = false;
-    await refreshRecents();
+    void refreshRecents();
   });
 }
 function lastSourceFolder(uri: string): string {
@@ -3704,7 +3877,7 @@ onUnmounted(() => {
       <RelinkMedia
         v-if="relinkOpen && tab === 'library'"
         :key="`${project.id}:${relinkAssetIds?.join(',') ?? relinkLibraryId ?? 'all'}`"
-        :assets="Object.values(assetCache)"
+        :assets="cachedAssets"
         :asset-ids="relinkAssetIds"
         :library-id="relinkLibraryId"
         :libraries="mediaStatus?.libraries"
@@ -5091,6 +5264,7 @@ onUnmounted(() => {
                 "
                 auto-review
                 @open-beat="openCoverageBeat"
+                @edit-narration="openCoverageBeat($event, true)"
               />
             </details>
             <!-- Story Graph Perspective -->
@@ -5138,7 +5312,7 @@ onUnmounted(() => {
               :key="`storyboard-${activeStory.id}`"
               :story="activeStory"
               :composition="activeComposition"
-              :assets="Object.values(assetCache)"
+              :assets="cachedAssets"
               :media-statuses="sourceStatuses"
               :active-beat-id="activeBeat?.id"
               :disabled="
@@ -5329,6 +5503,7 @@ onUnmounted(() => {
                         <label class="field"
                           >{{ t("scenePlan.narration")
                           }}<textarea
+                            ref="narrationInput"
                             v-model="beatDraft.narration"
                             :disabled="
                               (!!busy && busy !== 'savingBeat') ||
@@ -5666,6 +5841,7 @@ onUnmounted(() => {
               :quality="outputQuality"
               :caption-track-id="outputCaptionTrackId"
               @open-beat="openCoverageBeat"
+              @edit-narration="openCoverageBeat($event, true)"
               @look="changeOutputLook"
               @quality="changeOutputQuality"
               @caption-track="changeOutputCaptionTrack"

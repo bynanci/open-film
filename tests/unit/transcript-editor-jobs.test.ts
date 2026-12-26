@@ -27,6 +27,12 @@ interface Editor {
   status: Ref<string>;
   hasPending: Ref<boolean>;
   jobs: Ref<readonly Job[]>;
+  historyOpen: Ref<boolean>;
+  transcriptionOpen: Ref<boolean>;
+  transcriptionReady: Ref<boolean>;
+  revisions: Ref<{ id: string }[]>;
+  revisionOffset: Ref<number>;
+  refreshRevisions: () => Promise<void>;
   transcriptionPending: Ref<boolean>;
   localError: Ref<unknown>;
   corrections: Ref<{
@@ -80,6 +86,12 @@ const editorFactory = compile<Editor>(source, [
   "status",
   "hasPending",
   "jobs",
+  "historyOpen",
+  "transcriptionOpen",
+  "transcriptionReady",
+  "revisions",
+  "revisionOffset",
+  "refreshRevisions",
   "transcriptionPending",
   "localError",
   "corrections",
@@ -139,7 +151,11 @@ function deferred<T>() {
   });
   return { promise, resolve, reject };
 }
-async function fixture(initial?: TranscriptEditorState, initialize = true) {
+async function fixture(
+  initial?: TranscriptEditorState,
+  initialize = true,
+  initialJobs: Job[] = [],
+) {
   vi.useFakeTimers();
   const storage = new Map<string, string>();
   vi.stubGlobal("localStorage", {
@@ -197,7 +213,7 @@ async function fixture(initial?: TranscriptEditorState, initialize = true) {
     asset: { id: "asset", mediaType: "video", uri: "fixture.mp4" },
     active: true,
     clips: [],
-    jobs: [] as Job[],
+    jobs: initialJobs,
   });
   const editor = editorFactory({
     ...vue,
@@ -221,12 +237,14 @@ async function fixture(initial?: TranscriptEditorState, initialize = true) {
   });
   if (initialize) {
     await editor.load();
-    await editor.updateAncillary();
+    // The empty state opens the transcription disclosure by default.
+    editor.transcriptionOpen.value = !editor.state.value?.document;
     await vue.nextTick();
   }
   return {
     editor,
     api,
+    props,
     storage,
     publish: (next: TranscriptEditorState, jobs: Job[]) => {
       saved = next;
@@ -382,6 +400,187 @@ describe("Remembered correction ownership", () => {
 });
 
 describe("Transcript workspace completed transcription jobs", () => {
+  it("polls only visible panels and reloads external changes on reopen", async () => {
+    const { editor, api, props, publish } = await fixture(
+      document("Old", "old"),
+    );
+    await editor.poll();
+    await vi.advanceTimersByTimeAsync(2400);
+    expect(api.intelligenceProviders).not.toHaveBeenCalled();
+    expect(api.transcriptRevisions).not.toHaveBeenCalled();
+
+    editor.historyOpen.value = true;
+    await vue.nextTick();
+    expect(editor.revisions.value[0]?.id).toBe("old");
+    publish(document("External", "external"), []);
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(editor.revisions.value[0]?.id).toBe("external");
+    expect(api.transcriptRevisions).toHaveBeenCalledTimes(2);
+    expect(api.intelligenceProviders).not.toHaveBeenCalled();
+
+    editor.historyOpen.value = false;
+    editor.transcriptionOpen.value = true;
+    await vue.nextTick();
+    expect(editor.transcriptionReady.value).toBe(true);
+    props.active = false;
+    await vi.advanceTimersByTimeAsync(2400);
+    expect(editor.transcriptionReady.value).toBe(false);
+    expect(api.intelligenceProviders).toHaveBeenCalledTimes(1);
+    expect(api.transcriptRevisions).toHaveBeenCalledTimes(2);
+    props.active = true;
+    await vue.nextTick();
+    expect(api.intelligenceProviders).toHaveBeenCalledTimes(2);
+    expect(editor.transcriptionReady.value).toBe(true);
+    publish(document("Latest", "latest"), []);
+    editor.historyOpen.value = true;
+    await vue.nextTick();
+    expect(editor.revisions.value[0]?.id).toBe("latest");
+    expect(api.intelligenceProviders).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the latest revision page and ignores a late failure after closing", async () => {
+    const { editor, api } = await fixture(document("Old", "old"));
+    const first =
+      deferred<Awaited<ReturnType<typeof api.transcriptRevisions>>>();
+    api.transcriptRevisions.mockImplementationOnce(() => first.promise);
+    editor.historyOpen.value = true;
+    editor.revisionOffset.value = 100;
+    await editor.refreshRevisions();
+    expect(api.transcriptRevisions).toHaveBeenLastCalledWith("asset", 100);
+    first.resolve({ revisions: [], total: 0 });
+    await vue.nextTick();
+    expect(editor.revisions.value[0]?.id).toBe("old");
+    const late =
+      deferred<Awaited<ReturnType<typeof api.transcriptRevisions>>>();
+    api.transcriptRevisions.mockImplementationOnce(() => late.promise);
+    const refreshing = editor.refreshRevisions();
+    editor.historyOpen.value = false;
+    late.reject(new Error("Stale history error"));
+    await refreshing;
+    expect(editor.revisions.value).toEqual([]);
+    expect(editor.localError.value).toBeFalsy();
+  });
+
+  it("refreshes an open provider panel on source change and leaves it closed on return", async () => {
+    const { editor, api, props } = await fixture(document("Old", "old"));
+    const obsolete =
+      deferred<Awaited<ReturnType<typeof api.intelligenceProviders>>>();
+    api.intelligenceProviders.mockImplementationOnce(() => obsolete.promise);
+    editor.transcriptionOpen.value = true;
+    props.asset.uri = "replacement.mp4";
+    await vue.nextTick();
+    expect(api.intelligenceProviders).toHaveBeenCalledTimes(2);
+    expect(editor.transcriptionReady.value).toBe(true);
+    obsolete.reject(new Error("Old source"));
+    await vue.nextTick();
+    expect(editor.localError.value).toBeFalsy();
+
+    props.active = false;
+    editor.transcriptionOpen.value = false;
+    props.active = true;
+    await editor.poll();
+    expect(editor.transcriptionReady.value).toBe(false);
+    expect(api.intelligenceProviders).toHaveBeenCalledTimes(2);
+    editor.transcriptionOpen.value = true;
+    await vue.nextTick();
+    expect(editor.transcriptionReady.value).toBe(true);
+    props.projectId = "other";
+    await editor.poll();
+    expect(api.intelligenceProviders).toHaveBeenCalledTimes(3);
+    expect(editor.transcriptionReady.value).toBe(false);
+  });
+
+  it("handles completion while inactive but rejects a different project's job snapshot", async () => {
+    const { editor, api, props, publish } = await fixture(
+      document("Old", "old"),
+    );
+    props.active = false;
+    publish(document("While away", "away"), [job("original")]);
+    await editor.poll();
+    expect(editor.state.value?.revision).toBe("away");
+    props.projectId = "other";
+    props.active = true;
+    publish(document("Unrelated", "other"), [job("different-project")]);
+    await editor.poll();
+    expect(editor.state.value?.revision).toBe("away");
+    expect(api.transcript).toHaveBeenCalledTimes(2);
+    expect(api.intelligenceProviders).not.toHaveBeenCalled();
+    expect(api.transcriptRevisions).not.toHaveBeenCalled();
+  });
+
+  it("keeps retrying completion and provider updates during a slow history read", async () => {
+    const { editor, api, publish } = await fixture(document("Old", "old"));
+    const slow =
+      deferred<Awaited<ReturnType<typeof api.transcriptRevisions>>>();
+    api.transcriptRevisions.mockImplementationOnce(() => slow.promise);
+    editor.historyOpen.value = true;
+    editor.transcriptionOpen.value = true;
+    await editor.poll();
+    api.transcript.mockRejectedValueOnce(new Error("Read interrupted"));
+    publish(document("Fresh", "fresh"), [job("retry")]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(editor.status.value).toBe("failed");
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(editor.state.value?.revision).toBe("fresh");
+    expect(api.transcriptRevisions).toHaveBeenCalledTimes(1);
+    expect(api.intelligenceProviders).toHaveBeenCalledTimes(2);
+    slow.resolve({ revisions: [], total: 0 });
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(editor.revisions.value[0]?.id).toBe("fresh");
+  });
+
+  it("retries failed completion reads without requiring an open panel", async () => {
+    const { editor, api, publish } = await fixture(document("Old", "old"));
+    await editor.poll();
+    api.transcript.mockRejectedValueOnce(new Error("Read interrupted"));
+    publish(document("Fresh", "fresh"), [job("retry")]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(editor.status.value).toBe("failed");
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(editor.state.value?.revision).toBe("fresh");
+    expect(api.transcriptRevisions).not.toHaveBeenCalled();
+    expect(api.intelligenceProviders).not.toHaveBeenCalled();
+  });
+
+  it("keeps a failed initial read visible when earlier transcription jobs are already complete", async () => {
+    const saved = document("Earlier words", "first");
+    const { editor, api, publish } = await fixture(saved, false, [
+      job("already-finished"),
+    ]);
+    api.transcript.mockRejectedValueOnce(new Error("Initial read failed"));
+    expect(await editor.load()).toBe(false);
+    await editor.updateAncillary();
+    publish(saved, [job("already-finished")]);
+    await editor.poll();
+    expect(api.transcript).toHaveBeenCalledTimes(1);
+    expect(editor.status.value).toBe("failed");
+    expect(editor.state.value).toBeNull();
+    expect(await editor.flush()).toBe(true);
+    expect(api.editTranscript).not.toHaveBeenCalled();
+
+    publish(document("New words", "next"), [
+      job("already-finished"),
+      job("new-completion"),
+    ]);
+    await editor.poll();
+    expect(editor.state.value?.revision).toBe("next");
+    expect(api.transcript).toHaveBeenCalledTimes(2);
+  });
+
+  it("opens an existing transcript once and observes a running job when it finishes", async () => {
+    const saved = document("Existing words", "old");
+    const { editor, api, publish } = await fixture(saved, true, [
+      job("old"),
+      job("live", "running"),
+    ]);
+    await editor.poll();
+    expect(api.transcript).toHaveBeenCalledTimes(1);
+    publish(document("Replacement", "new"), [job("old"), job("live")]);
+    await editor.poll();
+    expect(editor.state.value?.revision).toBe("new");
+    expect(api.transcript).toHaveBeenCalledTimes(2);
+  });
+
   it("uses the parent's shared job snapshot without rereading a large project history", async () => {
     const saved = document("Keep my text", "original");
     const { editor, api, publish } = await fixture(saved);
@@ -511,6 +710,8 @@ describe("Transcript workspace completed transcription jobs", () => {
       publish(document("Correct new words", "new"), [job("fast-retry")]);
       return { job: job("fast-retry", "queued") };
     });
+    editor.transcriptionOpen.value = true;
+    await vue.nextTick();
     await editor.transcription();
     expect(editor.state.value?.revision).toBe("new");
     expect(editor.state.value?.document?.segments[0]?.text).toBe(
@@ -546,6 +747,8 @@ describe("Transcript workspace completed transcription jobs", () => {
     const { editor, api, publish } = await fixture(
       document("Old words", "old"),
     );
+    editor.historyOpen.value = true;
+    await vue.nextTick();
     const old = deferred<{
       revisions: NonNullable<TranscriptEditorState["revisionInfo"]>[];
       total: number;

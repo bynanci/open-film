@@ -37,6 +37,7 @@ const names = [
   "refreshInitialJobs",
   "refreshInitialMedia",
   "refreshJobs",
+  "publishJobs",
   "pollJobs",
   "transitionedImportCompletion",
   "publishImportCompletion",
@@ -435,6 +436,37 @@ const recoveryState = (
 });
 
 describe("App analysis recovery polling preserves evidence without empty prop churn", () => {
+  it.each(["refreshJobs", "pollJobs"] as const)(
+    "%s retains identical jobs but publishes changed error details, ordering and removal",
+    async (operation) => {
+      const h = host();
+      async function publish(jobs: Job[]) {
+        const read = h[operation]();
+        h.reads.at(-1)!.resolve({ jobs });
+        await read;
+      }
+      const initial = h.jobs.value;
+      await publish([current("running"), { ...oldCancelled }]);
+      expect(h.jobs.value).toBe(initial);
+      const detailed = {
+        ...oldCancelled,
+        errors: [{ uri: "", stage: "encode", message: "cancelled" }],
+      };
+      await publish([current("running"), detailed]);
+      expect(h.jobs.value).not.toBe(initial);
+      expect(h.jobs.value[1]?.errors).toEqual(detailed.errors);
+      const changed = h.jobs.value;
+      await publish([current("running"), structuredClone(detailed)]);
+      expect(h.jobs.value).toBe(changed);
+      await publish([detailed, current("running")]);
+      expect(h.jobs.value[0]?.id).toBe(detailed.id);
+      await publish([]);
+      const empty = h.jobs.value;
+      await publish([]);
+      expect(h.jobs.value).toBe(empty);
+      expect(h.jobs.value).toHaveLength(0);
+    },
+  );
   it.each(["refreshJobs", "pollJobs"] as const)(
     "%s shares empty snapshots but publishes fresh ownership evidence and removals",
     async (operation) => {

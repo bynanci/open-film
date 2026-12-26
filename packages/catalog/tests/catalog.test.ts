@@ -30,6 +30,48 @@ function asset(id: string, time?: string): MediaAsset {
 }
 
 describe("real SQLite catalog", () => {
+  it("resolves large editor ID sets and locked or audio extras without a page limit", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "openfilm-editor-assets-"));
+    directories.push(directory);
+    const catalog = new ProjectCatalog(directory);
+    const selected = asset("selected-'quote,🎬");
+    const locked = { ...asset("lock"), state: { locked: true } };
+    const audio = { ...asset("audio"), mediaType: "audio" as const };
+    const outside = asset("outside");
+    try {
+      for (const row of [selected, locked, audio, outside])
+        catalog.upsertAsset(row);
+      const ids = new Set(
+        Array.from({ length: 33_000 }, (_, i) => `absent-${i}`),
+      );
+      ids.add(selected.id);
+      expect(catalog.getAssetsByIds(ids)).toEqual(
+        new Map([[selected.id, selected]]),
+      );
+      expect(catalog.getAssetsByIds(new Set())).toEqual(new Map());
+      expect(() => catalog.getAssetsByIds(new Set(["bad\nkey"]))).toThrow(/ID/);
+      ids.add(locked.id);
+      const expected = new Map(
+        [selected, locked, audio].map((row) => [row.id, row]),
+      );
+      expect(catalog.getEditorAssets(ids, false)).toEqual(expected);
+      expect(catalog.getEditorAssets(new Set(), false)).toEqual(
+        new Map<string, MediaAsset>([
+          [locked.id, locked],
+          [audio.id, audio],
+        ]),
+      );
+      expect(catalog.getEditorAssets(new Set(), true)).toEqual(
+        expected.set(outside.id, outside),
+      );
+      expect(() =>
+        catalog.getEditorAssets(new Set(["bad\nkey"]), true),
+      ).toThrow(/ID/);
+    } finally {
+      catalog.close();
+    }
+  });
+
   it("persists edits and jobs while paging/filtering in SQL", async () => {
     const directory = await mkdtemp(join(tmpdir(), "openfilm-catalog-"));
     directories.push(directory);

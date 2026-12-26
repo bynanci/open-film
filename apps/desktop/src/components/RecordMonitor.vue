@@ -21,7 +21,8 @@ import {
   primaryEditFrames,
   resolveClipFrameRange,
   resolveClipSourceRange,
-  resolveCompositionFrame,
+  prepareCompositionFrames,
+  type ResolvedSequenceFrame,
   resolveFilmLook,
   resolvePrimaryColor,
   resolvePreviewClipGeometry,
@@ -62,6 +63,8 @@ const props = defineProps<{
   sourceStatuses?: Record<string, SourceStatus>;
   sourceVersion?: number;
   active: boolean;
+  /** Paused, picture-only inspector preview, independent of the main transport. */
+  previewFrame?: number;
   /** Diagnostic preview only. Never enters media ownership or saved state. */
   bypassLook?: boolean;
   /** Optional Film Look bypass view clipped to the left side of the Record preview. */
@@ -145,10 +148,12 @@ const resourceOwner = computed(() =>
   ]),
 );
 const { t } = useI18n();
-const pcmEnabled = computed(() =>
-  props.composition.tracks.some((track) =>
-    track.clips.some((clip) => !!clip.audioTiming),
-  ),
+const pcmEnabled = computed(
+  () =>
+    props.previewFrame === undefined &&
+    props.composition.tracks.some((track) =>
+      track.clips.some((clip) => !!clip.audioTiming),
+    ),
 );
 const pcmSample = shallowRef(0),
   pcmState = shallowRef<RecordAudioPlaybackState | "idle">("idle"),
@@ -445,7 +450,7 @@ async function captureDecodedFrame(
 function shuttle(direction: -1 | 1) {
   transport.shuttle(direction);
 }
-const resolved = shallowRef<ReturnType<typeof resolveCompositionFrame>>();
+const resolved = shallowRef<ResolvedSequenceFrame>();
 interface Resource {
   key: string;
   owner: string;
@@ -586,21 +591,46 @@ function publishIssue(code: IssueCode, entry?: ResolvedSequenceClip) {
     ownerKey: ownerKey.value,
   });
 }
+// A source reconnect or a revision on a shallow snapshot can invalidate
+// prepared timing without replacing the composition object.
+const sequence = computed(() => {
+  void resourceOwner.value;
+  try {
+    return prepareCompositionFrames(
+      compositionForResolve.value,
+      props.assets,
+      timebase.value,
+    );
+  } catch {
+    return undefined;
+  }
+});
 function resolve(frame: number) {
-  return resolveCompositionFrame(
-    compositionForResolve.value,
-    props.assets,
-    frame,
-    timebase.value,
-  );
+  const readFrame = sequence.value;
+  if (!readFrame) throw new Error("Invalid record composition");
+  return readFrame(frame);
 }
-const edits = computed(() =>
-  primaryEditFrames(props.composition, timebase.value),
-);
+const edits = computed(() => {
+  void ownerKey.value;
+  return primaryEditFrames(props.composition, timebase.value);
+});
+// First cut strictly after the current frame, including a cut at the
+// destination when shuttling forwards.
+function afterEdit(frame: number) {
+  const cuts = edits.value;
+  let low = 0;
+  let high = cuts.length;
+  while (low < high) {
+    const mid = low + Math.floor((high - low) / 2);
+    if (cuts[mid]! <= frame) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
 function nextPrimary(frame: number, current?: ResolvedSequenceClip) {
-  for (const edit of edits.value) {
-    if (edit <= frame) continue;
-    const next = resolve(edit).primary;
+  const cuts = edits.value;
+  for (let index = afterEdit(frame); index < cuts.length; index++) {
+    const next = resolve(cuts[index]!).primary;
     if (next && (!current || id(next) !== id(current))) return next;
   }
 }
@@ -645,11 +675,9 @@ function reconcile(
     if (crossing && transport.playing.value && !force) {
       const boundaries =
         transport.shuttleRate.value > 0
-          ? edits.value.filter(
-              (edit) => edit > previousFrame && edit <= requested,
-            )
+          ? edits.value.slice(afterEdit(previousFrame), afterEdit(requested))
           : edits.value
-              .filter((edit) => edit <= previousFrame && edit > requested)
+              .slice(afterEdit(requested), afterEdit(previousFrame))
               .reverse()
               .map((edit) => edit - 1);
       for (const boundary of boundaries) {
@@ -673,11 +701,12 @@ function reconcile(
     layers.value = result.visual.map((entry) => resourceFor(entry));
     // Updating an outgoing tail must not overwrite the current bank's exact time.
     trim(pictures, [...banks.value, ...layers.value]);
-    audible.value = pcmEnabled.value
-      ? []
-      : result.audible
-          .filter((entry) => !availability(entry))
-          .map((entry) => resourceFor(entry, sounds));
+    audible.value =
+      pcmEnabled.value || props.previewFrame !== undefined
+        ? []
+        : result.audible
+            .filter((entry) => !availability(entry))
+            .map((entry) => resourceFor(entry, sounds));
     trim(sounds, audible.value);
     resolved.value = result;
     const issue = primary ? issueFor(primary) : undefined;
@@ -1119,6 +1148,15 @@ function select(resource: Resource) {
   if (valid(resource) && shown(resource))
     emit("selectClip", resource.entry.clip.id);
 }
+// Set the sampled position before the first resource reconciliation so opening
+// the inspector does not fetch a bank of unrelated pictures from frame zero.
+watch(
+  () => props.previewFrame,
+  (frame) => {
+    if (frame !== undefined) transport.seek(frame);
+  },
+  { immediate: true, flush: "sync" },
+);
 watch(
   resourceOwner,
   () => {

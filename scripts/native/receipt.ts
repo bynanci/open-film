@@ -576,8 +576,15 @@ export function validateReview(
   );
   for (const pin of review.raw) validatePin(pin);
   requireEvidence(
-    (review.raw as FilePin[]).some((pin) => pin.size > 0),
-    "Empty independent review source",
+    (review.raw as FilePin[]).some(
+      (pin) =>
+        pin.size > 0 &&
+        !subjects.some(
+          (subject) =>
+            subject.path === pin.path || subject.sha256 === pin.sha256,
+        ),
+    ),
+    "Independent review needs a nonempty source distinct from its subjects",
   );
   return review as unknown as IndependentReview;
 }

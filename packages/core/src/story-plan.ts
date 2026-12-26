@@ -51,6 +51,17 @@ export interface StoryPlanAcceptanceMapping {
   acceptedAt: string;
 }
 
+/** Scene order is bound by the fingerprint. Store only generated target IDs. */
+export interface StoryPlanReceipt {
+  version: 1;
+  planId: string;
+  fingerprint: string;
+  storyId: string;
+  compositionId: string;
+  acceptedAt: string;
+  scenes: { beatId: string; clipIds: string[] }[];
+}
+
 export interface StoryPlan {
   version: 1;
   id: string;
@@ -147,6 +158,7 @@ export function validateStoryPlan(value: unknown): StoryPlan {
     );
   }
 
+  const sceneIds = new Set<string>();
   for (const scene of raw.scenes as StoryPlanScene[]) {
     if (!scene || typeof scene !== "object") {
       throw new ApplicationError(
@@ -160,6 +172,9 @@ export function validateStoryPlan(value: unknown): StoryPlan {
         "Scene must have a valid sceneId.",
       );
     }
+    if (sceneIds.has(scene.sceneId))
+      throw new ApplicationError("story.invalid", "Scene IDs must be unique.");
+    sceneIds.add(scene.sceneId);
     if (typeof scene.title !== "string" || !scene.title.trim()) {
       throw new ApplicationError(
         "story.invalid",

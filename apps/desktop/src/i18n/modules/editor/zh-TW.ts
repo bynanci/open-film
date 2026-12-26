@@ -927,6 +927,7 @@ export default {
       replace: "替換片段",
       delete: "刪除片段",
       choose: "選取片段以開始編輯。",
+      applyTransition: "套用轉場",
       microPreview: "相鄰轉場微預覽",
       coverageRole: "涵蓋角色",
       coverageRoleStandalone: "獨立片段",

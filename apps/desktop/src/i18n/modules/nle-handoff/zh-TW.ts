@@ -1,6 +1,7 @@
 export default {
   storytelling: {
     voice: {
+      edit: "回到大綱修改這段旁白",
       show: "試讀旁白與下載錄音提示單",
       hide: "收起試讀",
       loading: "正在整理已儲存的旁白…",

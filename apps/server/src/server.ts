@@ -1250,6 +1250,9 @@ export async function startServer(options: ServerOptions = {}) {
               : paths(data, "paths", 50);
           const projects = [];
           for (const path of requested) {
+            // The launcher may already have opened a project. Stop before
+            // inspecting another catalog on a disconnected response.
+            if (response.destroyed) return;
             let status = "available";
             try {
               const directory = await lstat(path);
@@ -1263,13 +1266,15 @@ export async function startServer(options: ServerOptions = {}) {
                 }
                 if (status === "available") {
                   const info = await stat(join(path, "project.json"));
+                  if (response.destroyed) return;
                   if (info.size > 16 * 1024 * 1024) status = "invalid";
                   else {
-                    migrateProject(
-                      JSON.parse(
-                        await readFile(join(path, "project.json"), "utf8"),
-                      ),
+                    const contents = await readFile(
+                      join(path, "project.json"),
+                      "utf8",
                     );
+                    if (response.destroyed) return;
+                    migrateProject(JSON.parse(contents));
                     await inspectCatalog(join(path, "database.sqlite"));
                   }
                 }
@@ -1286,7 +1291,7 @@ export async function startServer(options: ServerOptions = {}) {
             }
             projects.push({ path, status });
           }
-          json(response, 200, { projects });
+          if (!response.destroyed) json(response, 200, { projects });
           return;
         }
         if (method === "GET" && route === "/api/project") {
@@ -5883,30 +5888,49 @@ export async function startServer(options: ServerOptions = {}) {
         }
         const microPreviewCompositionMatch =
           /^\/api\/compositions\/([^/]+)\/micro-preview$/.exec(route);
-        if (method === "POST" && microPreviewCompositionMatch) {
-          const compositionId = decodeURIComponent(
-            microPreviewCompositionMatch[1]!,
-          );
-          const data = (await body(request)) as Record<string, unknown>;
-          const proposal = await application.microPreview.previewAdjacentScenes(
-            String(data.targetClipId),
-            data.transition as { type: TransitionType; duration: number },
-            compositionId,
-          );
-          json(response, 200, proposal);
-          return;
-        }
         const microPreviewActionMatch =
           /^\/api\/micro-preview\/([^/]+)\/(seek|apply|cancel)$/.exec(route);
-        if (method === "POST" && microPreviewActionMatch) {
-          const previewId = decodeURIComponent(microPreviewActionMatch[1]!);
-          const action = microPreviewActionMatch[2];
+        if (
+          method === "POST" &&
+          (microPreviewCompositionMatch || microPreviewActionMatch)
+        ) {
+          // Older clients can cancel without a body. Project-aware clients
+          // must not reuse a deterministic proposal id in another project.
+          const emptyCancel =
+            microPreviewActionMatch?.[2] === "cancel" &&
+            !request.headers["transfer-encoding"] &&
+            !Number(request.headers["content-length"]);
+          const data: Body = emptyCancel ? {} : await body(request);
+          if (
+            app !== application ||
+            (data.projectId !== undefined &&
+              data.projectId !== application.project.id)
+          )
+            throw new HttpError(
+              409,
+              "The micro-preview belongs to another project.",
+              "microPreview.staleProposal",
+            );
+          if (microPreviewCompositionMatch) {
+            const compositionId = decodeURIComponent(
+              microPreviewCompositionMatch[1]!,
+            );
+            const proposal =
+              await application.microPreview.previewAdjacentScenes(
+                String(data.targetClipId),
+                data.transition as { type: TransitionType; duration: number },
+                compositionId,
+              );
+            json(response, 200, proposal);
+            return;
+          }
+          const previewId = decodeURIComponent(microPreviewActionMatch![1]!);
+          const action = microPreviewActionMatch![2];
           if (action === "cancel") {
             application.microPreview.cancel(previewId);
             json(response, 200, { ok: true });
             return;
           }
-          const data = (await body(request)) as Record<string, unknown>;
           if (action === "seek") {
             const frame = await application.microPreview.seek(
               previewId,

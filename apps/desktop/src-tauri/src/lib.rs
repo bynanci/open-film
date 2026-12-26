@@ -86,13 +86,11 @@ async fn native_runtime_start(
     window: tauri::WebviewWindow,
     app: tauri::AppHandle,
     service: tauri::State<'_, NativeService>,
+    benchmark: tauri::State<'_, NativeBenchmark>,
 ) -> Result<serde_json::Value, String> {
     benchmark_window(&window)?;
-    if cfg!(debug_assertions)
-        && option_env!("OPENFILM_RUNTIME_MANIFEST_SHA256").unwrap_or("unconfigured")
-            == "unconfigured"
-    {
-        return Ok(serde_json::json!({"state":"development"}));
+    if let Some(status) = service.checkout_start(benchmark.enabled()) {
+        return Ok(status);
     }
     let root = app
         .path()

@@ -130,6 +130,19 @@ function strict(value: object, allowed: string[]): void {
     invalid("Unsupported proxy request field.");
 }
 
+function addProtectedSources(project: OpenFilmProject, ids: Set<string>): void {
+  for (const composition of project.timelines) {
+    for (const track of composition.tracks) {
+      for (const clip of track.clips) {
+        ids.add(clip.assetId);
+        if (clip.layout?.secondary) ids.add(clip.layout.secondary.assetId);
+      }
+    }
+    for (const id of graphicSceneAssetIds(composition.graphicScenes ?? []))
+      ids.add(id);
+  }
+}
+
 export class ProxyCacheService {
   readonly store: ProxyCacheStore;
   private fifo: Promise<unknown> = Promise.resolve();
@@ -1019,15 +1032,8 @@ export class ProxyCacheService {
   }
 
   protectedAssets(): Set<string> {
-    const protectedIds = new Set<string>();
-    for (const asset of this.host.catalog.iterateAssetSummaries())
-      if (asset.state.locked) protectedIds.add(asset.id);
-    for (const composition of this.host.project.timelines) {
-      for (const track of composition.tracks)
-        for (const clip of track.clips) protectedIds.add(clip.assetId);
-      for (const id of graphicSceneAssetIds(composition.graphicScenes ?? []))
-        protectedIds.add(id);
-    }
+    const protectedIds = this.host.catalog.lockedAssetIds();
+    addProtectedSources(this.host.project, protectedIds);
     const projectPath = join(this.host.directory, "project.json");
     const info = lstatSync(projectPath);
     if (!info.isFile() || info.isSymbolicLink())
@@ -1053,12 +1059,7 @@ export class ProxyCacheService {
           409,
         );
       const ids = new Set<string>();
-      for (const composition of project.timelines) {
-        for (const track of composition.tracks)
-          for (const clip of track.clips) ids.add(clip.assetId);
-        for (const id of graphicSceneAssetIds(composition.graphicScenes ?? []))
-          ids.add(id);
-      }
+      addProtectedSources(project, ids);
       this.diskProtection = { identity: saved.identity, ids };
     }
     for (const id of this.diskProtection.ids) protectedIds.add(id);
@@ -1365,7 +1366,7 @@ export class ProxyCacheService {
       offset < 0 ||
       !Number.isSafeInteger(limit) ||
       limit < 1 ||
-      limit > 100
+      limit > PROXY_CACHE_LIMITS.pageSize
     )
       invalid("Invalid proxy health page.");
     const inventory = await this.inventory();
@@ -1395,18 +1396,17 @@ export class ProxyCacheService {
         }),
       );
     const entries: ProxyCacheHealth["entries"] = [];
+    const latest = this.host.catalog.latestProxyJobs(
+      assets.map((asset) => asset.id),
+    );
     for (const asset of assets) {
       if (!["video", "audio"].includes(asset.mediaType)) continue;
-      const [job] = this.host.catalog.listJobs({
-        type: "proxy",
-        assetId: asset.id,
-        limit: 1,
-      });
+      const job = latest.get(asset.id);
       let status: ProxyCacheHealth["entries"][number]["status"] =
         job && ["queued", "running", "failed", "cancelled"].includes(job.status)
           ? (job.status as ProxyCacheHealth["entries"][number]["status"])
           : "missing";
-      if (job?.status === "running" && job.proxyCache?.cancelRequestedAt)
+      if (job?.status === "running" && job.cancelRequested)
         status = "cancelling";
       let bytes: number | undefined;
       let verification: "recorded" | "checked" | "unchecked" = "unchecked";

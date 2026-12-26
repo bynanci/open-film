@@ -19,6 +19,7 @@ import {
   PRIMARY_COLOR_IDENTITY,
   resolvePreviewClipGeometry,
   evaluateAudioGain,
+  prepareCompositionFrames,
   resolveCompositionFrame,
   resolveClipFrameRange,
   clipAnimationMaxFrame,
@@ -70,7 +71,7 @@ import {
 } from "../composables/useTimelineEditor";
 import { api } from "../api";
 import Icon from "./Icon.vue";
-import TimelineClip from "./TimelineClip.vue";
+import TimelineBeat from "./TimelineBeat.vue";
 import SourceDetails from "./SourceDetails.vue";
 import PrecisionEditor from "./PrecisionEditor.vue";
 import RecordMonitor from "./RecordMonitor.vue";
@@ -268,8 +269,10 @@ watch(
 );
 const directionPending = computed(() => !!directionReview.value?.hasPending);
 const directionBlocked = computed(() => !!directionReview.value?.blocksEdits);
+const microPreviewApplying = ref(false);
 const historyBusy = computed(
   () =>
+    microPreviewApplying.value ||
     generationImportBusy.value ||
     compositionHistoryBusy.value ||
     compositionTransactionBusy.value ||
@@ -304,6 +307,7 @@ function command(
   referencedAssets: readonly MediaAsset[] = [],
 ) {
   if (
+    microPreviewApplying.value ||
     generationImportBusy.value ||
     directionBlocked.value ||
     graphicAgentBusy.value ||
@@ -336,6 +340,7 @@ async function changeUserPin(
   resolve = false,
 ) {
   if (
+    microPreviewApplying.value ||
     directionBlocked.value ||
     graphicAgentBusy.value ||
     graphicAgentPending.value
@@ -359,6 +364,7 @@ async function commitSource(
   options?: CommitTransactionOptions,
 ) {
   if (
+    microPreviewApplying.value ||
     generationImportBusy.value ||
     directionBlocked.value ||
     graphicAgentBusy.value ||
@@ -381,6 +387,7 @@ function templateCommand(
 }
 const hasPending = computed(
   () =>
+    microPreviewApplying.value ||
     generationImportBusy.value ||
     compositionHasPending.value ||
     pictureGestureActive.value ||
@@ -398,7 +405,7 @@ async function history(direction: "undo" | "redo") {
   return compositionHistory(direction);
 }
 async function flushInputs() {
-  if (focalTransactionPending.value) return false;
+  if (microPreviewApplying.value || focalTransactionPending.value) return false;
   cancelFocal();
   clipTransformOverlay.value?.cancel();
   if (!(await flushComposition())) return false;
@@ -1637,16 +1644,23 @@ watch(
 const selectedBeat = computed(() =>
   state.value?.story.beats.find((beat) => beat.id === selectedBeatId.value),
 );
-const recordResolvedFrame = computed(() => {
+const recordSequence = computed(() => {
   const current = state.value;
-  if (!current || !recordTarget.value) return undefined;
+  if (!current) return undefined;
   try {
-    return resolveCompositionFrame(
+    return prepareCompositionFrames(
       current.composition,
       current.assets,
-      recordFrame.value,
       projectTimebase.value,
     );
+  } catch {
+    return undefined;
+  }
+});
+const recordResolvedFrame = computed(() => {
+  if (!recordTarget.value) return undefined;
+  try {
+    return recordSequence.value?.(recordFrame.value);
   } catch {
     return undefined;
   }
@@ -1902,26 +1916,27 @@ watch(recordLookAvailable, (available) => {
   }
 });
 const groups = computed(() => {
-  const beats = state.value?.story.beats ?? [];
-  const storyClips =
-    state.value?.composition.tracks
-      .filter(
-        (track) =>
-          !(
-            track.timing === "overlay" &&
-            (track.type === "audio" || track.type === "music")
-          ),
-      )
-      .flatMap((track) => track.clips) ?? [];
-  const list = beats.map((beat) => ({
+  const list = (state.value?.story.beats ?? []).map((beat) => ({
     id: beat.id,
     title: beat.title,
     intent: beat.intent,
-    clips: storyClips.filter((clip) => clip.beatId === beat.id),
+    clips: [] as Clip[],
   }));
-  const loose = storyClips.filter(
-    (clip) => !beats.some((beat) => beat.id === clip.beatId),
-  );
+  const byId = new Map(list.map((group) => [group.id, group]));
+  const loose: Clip[] = [];
+  // Keep story order and track order. An unlinked or deleted beat still
+  // belongs in Other moments. Sound beds stay in their own editor.
+  for (const track of state.value?.composition.tracks ?? []) {
+    if (
+      track.timing === "overlay" &&
+      (track.type === "audio" || track.type === "music")
+    )
+      continue;
+    for (const clip of track.clips) {
+      const group = clip.beatId ? byId.get(clip.beatId) : undefined;
+      (group?.clips ?? loose).push(clip);
+    }
+  }
   if (loose.length)
     list.push({
       id: "unassigned",
@@ -1929,7 +1944,10 @@ const groups = computed(() => {
       intent: undefined,
       clips: loose,
     });
-  return list;
+  return list.map((group) => ({
+    ...group,
+    duration: beatDuration(group.clips),
+  }));
 });
 const peers = computed(() => {
   const clip = selectedClip.value;
@@ -2018,11 +2036,14 @@ function name(clip: Clip) {
   );
 }
 function beatDuration(clips: Clip[]) {
-  return clips.length
-    ? Math.max(
-        ...clips.map((clip) => clip.timelineStart + clip.timelineDuration),
-      ) - Math.min(...clips.map((clip) => clip.timelineStart))
-    : 0;
+  if (!clips.length) return 0;
+  let start = Infinity,
+    end = -Infinity;
+  for (const clip of clips) {
+    start = Math.min(start, clip.timelineStart);
+    end = Math.max(end, clip.timelineStart + clip.timelineDuration);
+  }
+  return end - start;
 }
 function chooseClip(clip: Clip, openInspector = true) {
   if (currentPrecision.value?.hasPending || directionBlocked.value) return;
@@ -2587,83 +2608,166 @@ function rollSelected(delta: number) {
   }
 }
 
-const activeMicroPreview = ref<SceneMicroPreviewProposal | null>(null);
-const microPreviewFrame = ref<ResolvedSequenceFrame | null>(null);
+const activeMicroPreview = shallowRef<SceneMicroPreviewProposal | null>(null);
+const microPreviewFrame = shallowRef<ResolvedSequenceFrame | null>(null);
+const microPreviewPosition = computed(() =>
+  microPreviewFrame.value
+    ? Math.min(lastRecordFrame.value, microPreviewFrame.value.frame)
+    : undefined,
+);
 const microPreviewOffset = ref(0);
-const microPreviewBusy = ref(false);
+const microPreviewPhase = ref<"idle" | "starting" | "seeking">("idle");
+const microPreviewBusy = computed(
+  () => microPreviewApplying.value || microPreviewPhase.value !== "idle",
+);
+const microPreviewApplyBlocked = computed(
+  () =>
+    microPreviewBusy.value ||
+    historyBusy.value ||
+    hasPending.value ||
+    status.value !== "saved",
+);
+let microPreviewEpoch = 0;
+let microPreviewScope = 0;
+
+function clearMicroPreview() {
+  microPreviewEpoch++;
+  activeMicroPreview.value = null;
+  microPreviewFrame.value = null;
+  microPreviewOffset.value = 0;
+  microPreviewPhase.value = "idle";
+}
+
+// A hidden inspector invalidates reads, but a submitted edit still owns
+// its acknowledgement until the project, cut or base revision changes.
+function leaveMicroPreviewScope() {
+  microPreviewScope++;
+  microPreviewApplying.value = false;
+  clearMicroPreview();
+}
+watch(
+  [
+    () => props.projectId,
+    () => props.compositionId,
+    () => state.value?.revision,
+  ],
+  leaveMicroPreviewScope,
+  { flush: "sync" },
+);
+onBeforeUnmount(leaveMicroPreviewScope);
+
+watch(
+  [
+    () => props.active,
+    () => props.sourceVersion,
+    selectedClipId,
+    () => selectedClip.value?.transition?.type,
+    () => selectedClip.value?.transition?.duration,
+    inspector,
+    inspectorOpen,
+    editMode,
+  ],
+  clearMicroPreview,
+  { flush: "sync" },
+);
+
+function failMicroPreview(epoch: number, error: unknown) {
+  if (epoch !== microPreviewEpoch) return;
+  clearMicroPreview();
+  reportError(error);
+}
 
 async function startMicroPreview() {
-  if (
-    !selectedClip.value ||
-    !selectedClip.value.transition ||
-    microPreviewBusy.value
-  )
-    return;
-  microPreviewBusy.value = true;
+  const clip = selectedClip.value;
+  if (!props.active || !clip?.transition || microPreviewBusy.value) return;
+  clearMicroPreview();
+  const epoch = microPreviewEpoch;
+  microPreviewPhase.value = "starting";
   try {
     const proposal = await api.previewMicroPreview(props.compositionId, {
-      targetClipId: selectedClip.value.id,
+      projectId: props.projectId,
+      targetClipId: clip.id,
       transition: {
-        type: selectedClip.value.transition.type,
-        duration: selectedClip.value.transition.duration,
+        type: clip.transition.type,
+        duration: clip.transition.duration,
       },
     });
+    if (epoch !== microPreviewEpoch) return;
     activeMicroPreview.value = proposal;
-    microPreviewOffset.value = 0;
-    microPreviewFrame.value = await api.seekMicroPreview(proposal.id, {
-      offsetSeconds: microPreviewOffset.value,
-      compositionId: props.compositionId,
-    });
-  } catch (err) {
-    reportNotice(localizeError(err));
-  } finally {
-    microPreviewBusy.value = false;
+    await seekMicroPreview(0);
+  } catch (error) {
+    failMicroPreview(epoch, error);
   }
 }
 
 async function seekMicroPreview(offset: number) {
-  if (!activeMicroPreview.value || microPreviewBusy.value) return;
-  microPreviewBusy.value = true;
+  const proposal = activeMicroPreview.value;
+  if (!proposal || microPreviewApplying.value || !Number.isFinite(offset))
+    return;
+  // The thumb tracks the latest request, even during the first seek.
+  // Only one read may run at a time. Repeated offsets need no extra read.
+  microPreviewOffset.value = offset;
+  if (microPreviewPhase.value === "seeking") return;
+  const epoch = microPreviewEpoch;
+  microPreviewPhase.value = "seeking";
   try {
-    microPreviewOffset.value = offset;
-    microPreviewFrame.value = await api.seekMicroPreview(
-      activeMicroPreview.value.id,
-      {
-        offsetSeconds: offset,
+    for (;;) {
+      const requested = microPreviewOffset.value;
+      const frame = await api.seekMicroPreview(proposal.id, {
+        offsetSeconds: requested,
+        projectId: props.projectId,
         compositionId: props.compositionId,
-      },
-    );
-  } catch (err) {
-    reportNotice(localizeError(err));
-  } finally {
-    microPreviewBusy.value = false;
+      });
+      if (epoch !== microPreviewEpoch) return;
+      if (requested !== microPreviewOffset.value) continue;
+      microPreviewFrame.value = frame;
+      microPreviewPhase.value = "idle";
+      return;
+    }
+  } catch (error) {
+    failMicroPreview(epoch, error);
   }
 }
 
 async function applyMicroPreview() {
-  if (!activeMicroPreview.value || microPreviewBusy.value) return;
-  microPreviewBusy.value = true;
+  const proposal = activeMicroPreview.value;
+  if (!proposal || !microPreviewFrame.value || microPreviewApplyBlocked.value)
+    return;
+  const scope = microPreviewScope;
+  microPreviewApplying.value = true;
   try {
-    const res = await api.applyMicroPreview(activeMicroPreview.value.id, {
+    const res = await api.applyMicroPreview(proposal.id, {
+      projectId: props.projectId,
       compositionId: props.compositionId,
     });
-    if (res.state) state.value = res.state;
-    activeMicroPreview.value = null;
-    microPreviewFrame.value = null;
+    if (scope !== microPreviewScope) return;
+    if (
+      !res.ok ||
+      !res.state ||
+      res.state.composition.id !== props.compositionId
+    ) {
+      reportNotice("errors.microPreview.staleProposal");
+      return;
+    }
+    state.value = res.state;
+    emit("change", res.state);
     emit("edited");
-  } catch (err) {
-    reportNotice(localizeError(err));
+  } catch (error) {
+    if (scope === microPreviewScope) reportError(error);
   } finally {
-    microPreviewBusy.value = false;
+    if (scope === microPreviewScope) {
+      microPreviewApplying.value = false;
+      clearMicroPreview();
+    }
   }
 }
 
 function cancelMicroPreview() {
-  if (activeMicroPreview.value) {
-    api.cancelMicroPreview(activeMicroPreview.value.id).catch(() => {});
-    activeMicroPreview.value = null;
-    microPreviewFrame.value = null;
-  }
+  if (microPreviewApplying.value) return;
+  const proposal = activeMicroPreview.value;
+  clearMicroPreview();
+  if (proposal)
+    api.cancelMicroPreview(proposal.id, props.projectId).catch(() => {});
 }
 
 const coverageProposal = ref<CoverageProposal | null>(null);
@@ -2715,7 +2819,7 @@ async function proposeCoverage() {
     });
     coverageProposal.value = proposal;
   } catch (err) {
-    reportNotice(localizeError(err));
+    reportError(err);
   } finally {
     coverageBusy.value = false;
   }
@@ -2733,7 +2837,7 @@ async function applyCoverage() {
     coverageProposal.value = null;
     emit("edited");
   } catch (err) {
-    reportNotice(localizeError(err));
+    reportError(err);
   } finally {
     coverageBusy.value = false;
   }
@@ -2749,7 +2853,7 @@ async function analyzeContinuity() {
     const res = await api.previewContinuity(props.compositionId);
     continuityProposal.value = res.proposal;
   } catch (err) {
-    reportNotice(localizeError(err));
+    reportError(err);
   } finally {
     continuityBusy.value = false;
   }
@@ -2776,7 +2880,7 @@ async function applyContinuity() {
     continuityProposal.value = null;
     emit("edited");
   } catch (err) {
-    reportNotice(localizeError(err));
+    reportError(err);
   } finally {
     continuityBusy.value = false;
   }
@@ -2859,7 +2963,7 @@ async function analyzeAssetRhythm(assetId: string) {
     const evidence = await api.analyzeRhythm(assetId);
     return evidence;
   } catch (err) {
-    reportNotice(localizeError(err));
+    reportError(err);
   } finally {
     rhythmBusy.value = false;
   }
@@ -2871,7 +2975,7 @@ async function loadClipRhythmLandmarks(clipId: string) {
     rhythmLandmarks.value = res.landmarks;
     return res.landmarks;
   } catch (err) {
-    reportNotice(localizeError(err));
+    reportError(err);
   }
 }
 
@@ -2895,7 +2999,7 @@ async function proposeRhythmSnap(
     rhythmProposal.value = proposal;
     return proposal;
   } catch (err) {
-    reportNotice(localizeError(err));
+    reportError(err);
   } finally {
     rhythmBusy.value = false;
   }
@@ -2916,7 +3020,7 @@ async function acceptRhythmSnap(
     emit("edited");
     return res.proposal;
   } catch (err) {
-    reportNotice(localizeError(err));
+    reportError(err);
   } finally {
     rhythmBusy.value = false;
   }
@@ -2974,7 +3078,10 @@ function configurePlayer() {
     evaluateAudioGain(clip.audioAutomation, 0, clip.timelineDuration);
 }
 
-async function navigateToTime(time: number): Promise<boolean> {
+async function navigateToTime(
+  time: number,
+  preferredClipId?: string,
+): Promise<boolean> {
   const projectId = props.projectId;
   const compositionId = props.compositionId;
   if (!Number.isFinite(time) || time < 0 || !(await flush())) return false;
@@ -2986,11 +3093,17 @@ async function navigateToTime(time: number): Promise<boolean> {
     .filter((track) => track.type === "video" || track.type === "overlay")
     .sort((a, b) => Number(isPictureOverlay(a)) - Number(isPictureOverlay(b)))
     .flatMap((track) => track.clips);
-  const coveringClip = visualClips.find(
-    (item) =>
-      time >= item.timelineStart &&
-      time < item.timelineStart + item.timelineDuration,
-  );
+  const preferred = preferredClipId
+    ? visualClips.find((item) => item.id === preferredClipId)
+    : undefined;
+  if (preferredClipId && (!preferred || !props.active)) return false;
+  const coveringClip =
+    preferred ??
+    visualClips.find(
+      (item) =>
+        time >= item.timelineStart &&
+        time < item.timelineStart + item.timelineDuration,
+    );
   if (!coveringClip && composition.graphicScenes?.length)
     return previewGraphicAtTime(time);
   if (!visualClips.length) return false;
@@ -5937,73 +6050,25 @@ onBeforeUnmount(() => {
             tabindex="0"
             :aria-label="t('editor.beats.timeline')"
           >
-            <section
+            <TimelineBeat
               v-for="(group, index) in groups"
               :key="group.id"
-              class="editor-beat"
-              :class="{
-                selected: selectedBeatId === group.id,
-                'editor-beat-empty': !group.clips.length,
-              }"
-              :aria-label="t('editor.beats.beatLabel', { title: group.title })"
-            >
-              <button
-                class="editor-beat-heading"
-                :title="group.title"
-                :aria-label="
-                  t('editor.beats.editLabel', { title: group.title })
-                "
-                @click="chooseBeat(group.id)"
-              >
-                <span class="editor-beat-number">{{
-                  formatNumber(index + 1, { minimumIntegerDigits: 2 })
-                }}</span
-                ><span class="editor-beat-copy"
-                  ><strong>{{ group.title }}</strong
-                  ><small :title="group.intent">{{
-                    group.intent || t("editor.beats.intentHint")
-                  }}</small></span
-                ><span class="editor-beat-time"
-                  >{{ duration(beatDuration(group.clips))
-                  }}<small>{{
-                    t(
-                      "editor.beats.clipCount",
-                      { count: formatNumber(group.clips.length) },
-                      group.clips.length,
-                    )
-                  }}</small></span
-                >
-              </button>
-              <div
-                class="editor-clip-lane"
-                role="group"
-                :aria-label="
-                  t('editor.beats.clipsLabel', { title: group.title })
-                "
-              >
-                <TimelineClip
-                  v-for="clip in group.clips"
-                  :key="clip.id"
-                  :clip="clip"
-                  :selected="selectedClipId === clip.id"
-                  :asset-name="assetMap.get(clip.assetId)?.name"
-                  :thumbnail-src="
-                    assetMap.get(clip.assetId)?.thumbnailUri
-                      ? thumbnailUrl(clip.assetId)
-                      : undefined
-                  "
-                  :media-type="assetMap.get(clip.assetId)?.mediaType"
-                  :source-status="sourceStatuses?.[clip.assetId]?.status"
-                  @select="chooseClip"
-                  @drag-start="startClipDrag"
-                  @drag-end="endClipDrag"
-                  @drop="drop"
-                />
-                <p v-if="!group.clips.length" class="editor-note">
-                  {{ t("editor.beats.empty") }}
-                </p>
-              </div>
-            </section>
+              :group="group"
+              :index="index"
+              :selected="selectedBeatId === group.id"
+              :selected-clip-id="
+                selectedClip && group.clips.includes(selectedClip)
+                  ? selectedClipId
+                  : undefined
+              "
+              :asset-map="assetMap"
+              :source-statuses="sourceStatuses"
+              @choose-beat="chooseBeat"
+              @select="chooseClip"
+              @drag-start="startClipDrag"
+              @drag-end="endClipDrag"
+              @drop="drop"
+            />
             <section
               class="editor-caption-lane"
               :aria-label="t('editor.captions.timeline')"
@@ -6541,24 +6606,51 @@ onBeforeUnmount(() => {
                     <button
                       v-if="activeMicroPreview"
                       class="editor-button secondary"
-                      :disabled="microPreviewBusy"
+                      :disabled="microPreviewApplyBlocked"
                       @click="applyMicroPreview"
                     >
-                      ✓ Apply
+                      {{ t("editor.clip.applyTransition") }}
                     </button>
                     <button
                       v-if="activeMicroPreview"
                       class="editor-button danger"
-                      :disabled="microPreviewBusy"
+                      :disabled="microPreviewApplying"
                       @click="cancelMicroPreview"
                     >
-                      ✕ Cancel
+                      {{ t("editor.cancel") }}
                     </button>
                   </div>
                   <div v-if="activeMicroPreview" class="editor-field">
+                    <div
+                      v-if="microPreviewPosition !== undefined"
+                      class="transition-picture"
+                      :aria-busy="microPreviewPhase === 'seeking'"
+                    >
+                      <RecordMonitor
+                        :key="activeMicroPreview.id"
+                        :project-id="projectId"
+                        :composition="activeMicroPreview.ephemeralComposition"
+                        :assets="state.assets"
+                        :revision="state.revision"
+                        :settings="projectSettings"
+                        :source-statuses="sourceStatuses"
+                        :source-version="sourceVersion"
+                        :caption-track-id="captionTrackId"
+                        :active="active"
+                        :preview-frame="microPreviewPosition"
+                      />
+                      <time :aria-label="t('editor.monitor.timecode')">{{
+                        formatSequenceTimecode(
+                          microPreviewPosition,
+                          projectTimebase,
+                        )
+                      }}</time>
+                    </div>
                     <input
                       type="range"
                       min="0"
+                      :aria-label="t('editor.clip.microPreview')"
+                      :disabled="microPreviewApplying"
                       :max="activeMicroPreview.previewDuration"
                       step="0.01"
                       :value="microPreviewOffset"

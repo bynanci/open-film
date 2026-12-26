@@ -81,6 +81,59 @@ describe("workstation QA evidence contract", () => {
     );
   });
 
+  it.each([
+    ["windows-installer", "win32", "linux"],
+    ["macos-installer", "darwin", "win32"],
+    ["linux-installer", "linux", "darwin"],
+  ] as const)(
+    "binds a passing %s gate to the tested platform and delivery inputs",
+    (id, platform, wrongPlatform) => {
+      const record = createWorkstationQaRecord(sha);
+      record.environment.platform = platform;
+      const inputs = [
+        "installer",
+        "installer-archive",
+        "candidate-receipt",
+        "runtime-manifest",
+      ].map((kind, index) => ({
+        label: kind,
+        kind,
+        sha256: String(index + 1).repeat(64),
+      }));
+      record.gates[id] = {
+        status: "passed",
+        completedAt: record.createdAt,
+        inputs,
+        observations: [
+          {
+            check: "Clean install",
+            status: "pass",
+            actual: "Fixture observation",
+            evidence: ["installer.log"],
+          },
+        ],
+      };
+      expect(validateWorkstationQaRecord(record)).toEqual([]);
+      record.environment.platform = wrongPlatform;
+      expect(validateWorkstationQaRecord(record)).toContain(
+        `gates.${id} requires environment.platform ${platform}`,
+      );
+      record.environment.platform = platform;
+      for (const input of inputs) {
+        record.gates[id].inputs = inputs.filter(
+          (item) => item.kind !== input.kind,
+        );
+        expect(validateWorkstationQaRecord(record)).toContain(
+          `gates.${id} requires a SHA-256 for ${input.kind}`,
+        );
+        record.gates[id].inputs!.push({ label: input.label, kind: input.kind });
+        expect(validateWorkstationQaRecord(record)).toContain(
+          `gates.${id} requires a SHA-256 for ${input.kind}`,
+        );
+      }
+    },
+  );
+
   it("requires positive evidence before a gate can pass", () => {
     const record = createWorkstationQaRecord(sha);
     record.gates["4k"] = {

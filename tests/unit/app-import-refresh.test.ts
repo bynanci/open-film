@@ -21,6 +21,7 @@ const names = [
   "importStarted",
   "refreshInitialJobs",
   "refreshJobs",
+  "publishJobs",
   "pollJobs",
   "transitionedImportCompletion",
   "publishImportCompletion",

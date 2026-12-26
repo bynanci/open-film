@@ -53,6 +53,8 @@ const emit = defineEmits<{
   recoverAnalysis: [job: Job, input: AnalysisRecoveryInput];
 }>();
 const { t } = useI18n();
+const transcriptProjectId = props.projectId;
+const transcriptAssetId = props.asset.id;
 const {
   state,
   status,
@@ -69,7 +71,9 @@ const {
   downloadDraft,
   restore: restoreTranscript,
   reconcile,
-} = useTranscriptEditor(props.projectId, props.asset.id, () => emit("changed"));
+} = useTranscriptEditor(transcriptProjectId, transcriptAssetId, () =>
+  emit("changed"),
+);
 const root = ref<HTMLElement | null>(null);
 const player = ref<HTMLMediaElement | null>(null);
 const textarea = ref<HTMLTextAreaElement | null>(null);
@@ -131,6 +135,8 @@ const revisionOffset = ref(0);
 const revisionTotal = ref(0);
 const revisionSelection = ref("");
 const providers = shallowRef<IntelligenceProviders>();
+const historyOpen = ref(false);
+const transcriptionOpen = ref(false);
 // App owns the project-scoped snapshot and its guarded activity poll.
 const jobs = computed(() => props.jobs ?? []);
 const language = ref<"auto" | "zh" | "en" | "ja">("auto");
@@ -140,9 +146,9 @@ const discardConfirmation = ref(false);
 const pending = ref(false);
 let polling: ReturnType<typeof setTimeout> | undefined;
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
+let searchRead: AbortController | undefined;
 let searchGeneration = 0;
-let ancillaryGeneration = 0;
-const observedCompletedTranscriptions = new Set<string>();
+let searchComposing = false;
 let completedRefresh: Promise<void> | undefined;
 const searchContext = shallowRef<{
   query: string;
@@ -232,6 +238,14 @@ const transcriptionJobs = computed(() =>
     (job) => job.assetId === props.asset.id && job.type === "transcribe",
   ),
 );
+// The initial source read already includes jobs completed before this editor
+// opened. Re-reading for those jobs can hide a failed load or reset the page.
+// Jobs that finish during recovery still need reconciliation afterwards.
+const observedCompletedTranscriptions = new Set(
+  transcriptionJobs.value
+    .filter((job) => job.status === "completed")
+    .map((job) => job.id),
+);
 function time(value: number) {
   const ms = Math.round(Math.max(0, Number.isFinite(value) ? value : 0) * 1000);
   return `${String(Math.floor(ms / 60000)).padStart(2, "0")}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}.${String(ms % 1000).padStart(3, "0")}`;
@@ -278,29 +292,67 @@ async function selectTool(value: "glossary" | "suggestions") {
     return;
   tool.value = value;
 }
-async function updateAncillary() {
-  const stamp = ++ancillaryGeneration;
-  const capturedRevisionOffset = revisionOffset.value;
-  const current = () =>
-    !disposed &&
-    stamp === ancillaryGeneration &&
-    capturedRevisionOffset === revisionOffset.value;
-  try {
-    const [providerState, revisionState] = await Promise.all([
-      api.intelligenceProviders(),
-      api.transcriptRevisions(props.asset.id, capturedRevisionOffset),
-    ]);
-    if (!current()) return;
-    providers.value = providerState;
-    revisions.value = revisionState.revisions;
-    revisionTotal.value = revisionState.total;
-    await refreshCompletedTranscriptions();
-  } catch (cause) {
-    if (current()) localError.value = cause;
+// Read each disclosure when opened, then keep it current on the regular poll.
+// Discard late results and errors after closing, changing source or paginating.
+function panelRefresh<T>(
+  visible: () => boolean,
+  read: () => Promise<T>,
+  publish: (value?: T) => void,
+) {
+  let generation = 0;
+  let reading = false;
+  const owner = () => (ownsEditor() && visible() ? sourceKey.value : null);
+  async function refresh(background = false) {
+    if (!owner() || (background && reading)) return;
+    const stamp = ++generation;
+    reading = true;
+    const current = () => stamp === generation && owner() !== null;
+    try {
+      const result = await read();
+      if (current()) publish(result);
+    } catch (cause) {
+      if (current()) localError.value = cause;
+    } finally {
+      if (stamp === generation) reading = false;
+    }
   }
+  watch(
+    owner,
+    (key, previous) => {
+      generation++;
+      reading = false;
+      if (previous) publish();
+      if (key) void refresh();
+    },
+    { flush: "sync" },
+  );
+  return refresh;
+}
+const refreshProviders = panelRefresh(
+  () => transcriptionOpen.value,
+  () => api.intelligenceProviders(),
+  (value) => {
+    providers.value = value;
+  },
+);
+const refreshRevisions = panelRefresh(
+  () => historyOpen.value && !!state.value?.document,
+  () => api.transcriptRevisions(transcriptAssetId, revisionOffset.value),
+  (value) => {
+    revisions.value = value?.revisions ?? [];
+    revisionTotal.value = value?.total ?? 0;
+  },
+);
+async function updateAncillary() {
+  // Job retries and draft reconciliation must run even with both panels closed.
+  await Promise.all([
+    refreshCompletedTranscriptions(),
+    refreshProviders(),
+    refreshRevisions(),
+  ]);
 }
 async function refreshCompletedTranscriptions() {
-  if (disposed) return;
+  if (!ownsTranscript()) return;
   if (completedRefresh) return completedRefresh;
   if (status.value === "loading") return;
   const completed = transcriptionJobs.value.filter(
@@ -330,7 +382,10 @@ async function refreshCompletedTranscriptions() {
   }
 }
 async function poll() {
-  await updateAncillary();
+  // A slow disclosure must not hold up completion retries or the other panel.
+  void refreshProviders(true);
+  void refreshRevisions(true);
+  await refreshCompletedTranscriptions();
   if (!disposed) polling = setTimeout(() => void poll(), 1200);
 }
 function seek(value: number) {
@@ -343,8 +398,12 @@ function seek(value: number) {
   );
   playhead.value = player.value.currentTime;
 }
-async function select(segment: TranscriptSegment, edit = false) {
-  if (!(await flushTranscript())) return;
+async function select(
+  segment: TranscriptSegment,
+  edit = false,
+  current?: () => boolean,
+) {
+  if (!(await flushTranscript()) || (current && !current())) return;
   selectedId.value = segment.id;
   text.value = segment.text;
   editing.value = edit;
@@ -409,29 +468,87 @@ async function split(cursor = false) {
       splitTime: playhead.value,
     });
 }
-async function find() {
+function ownsTranscript() {
+  return (
+    !disposed &&
+    props.projectId === transcriptProjectId &&
+    props.asset.id === transcriptAssetId
+  );
+}
+function ownsEditor() {
+  return props.active && ownsTranscript();
+}
+function stopSearch() {
+  // The save queue has its own lifetime. Only cancel the read-only search.
+  searchGeneration++;
   clearTimeout(searchTimer);
-  const stamp = ++searchGeneration,
+  searchTimer = undefined;
+  searchRead?.abort();
+  searchRead = undefined;
+  searchBusy.value = false;
+}
+function scheduleSearch() {
+  if (!ownsEditor() || !query.value || searchComposing) return;
+  searchBusy.value = true;
+  searchTimer = setTimeout(() => void find(), 250);
+}
+function setSearchComposition(active: boolean) {
+  if (searchComposing === active) return;
+  searchComposing = active;
+  // An earlier keystroke's timer can expire while an IME candidate is open.
+  if (active) stopSearch();
+  else if (!searchIsCurrent.value) scheduleSearch();
+}
+function searchInsertedText(event: Event) {
+  // v-model has already scheduled the query. Keep its composition handling
+  // and the typing debounce, but consume a complete insertion immediately.
+  const { inputType, data, isComposing } = event as InputEvent;
+  if (searchTimer === undefined || searchComposing || isComposing) return;
+  if (
+    inputType === "insertFromPaste" ||
+    inputType === "insertFromDrop" ||
+    (inputType === "insertText" && data && Array.from(data).length > 1)
+  )
+    void find();
+}
+function readMatches(
+  text: string,
+  sensitive: boolean,
+  offset: number,
+  limit: number,
+) {
+  searchRead = new AbortController();
+  return api.transcriptSearch(
+    transcriptAssetId,
+    text,
+    sensitive,
+    offset,
+    limit,
+    searchRead.signal,
+  );
+}
+function finishSearch(stamp: number) {
+  if (stamp !== searchGeneration) return;
+  searchRead = undefined;
+  searchBusy.value = false;
+}
+async function find() {
+  stopSearch();
+  if (!ownsEditor() || searchComposing) return;
+  const stamp = searchGeneration,
     requestedQuery = query.value,
     requestedCase = caseSensitive.value;
   if (!requestedQuery) {
     searchContext.value = undefined;
     search.value = undefined;
     matchIndex.value = 0;
-    searchBusy.value = false;
     return;
   }
-  if (!(await flushTranscript()) || stamp !== searchGeneration) return;
-  const revision = state.value?.revision;
   searchBusy.value = true;
   try {
-    const found = await api.transcriptSearch(
-      props.asset.id,
-      requestedQuery,
-      requestedCase,
-      0,
-      100,
-    );
+    if (!(await flushTranscript()) || stamp !== searchGeneration) return;
+    const revision = state.value?.revision;
+    const found = await readMatches(requestedQuery, requestedCase, 0, 100);
     if (
       disposed ||
       stamp !== searchGeneration ||
@@ -451,11 +568,16 @@ async function find() {
   } catch (cause) {
     if (stamp === searchGeneration) localError.value = cause;
   } finally {
-    if (stamp === searchGeneration) searchBusy.value = false;
+    finishSearch(stamp);
   }
 }
 async function seekMatch(direction: number) {
-  if (!searchIsCurrent.value || searchBusy.value || !searchContext.value)
+  if (
+    !ownsEditor() ||
+    !searchIsCurrent.value ||
+    searchBusy.value ||
+    !searchContext.value
+  )
     return;
   const stamp = searchGeneration,
     context = { ...searchContext.value };
@@ -476,8 +598,7 @@ async function seekMatch(direction: number) {
           : Math.floor(Math.max(0, found.totalSegments - 1) / found.limit) *
             found.limit;
       if (offset !== found.offset)
-        found = await api.transcriptSearch(
-          props.asset.id,
+        found = await readMatches(
           context.query,
           context.caseSensitive,
           offset,
@@ -492,8 +613,7 @@ async function seekMatch(direction: number) {
           ? found.offset + found.limit
           : 0;
       if (offset !== found.offset)
-        found = await api.transcriptSearch(
-          props.asset.id,
+        found = await readMatches(
           context.query,
           context.caseSensitive,
           offset,
@@ -520,11 +640,11 @@ async function seekMatch(direction: number) {
     const segment = state.value?.document?.segments.find(
       (item) => item.id === match.segmentId,
     );
-    if (segment && current()) await select(segment);
+    if (segment && current()) await select(segment, false, current);
   } catch (cause) {
     if (current()) localError.value = cause;
   } finally {
-    if (stamp === searchGeneration) searchBusy.value = false;
+    finishSearch(stamp);
   }
 }
 async function replace(all: boolean) {
@@ -811,15 +931,19 @@ function keyboard(event: KeyboardEvent) {
   }
 }
 watch(
-  [query, caseSensitive, () => state.value?.revision],
+  [
+    query,
+    caseSensitive,
+    () => state.value?.revision,
+    sourceKey,
+    () => props.projectId,
+  ],
   () => {
-    searchGeneration++;
+    stopSearch();
     searchContext.value = undefined;
     search.value = undefined;
     matchIndex.value = 0;
-    searchBusy.value = !!query.value;
-    clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => void find(), 250);
+    scheduleSearch();
   },
   { flush: "sync" },
 );
@@ -837,6 +961,10 @@ watch(
   () => state.value?.document?.segments,
   (segments) => {
     if (!segments?.length) {
+      if (!state.value?.document) {
+        historyOpen.value = false;
+        searchComposing = false;
+      }
       selectedId.value = "";
       text.value = "";
       return;
@@ -858,8 +986,13 @@ watch([jobs, status], () => void refreshCompletedTranscriptions());
 watch(
   () => props.active,
   (active) => {
-    if (!active) player.value?.pause();
+    if (!active) {
+      searchComposing = false;
+      stopSearch();
+      player.value?.pause();
+    } else if (!searchIsCurrent.value) scheduleSearch();
   },
+  { flush: "sync" },
 );
 onMounted(() => {
   window.addEventListener("keydown", keyboard);
@@ -868,7 +1001,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   disposed = true;
   clearTimeout(polling);
-  clearTimeout(searchTimer);
+  stopSearch();
   window.removeEventListener("keydown", keyboard);
   player.value?.pause();
 });
@@ -1026,7 +1159,11 @@ onBeforeUnmount(() => {
                   v-model="query"
                   type="search"
                   :placeholder="t('transcript.searchPlaceholder')"
-                  maxlength="20000" /></label
+                  maxlength="20000"
+                  @input="searchInsertedText"
+                  @compositionstart="setSearchComposition(true)"
+                  @compositionend="setSearchComposition(false)"
+                  @change="setSearchComposition(false)" /></label
               ><label class="editor-field"
                 >{{ t("transcript.replacement")
                 }}<input v-model="replacement" maxlength="20000"
@@ -1254,7 +1391,12 @@ onBeforeUnmount(() => {
                 {{ t("transcript.remember") }}
               </button>
             </div>
-            <details class="transcript-history">
+            <details
+              class="transcript-history"
+              @toggle="
+                historyOpen = ($event.currentTarget as HTMLDetailsElement).open
+              "
+            >
               <summary>{{ t("transcript.revision") }}</summary>
               <label class="editor-field"
                 >{{ t("transcript.revision")
@@ -1294,6 +1436,7 @@ onBeforeUnmount(() => {
                 :disabled="
                   busy ||
                   !revisionSelection ||
+                  !revisions.some((item) => item.id === revisionSelection) ||
                   revisionSelection === state.revision
                 "
                 @click="restore(revisionSelection)"
@@ -1306,7 +1449,7 @@ onBeforeUnmount(() => {
                   :disabled="busy || revisionOffset === 0"
                   @click="
                     revisionOffset = Math.max(0, revisionOffset - 100);
-                    updateAncillary();
+                    refreshRevisions();
                   "
                 >
                   {{ t("transcript.previousPage") }}</button
@@ -1321,7 +1464,7 @@ onBeforeUnmount(() => {
                   :disabled="busy || revisionOffset + 100 >= revisionTotal"
                   @click="
                     revisionOffset += 100;
-                    updateAncillary();
+                    refreshRevisions();
                   "
                 >
                   {{ t("transcript.nextPage") }}
@@ -1336,7 +1479,14 @@ onBeforeUnmount(() => {
             <p>{{ t("transcript.transcribeHint") }}</p>
           </div>
           <p v-else role="status">{{ t("transcript.loading") }}</p>
-          <details class="transcript-transcribe" :open="!state?.document">
+          <details
+            class="transcript-transcribe"
+            :open="!state?.document && (!!state || status !== 'loading')"
+            @toggle="
+              transcriptionOpen = ($event.currentTarget as HTMLDetailsElement)
+                .open
+            "
+          >
             <summary>
               {{
                 t(

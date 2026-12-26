@@ -61,6 +61,13 @@ type Draft = {
   visualDirection: string;
 };
 interface AppState {
+  busy: string;
+  loading: boolean;
+  connected: boolean;
+  recentProjects: { path: string; status: string }[];
+  changeWorkspace: () => Promise<void>;
+  openProject: (path: string) => Promise<void>;
+  boot: () => Promise<void>;
   beatDraft: Draft;
   beatDirty: boolean;
   selectedAssetId: string;
@@ -149,9 +156,20 @@ function compile(
   return module.exports.default!;
 }
 
-async function fixture(initialStart?: () => Promise<unknown>) {
-  let activeProject: SavedProject | null = savedProject();
-  let activePath: string | null = "/synthetic/project.openfilm";
+const recentPath = "/synthetic/project.openfilm";
+async function fixture(
+  initialStart?: () => Promise<unknown>,
+  recents?: "open" | "launcher",
+) {
+  let activeProject: SavedProject | null =
+    recents === "launcher" ? null : savedProject();
+  let activePath: string | null = activeProject ? recentPath : null;
+  const checks: {
+    paths: string[];
+    signal?: AbortSignal;
+    finish: (status: string) => void;
+    fail: (error: Error) => void;
+  }[] = [];
   let failed = false;
   let closeRequest = false;
   let failStart = false;
@@ -168,7 +186,12 @@ async function fixture(initialStart?: () => Promise<unknown>) {
     state: {},
     metadata: {},
   };
-  const post = vi.fn(async (_path: string, input: { path: string }) => {
+  const post = vi.fn(async (path: string, input: { path: string }) => {
+    if (path === "/project/close") {
+      activeProject = null;
+      activePath = null;
+      return;
+    }
     activeProject = savedProject();
     activePath = input.path;
   });
@@ -200,7 +223,20 @@ async function fixture(initialStart?: () => Promise<unknown>) {
         : { assets: [structuredClone(asset)], total: 1 },
     jobs: async () => ({ jobs: [] }),
     mediaStatus: async () => ({ assets: [], libraries: [] }),
-    projectAvailability: async () => ({ projects: [] }),
+    projectAvailability: (paths: string[], signal?: AbortSignal) =>
+      new Promise((resolve, reject) => {
+        if (!recents) {
+          resolve({ projects: [] });
+          return;
+        }
+        checks.push({
+          paths,
+          ...(signal ? { signal } : {}),
+          finish: (status) =>
+            resolve({ projects: paths.map((path) => ({ path, status })) }),
+          fail: reject,
+        });
+      }),
     previewScenePlan: vi.fn(async () => ({
       plan: {
         story: {
@@ -239,6 +275,24 @@ async function fixture(initialStart?: () => Promise<unknown>) {
   Object.assign(browser, { __TAURI_INTERNALS__: { invoke } });
   vi.stubGlobal("window", browser);
   const storage = new Map<string, string>();
+  if (recents)
+    storage.set(
+      "openfilm.recentProjects.v1",
+      JSON.stringify([
+        {
+          path: recentPath,
+          title: "Saved",
+          openedAt: "2026-12-01",
+          status: "missing",
+        },
+        {
+          path: "/other.openfilm",
+          title: "Other",
+          openedAt: "2026-11-20",
+          status: "available",
+        },
+      ]),
+    );
   vi.stubGlobal("localStorage", {
     getItem: (key: string) => storage.get(key) ?? null,
     setItem: (key: string, value: string) => storage.set(key, value),
@@ -252,7 +306,19 @@ async function fixture(initialStart?: () => Promise<unknown>) {
   });
   vi.stubGlobal("clearInterval", (id: number) => ticks.delete(id));
   const noop = () => {};
+  const afterFrames = vi.fn((_kind: string) => noop);
   const i18n = { "vue-i18n": { useI18n: () => ({ t: (key: string) => key }) } };
+  const Launcher =
+    recents &&
+    compile(
+      "apps/desktop/src/components/AppLauncher.vue",
+      {
+        ...i18n,
+        "../preferences": { preferences: { defaultFilmLocale: "en-US" } },
+        "../i18n": { supportedLocales: [], formatDate: String },
+      },
+      true,
+    );
   const planners: PlannerState[] = [];
   const Planner = compile(
     "apps/desktop/src/components/ScenePlanner.vue",
@@ -293,7 +359,7 @@ async function fixture(initialStart?: () => Promise<unknown>) {
       },
       "./api": { api, post, patch, thumbnailUrl: String, previewUrl: String },
       "./nativeBenchmark": {
-        nativeBenchmark: { afterFrames: () => noop, record: noop },
+        nativeBenchmark: { afterFrames, record: noop },
       },
       "./garden-lighting": { startGardenLighting: () => noop },
       "./activity-jobs": activityJobs,
@@ -311,6 +377,17 @@ async function fixture(initialStart?: () => Promise<unknown>) {
     const owner = vue.getCurrentInstance() as Owner;
     if (!owners.includes(owner)) owners.push(owner);
     const state = owner.setupState;
+    if (Launcher && !state.project)
+      return vue.h(Launcher, {
+        busy: !!state.busy || state.loading,
+        connected: state.connected,
+        recent: state.recentProjects,
+        defaultRoot: "",
+        templates: [],
+        native: true,
+        onOpen: state.openProject,
+        onRetry: state.boot,
+      });
     return state.scenePlannerOpen && state.project
       ? vue.h(Planner, {
           ref: (value: unknown) => {
@@ -361,6 +438,13 @@ async function fixture(initialStart?: () => Promise<unknown>) {
       return owners.at(-1)!;
     },
     owners,
+    checks,
+    afterFrames,
+    recentRows: () =>
+      flatten(mounted.root).filter(
+        (node) => node.props.class === "recent-project-row",
+      ),
+    click,
     planners,
     api,
     patch,
@@ -427,6 +511,81 @@ async function fixture(initialStart?: () => Promise<unknown>) {
     },
   };
 }
+
+describe("mounted recent project checks", () => {
+  it("reaches library readiness without inspecting other catalogs and releases the launcher on close", async () => {
+    const h = await fixture(undefined, "open");
+    expect(h.checks).toHaveLength(0);
+    expect(h.afterFrames.mock.calls.map(([kind]) => kind)).toContain(
+      "library-ready",
+    );
+    void h.current.setupState.changeWorkspace();
+    await settle();
+    expect(h.post).toHaveBeenCalledWith("/project/close");
+    expect(h.recentRows()[0]?.props.disabled).toBe(false);
+    expect(h.checks[0]?.paths).toEqual([recentPath, "/other.openfilm"]);
+    expect(
+      h.current.setupState.recentProjects.map((item) => item.status),
+    ).toEqual(["unchecked", "unchecked"]);
+    h.checks[0]!.finish("missing");
+    await settle();
+    expect(h.current.setupState.recentProjects[0]?.status).toBe("missing");
+  });
+
+  it("opens an unchecked row while welcome is usable and drops an old answer after reopening the launcher", async () => {
+    const h = await fixture(undefined, "launcher");
+    expect(h.recentRows()[0]?.props.disabled).toBe(false);
+    expect(h.afterFrames.mock.calls.map(([kind]) => kind)).toContain(
+      "welcome-ready",
+    );
+    const first = h.checks[0]!;
+    await h.click(h.recentRows()[0]);
+    expect(h.post).toHaveBeenCalledWith("/project/open", { path: recentPath });
+    expect(h.current.setupState.project?.id).toBe("project");
+    expect(first.signal?.aborted).toBe(true);
+    expect(h.current.setupState.recentProjects[0]?.status).toBe("available");
+    void h.current.setupState.changeWorkspace();
+    await settle();
+    expect(h.recentRows()[0]?.props.disabled).toBe(false);
+    h.checks[1]!.finish("inaccessible");
+    await settle();
+    first.finish("available");
+    await settle();
+    expect(h.current.setupState.recentProjects[0]?.status).toBe("inaccessible");
+  });
+
+  it("keeps failed availability optional and ignores late retry and unmount results", async () => {
+    const h = await fixture(undefined, "launcher");
+    const state = h.current.setupState;
+    void state.boot();
+    await settle();
+    expect(h.checks[0]!.signal?.aborted).toBe(true);
+    h.checks[0]!.finish("invalid");
+    h.checks[1]!.fail(new Error("Unavailable share"));
+    await settle();
+    expect(state.recentProjects[0]?.status).toBe("unchecked");
+    expect(h.recentRows()[0]?.props.disabled).toBe(false);
+    void state.boot();
+    await settle();
+    const last = h.checks[2]!;
+    h.unmount();
+    expect(last.signal?.aborted).toBe(true);
+    last.finish("missing");
+    await settle();
+    expect(state.recentProjects[0]?.status).toBe("unchecked");
+  });
+
+  it("still uses the authoritative open endpoint when a path was reported available", async () => {
+    const h = await fixture(undefined, "launcher");
+    h.checks[0]!.finish("available");
+    await settle();
+    h.post.mockRejectedValueOnce(new Error("Catalog moved"));
+    await h.click(h.recentRows()[0]);
+    expect(h.post).toHaveBeenCalledWith("/project/open", { path: recentPath });
+    expect(h.current.setupState.project).toBeNull();
+    expect(h.recentRows()[0]?.props.disabled).toBe(false);
+  });
+});
 
 describe("native recovery retains actual App local draft owners", () => {
   it("mounts when the host has no matchMedia implementation", async () => {

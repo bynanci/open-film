@@ -113,4 +113,13 @@ describe("StoryPlan Core Contract", () => {
       }),
     ).toThrow(/transition must be/i);
   });
+
+  it("rejects duplicate scene keys that would overwrite a replay mapping", () => {
+    expect(() =>
+      validateStoryPlan({
+        ...validPlan,
+        scenes: [validPlan.scenes[0], validPlan.scenes[0]],
+      }),
+    ).toThrow(/scene IDs must be unique/i);
+  });
 });

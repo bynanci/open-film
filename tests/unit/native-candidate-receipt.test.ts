@@ -7,8 +7,11 @@ import {
   digest,
   pinFile,
   readEvidence,
+  validateIdentity,
   validateObservation,
+  validateTarget,
   type CandidateIdentity,
+  type CandidateTarget,
   type FinalBytes,
   type Observation,
 } from "../../scripts/native/receipt-contract.js";
@@ -57,6 +60,58 @@ const target = {
   abi: "msvc",
 } as const;
 const identity = { candidateSha: "a".repeat(40), target } as CandidateIdentity;
+it.each([
+  { platform: ["win32"] },
+  { architecture: ["arm64"], triple: "aarch64-pc-windows-msvc" },
+  { abi: "    " },
+  { abi: "msvc\n" },
+])("rejects malformed candidate target %j", (mutation) => {
+  expect(() => validateTarget({ ...target, ...mutation })).toThrow();
+});
+it.each([
+  [target, ["exe", "msi"], "dmg"],
+  [
+    {
+      platform: "darwin",
+      architecture: "arm64",
+      triple: "aarch64-apple-darwin",
+      abi: "macOS 14",
+    },
+    ["dmg"],
+    "deb",
+  ],
+  [
+    {
+      platform: "linux",
+      architecture: "x64",
+      triple: "x86_64-unknown-linux-gnu",
+      abi: "glibc",
+    },
+    ["deb", "rpm", "AppImage"],
+    "exe",
+  ],
+] as const)(
+  "binds the entire installer inventory to %j",
+  (platformTarget: CandidateTarget, formats, foreign) => {
+    const pin = (path: string) => ({ path, size: 1, sha256: "d".repeat(64) });
+    const candidate: CandidateIdentity = {
+      schemaVersion: 1,
+      kind: "native-candidate-identity",
+      disposition: "incomplete",
+      distributionApproved: false,
+      candidateSha: identity.candidateSha,
+      target: platformTarget,
+      runtimeRoot: "runtime",
+      runtimeManifest: pin("runtime/runtime-manifest.json"),
+      shell: pin("shell"),
+      installers: formats.map((ext) => pin(`bundle/installer.${ext}`)),
+      automaticUpdates: false,
+    };
+    expect(() => validateIdentity(candidate)).not.toThrow();
+    candidate.installers.push(pin(`bundle/foreign.${foreign}`));
+    expect(() => validateIdentity(candidate)).toThrow(/installer/i);
+  },
+);
 const final = {
   candidateIdentitySha256: "b".repeat(64),
   artifactsSha256: "c".repeat(64),
@@ -141,6 +196,8 @@ it("requires an independent review of every exact pinned subject", () => {
     { disposition: "pending" },
     { observationMode: "fixture" },
     { subjects: [] },
+    { raw: subjects },
+    { raw: [{ ...subjects[0], path: "copied-trust.json" }] },
     { reviewer: "" },
     { finalArtifactsSha256: "e".repeat(64) },
   ])

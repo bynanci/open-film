@@ -15,6 +15,7 @@ const props = defineProps<{
   busy: boolean;
 }>();
 const emit = defineEmits<{
+  editNarration: [beatId: string];
   download: [file: { kind: "script" | "cues"; json: string }];
 }>();
 const { t } = useI18n();
@@ -91,6 +92,10 @@ function timeRead() {
     elapsed.value = Math.round(performance.now() - started.value);
     started.value = undefined;
   }
+}
+function editLine() {
+  if (!line.value || props.busy || started.value !== undefined) return;
+  emit("editNarration", line.value.beatId);
 }
 function save(kind: "script" | "cues") {
   if (!reading.value || props.busy) return;
@@ -196,6 +201,14 @@ function save(kind: "script" | "cues") {
           )
         }}</span>
       </p>
+      <button
+        type="button"
+        data-testid="reading-edit"
+        :disabled="busy || started !== undefined"
+        @click="editLine"
+      >
+        {{ t("storytelling.voice.edit") }}
+      </button>
       <p class="meta">{{ t("storytelling.voice.privacy") }}</p>
       <div class="controls">
         <button

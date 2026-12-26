@@ -1233,9 +1233,11 @@ export const api = {
     caseSensitive = false,
     offset = 0,
     limit = 100,
+    signal?: AbortSignal,
   ) =>
     request<TranscriptSearchState>(
       `/assets/${encodeURIComponent(assetId)}/transcript/search?${new URLSearchParams({ query, caseSensitive: String(caseSensitive), offset: String(offset), limit: String(limit) })}`,
+      { signal },
     ),
   transcriptRevisions: (assetId: string, offset = 0, limit = 100) =>
     request<{
@@ -1340,13 +1342,13 @@ export const api = {
       `/review/jobs/${encodeURIComponent(jobId)}/batches/${index}/${action}`,
     ),
   workspace: () => request<WorkspaceInfo>("/workspace"),
-  projectAvailability: (paths: string[]) =>
+  projectAvailability: (paths: string[], signal?: AbortSignal) =>
     post<{
       projects: {
         path: string;
         status: "available" | "missing" | "invalid" | "inaccessible";
       }[];
-    }>("/projects/availability", { paths }),
+    }>("/projects/availability", { paths }, signal),
   createProject: (input: CreateFilmInput) =>
     post<{ project: OpenFilmProject; path: string }>("/project/create", input),
   updateProjectTimebase: async (
@@ -1636,13 +1638,13 @@ export const api = {
     request<{ project: OpenFilmProject | null; path: string | null }>(
       "/project",
     ),
-  assets: (params: URLSearchParams) =>
+  assets: (params: URLSearchParams, signal?: AbortSignal) =>
     request<{
       assets: MediaAsset[];
       total: number;
       nextCursor?: string | null;
       summary: { total: number; images: number; videos: number; audio: number };
-    }>(`/assets?${params}`),
+    }>(`/assets?${params}`, { signal }),
   jobs: (signal?: AbortSignal) =>
     request<JobsState>("/jobs", { ...(signal ? { signal } : {}) }),
   silenceCreate: (
@@ -2195,6 +2197,7 @@ export const api = {
   previewMicroPreview: (
     id: string,
     body: {
+      projectId: string;
       targetClipId: string;
       transition: { type: TransitionType; duration: number };
     },
@@ -2205,21 +2208,24 @@ export const api = {
     ),
   seekMicroPreview: (
     previewId: string,
-    body: { offsetSeconds: number; compositionId?: string },
+    body: { projectId: string; offsetSeconds: number; compositionId: string },
   ) =>
     post<ResolvedSequenceFrame>(
       `/micro-preview/${encodeURIComponent(previewId)}/seek`,
       body,
     ),
-  applyMicroPreview: (previewId: string, body?: { compositionId?: string }) =>
+  applyMicroPreview: (
+    previewId: string,
+    body: { projectId: string; compositionId: string },
+  ) =>
     post<{ ok: boolean; state?: EditorState }>(
       `/micro-preview/${encodeURIComponent(previewId)}/apply`,
-      body ?? {},
+      body,
     ),
-  cancelMicroPreview: (previewId: string) =>
+  cancelMicroPreview: (previewId: string, projectId: string) =>
     post<{ ok: boolean }>(
       `/micro-preview/${encodeURIComponent(previewId)}/cancel`,
-      {},
+      { projectId },
     ),
   analyzeRhythm: (
     assetId: string,

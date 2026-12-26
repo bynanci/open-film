@@ -2259,6 +2259,14 @@ button.editor-beat-heading:hover {
 .timeline-editor.timeline-editor-contained .editor-clip {
   min-height: 5.5rem;
   height: 5.5rem;
+  /* Fixed clip geometry keeps keyboard targets and the scroll range intact
+     while the browser skips painting distant thumbnails and labels. */
+  content-visibility: auto;
+  transition: none;
+}
+
+.timeline-editor.timeline-editor-contained .editor-clip:hover {
+  transform: none;
 }
 
 .timeline-editor-contained .editor-clip-meta {

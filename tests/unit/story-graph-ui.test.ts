@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createRequire } from "node:module";
-import { beatTimelineDuration } from "../../apps/desktop/src/duration";
+import { indexBeatTimeline } from "../../apps/desktop/src/duration";
 import type {
   Composition,
   GraphViewState,
@@ -146,7 +146,7 @@ describe("Phase M9A: Story Graph & Perspectives UI Integration", () => {
         }),
       },
       "../duration": {
-        beatTimelineDuration,
+        indexBeatTimeline,
         durationStatus: () => "good",
       },
       "../i18n": {

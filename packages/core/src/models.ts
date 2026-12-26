@@ -615,6 +615,8 @@ export interface OpenFilmProject {
   filmSettings?: FilmSettings;
   sceneScriptReviewReceipts?: SceneScriptReviewReceipt[];
   sceneDirectionReceipts?: SceneDirectionReceipt[];
+  /** Ordinary StoryPlan adoptions, persisted atomically with each rough cut. */
+  storyPlanReceipts?: import("./story-plan.js").StoryPlanReceipt[];
   /** Idempotency receipts for explicitly accepted silence edits. */
   silenceApplyReceipts?: SilenceApplyReceiptV1[];
   continuityReceipts?: import("./continuity.js").ContinuityReceipt[];

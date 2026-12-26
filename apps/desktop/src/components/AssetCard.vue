@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { whenThumbnailNear } from "../thumbnail-viewport";
 import { useI18n } from "vue-i18n";
 import type { MediaAsset } from "@openfilm/core";
 import { thumbnailUrl, type SourceStatus } from "../api";
@@ -20,6 +21,20 @@ defineEmits<{
   toggle: [asset: MediaAsset, key: "favorite" | "rejected" | "locked"];
 }>();
 const failed = ref(false);
+const imageButton = ref<HTMLButtonElement>();
+const nearby = ref(false);
+let stopWaiting: (() => void) | undefined;
+onMounted(() => {
+  if (imageButton.value)
+    stopWaiting = whenThumbnailNear(
+      imageButton.value,
+      () => {
+        nearby.value = true;
+      },
+      props.choice,
+    );
+});
+onBeforeUnmount(() => stopWaiting?.());
 const previewAspect = computed(() => {
   const dimensions = props.asset.dimensions;
   if (!dimensions || dimensions.width <= 0 || dimensions.height <= 0) return 1;
@@ -70,6 +85,7 @@ watch(
     }"
   >
     <button
+      ref="imageButton"
       class="asset-image-button"
       :style="previewStyle"
       :aria-label="
@@ -84,8 +100,9 @@ watch(
       <img
         v-if="asset.thumbnailUri && !failed"
         crossorigin="anonymous"
-        :src="thumbnailUrl(asset.id)"
-        :alt="asset.name"
+        :src="nearby ? thumbnailUrl(asset.id) : undefined"
+        :alt="nearby ? asset.name : ''"
+        decoding="async"
         loading="lazy"
         @error="failed = true"
       />

@@ -65,6 +65,7 @@ const precisionFactory = component<{
   hasSourceDuration: Ref<boolean>;
   analysisBusy: Ref<boolean>;
   playhead: Ref<number>;
+  hoverPreview: Ref<boolean>;
   trimIn: Ref<number>;
   trimOut: Ref<number>;
   marksStale: Ref<boolean>;
@@ -111,6 +112,7 @@ const precisionFactory = component<{
   "hasSourceDuration",
   "analysisBusy",
   "playhead",
+  "hoverPreview",
   "trimIn",
   "trimOut",
   "marksStale",
@@ -199,6 +201,8 @@ async function precision(
   });
   vi.stubGlobal("document", document);
   const unmountCallbacks: Array<() => void> = [];
+  const frames = new Map<number, () => void>();
+  let frameId = 0;
   const response = deferred<unknown>();
   const state: IntelligenceState = {
     sourceHash: "hash",
@@ -263,10 +267,10 @@ async function precision(
       useI18n: () => ({ t: String, te: () => false }),
       onMounted: (callback: () => void) => callback(),
       onBeforeUnmount: (stop: () => void) => unmountCallbacks.push(stop),
-      cancelAnimationFrame: () => {},
+      cancelAnimationFrame: (id: number) => frames.delete(id),
       requestAnimationFrame: (cb: () => void) => {
-        cb();
-        return 1;
+        frames.set(++frameId, cb);
+        return frameId;
       },
       window: new EventTarget(),
       document,
@@ -294,6 +298,7 @@ async function precision(
     request,
     emit,
     unmount,
+    frames,
     document,
   };
 }
@@ -1255,6 +1260,55 @@ describe("Precision navigation retains in-flight mutation submissions", () => {
       expect(bypassedTime).toBe(3.01);
       expect(child.instance.snapResult.value).toBeUndefined();
     });
+
+    function pointer(clientX: number, pointerId = 1) {
+      return {
+        clientX,
+        pointerId,
+        preventDefault: vi.fn(),
+        stopPropagation: vi.fn(),
+      } as unknown as PointerEvent;
+    }
+    function surface() {
+      return {
+        getBoundingClientRect: () => ({ left: 0, width: 800 }),
+        clientWidth: 800,
+        hasPointerCapture: () => true,
+        setPointerCapture: vi.fn(),
+        releasePointerCapture: vi.fn(),
+      } as unknown as HTMLElement;
+    }
+    it("displays the latest staged trim when the pointer is released before the next repaint", async () => {
+      const { instance, props, frames } = await precision();
+      instance.surface.value = surface();
+      instance.startDrag(pointer(0), "in");
+      instance.movePointer(pointer(200));
+      instance.movePointer(pointer(400));
+      expect(frames.size).toBe(1);
+      expect(instance.playhead.value).toBe(0);
+      instance.finishDrag(pointer(400));
+      expect(frames.size).toBe(0);
+      expect(instance.trimIn.value).toBe(5);
+      expect(instance.playhead.value).toBe(5);
+      expect(props.commit).not.toHaveBeenCalled();
+    });
+
+    it.each(["switch", "unmount", "begin trim"])(
+      "drops a pending hover before %s",
+      async (reason) => {
+        const { instance, props, frames, unmount } = await precision();
+        instance.surface.value = surface();
+        instance.hoverPreview.value = true;
+        instance.movePointer(pointer(300));
+        expect(frames.size).toBe(1);
+        if (reason === "switch") props.asset = { ...props.asset, id: "other" };
+        if (reason === "unmount") unmount();
+        if (reason === "begin trim") instance.startDrag(pointer(0), "in");
+        await vue.nextTick();
+        expect(frames.size).toBe(0);
+        expect(props.commit).not.toHaveBeenCalled();
+      },
+    );
 
     it("respects drag movement threshold and cancels active drag on Escape", async () => {
       const child = await precision();

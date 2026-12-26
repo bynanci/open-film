@@ -80,6 +80,7 @@ function preparationBoundary(members: VerifiedManifestMember[]) {
   };
   const prepared = new Error("Stop at the persistence boundary");
   const boundary = {
+    withProjectWrite: vi.fn((write: () => unknown) => write()),
     multiSource: {
       getVerifiedManifest: vi.fn(() => structuredClone(manifest)),
       getExpectedManifest: vi.fn(() => structuredClone(expected)),
@@ -136,6 +137,7 @@ describe("source analysis preparation at the Catalog boundary", () => {
       expect(boundary.getAsset.mock.calls.length).toBe(0);
       expect(boundary.countAssets).not.toHaveBeenCalled();
       expect(boundary.listAssets).not.toHaveBeenCalled();
+      expect(boundary.withProjectWrite).not.toHaveBeenCalled();
       expect(boundary.multiSource.getAnalysisRun).not.toHaveBeenCalled();
       expect(boundary.multiSource.createAnalysisRun).not.toHaveBeenCalled();
       expect(boundary.saveJob).not.toHaveBeenCalled();
@@ -150,6 +152,7 @@ describe("source analysis preparation at the Catalog boundary", () => {
       })).reverse(),
     );
     await expect(service.createRun(request)).rejects.toBe(prepared);
+    expect(boundary.withProjectWrite).toHaveBeenCalledTimes(1);
     const run = boundary.multiSource.createAnalysisRun.mock.calls[0]![0];
     expect(run.inputBindingIds).toHaveLength(50_000);
     expect(run.inputBindingIds[0]).toBe("binding:00000");

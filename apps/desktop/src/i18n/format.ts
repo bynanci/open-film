@@ -13,12 +13,29 @@ export function formatDuration(
   return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}${fraction ? `.${fraction}` : ""}`;
 }
 
+// The clip rail and the library repeat these two shapes for each card.
+// Keep custom formatting independent and the cache bounded by UI locales.
+const numbers = new Map<UiLocale, Intl.NumberFormat>();
+const indices = new Map<UiLocale, Intl.NumberFormat>();
+
 export function localizedNumber(
   value: number,
   locale: UiLocale,
   options?: Intl.NumberFormatOptions,
 ): string {
-  return new Intl.NumberFormat(intlLocale(locale), options).format(value);
+  const cache = !options
+    ? numbers
+    : options.minimumIntegerDigits === 2 &&
+        Object.keys(options).length === 1 &&
+        Object.getPrototypeOf(options) === Object.prototype
+      ? indices
+      : undefined;
+  let formatter = cache?.get(locale);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(intlLocale(locale), options);
+    cache?.set(locale, formatter);
+  }
+  return formatter.format(value);
 }
 
 export function localizedDate(

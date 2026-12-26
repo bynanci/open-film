@@ -196,6 +196,61 @@ it.each(cases)(
   },
 );
 
+it.each([
+  [
+    process.platform === "win32" ? "node.exe/codec.dll" : "node/codec.so",
+    "other",
+  ],
+  ["codec", "codec/sidecar"],
+  ["codec/sidecar", "codec"],
+  ["Codecs/one", "codecs/two"],
+  ["codecs/one", "Codecs/ONE"],
+  ["a".repeat(237), "other"],
+])(
+  "rejects conflicting or oversized support paths %s and %s before staging",
+  async (first, second) => {
+    const f = await fixture();
+    for (const [tool, destination] of [
+      ["ffmpeg", first],
+      ["ffprobe", second],
+    ] as const) {
+      f.inputs.tools[tool].supportFiles = [
+        {
+          ...f.inputs.tools.node,
+          id: "codec",
+          executable: false,
+          destination,
+        },
+      ];
+    }
+    await expect(inspectRuntimeInputs(f.inputs)).rejects.toThrow(
+      /path|destination|duplicate/i,
+    );
+    await expect(
+      stageRuntime(f.inputs, f.output, f.repository),
+    ).rejects.toThrow(/path|destination|duplicate/i);
+    await expect(lstat(f.parent)).rejects.toMatchObject({ code: "ENOENT" });
+  },
+);
+
+it("allows different support files to share a directory across tool owners", async () => {
+  const f = await fixture();
+  for (const tool of ["ffmpeg", "ffprobe"] as const) {
+    f.inputs.tools[tool].supportFiles = [
+      {
+        ...f.inputs.tools.node,
+        id: "codec",
+        executable: false,
+        destination: `codecs/${tool}`,
+      },
+    ];
+  }
+  const report = await inspectRuntimeInputs(f.inputs);
+  expect(report.files.map(({ id }) => id)).toEqual(
+    expect.arrayContaining(["tool:ffmpeg:codec", "tool:ffprobe:codec"]),
+  );
+});
+
 it("admits matching host header pins only to the existing missing LICENSE gate", async () => {
   const f = await fixture();
   const report = await inspectRuntimeInputs(f.inputs);

@@ -239,6 +239,21 @@ describe("Collect Media portable packages", () => {
     );
     const baseline = await fixture.app.exportMp4(fixture.compositionId);
     const baselineFrames = await decodedVideoFrames(baseline.path);
+    // A current-film handoff must not carry local replay data for other cuts.
+    fixture.app.project.stories.push({
+      id: "another-story",
+      title: "Unselected",
+      beats: [
+        {
+          id: "private-beat",
+          title: "Other",
+          selectedAssetIds: [fixture.unused.id],
+        },
+      ],
+    });
+    const { plan: other } = fixture.app.storyPlan.previewPlan("another-story");
+    fixture.app.storyPlan.acceptPlan(other.storyId, other);
+    expect(fixture.app.project.storyPlanReceipts).toHaveLength(1);
 
     const scope = {
       scope: "current-film" as const,
@@ -350,9 +365,13 @@ describe("Collect Media portable packages", () => {
     ).toBe(false);
     expect(JSON.stringify(manifest)).not.toContain(fixture.external);
     expect(manifestBytes.toString("utf8")).not.toContain("file://");
-    expect(
-      await readFile(join(extracted, "project.json"), "utf8"),
-    ).not.toContain(fixture.external);
+    const portableProject = await readFile(
+      join(extracted, "project.json"),
+      "utf8",
+    );
+    expect(portableProject).not.toContain(fixture.external);
+    expect(JSON.parse(portableProject)).not.toHaveProperty("storyPlanReceipts");
+    expect(portableProject).not.toContain(other.id);
     expect(
       (await readFile(join(extracted, "database.sqlite"))).toString("latin1"),
     ).not.toContain(fixture.external);

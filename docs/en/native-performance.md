@@ -2,9 +2,9 @@
 
 This runner measures a checkout-built **native Tauri app**, not Chromium/Vite.
 It does not certify an installer, actual screen presentation, real-media decode,
-or leak freedom. Actual workstation execution remains a manual gate. This cloud
-environment has no display or workstation connection; no workstation timings or
-memory results have been recorded here.
+or leak freedom. Actual workstation execution remains a manual gate. The Linux
+virtual-display measurements below describe a checkout build with a prestarted
+service and generated footage.
 
 ## Prepare on the workstation
 
@@ -23,9 +23,20 @@ Build the release binary with the same Rust/Node/tool versions on both revisions
 ```sh
 pnpm install --frozen-lockfile
 pnpm build
-cargo build --release --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
+cargo build --release --locked --features native-benchmark --manifest-path apps/desktop/src-tauri/Cargo.toml
 pnpm exec tsx scripts/native-benchmark/create-fixture.ts /absolute/new-fixture
 ```
+
+Build the frontend before Cargo. The opt-in `native-benchmark` feature enables
+`tauri/custom-protocol` to embed the UI. Leave Vite stopped during the measurement.
+Run this checkout binary through the runner below. It starts and owns the local
+service on port 4310 before launching the shell.
+
+The release shell uses that service only in a benchmark build with a valid
+event file and run ID, when no runtime manifest was configured at build time.
+A configured runtime always goes through manifest verification. Ordinary release
+builds still require the installed runtime. Keep benchmark builds separate from
+installer artifacts.
 
 The executable is `apps/desktop/src-tauri/target/release/openfilm-desktop` on
 Linux/macOS, or `openfilm-desktop.exe` on Windows. Launch the actual executable,
@@ -52,13 +63,13 @@ use `/` or escaped `\\`). Do not commit this file or personal paths.
 ```json
 {
   "candidateSha": "FULL_40_CHARACTER_GIT_SHA",
-  "label": "candidate-retained-1",
+  "label": "candidate-soak-1h",
   "environmentKind": "workstation",
   "executable": "/absolute/open-film/apps/desktop/src-tauri/target/release/openfilm-desktop",
   "serverScript": "/absolute/open-film/dist/server/index.mjs",
   "fixtureManifest": "/absolute/new-fixture/fixture-manifest.json",
   "project": "/absolute/new-fixture/benchmark.openfilm",
-  "outputDirectory": "/absolute/evidence/candidate-retained-1",
+  "outputDirectory": "/absolute/evidence/candidate-soak-1h",
   "durationSeconds": 3600,
   "intervalSeconds": 5,
   "startupTimeoutSeconds": 60,
@@ -67,6 +78,18 @@ use `/` or escaped `\\`). Do not commit this file or personal paths.
   "display": { "width": 1440, "height": 900, "scale": 1 }
 }
 ```
+
+The example measures the one-hour soak. For each short trial, change the
+label and output directory and set `durationSeconds` to 30.
+
+Set the initial workspace to Library for each project run. The app remembers
+the last workspace by project ID, which is the same across verified fixture
+copies. With a persistent QA profile, return to Library before closing each
+trial, including the warm-up. Alternatively, use a fresh isolated QA data
+profile every time and declare the shared warm caches separately. Keep the
+same policy for all revisions. A restored Edit view cannot satisfy the Library
+startup checkpoint or a timed navigation into Edit. Preserve any failed
+readiness attempt separately and repeat the series under consistent conditions.
 
 Close previous native apps/services first. Port 4310 must be free. The runner
 starts its own built Node service, waits for that process's readiness event and
@@ -178,19 +201,24 @@ Then run one hour per revision with the same declared action schedule:
 | 40–50   | Scroll both rail axes; preview the same source, stop playback; verify keyboard/undo/save/reopen as applicable. |
 | 50–60   | Return to the original selected clip, stop playback and idle for recovery.                                     |
 
-Record phase boundaries in another terminal:
+Run each command in another terminal at the matching minute of the one-hour
+collection. Use the active soak directory for that revision. Minute zero
+corresponds to the first UI-ready checkpoint observed by the runner.
 
 ```sh
-pnpm exec tsx scripts/native-benchmark/run.ts mark /absolute/evidence/candidate-retained-1 idle
-pnpm exec tsx scripts/native-benchmark/run.ts mark /absolute/evidence/candidate-retained-1 editing
-pnpm exec tsx scripts/native-benchmark/run.ts mark /absolute/evidence/candidate-retained-1 revisit
-pnpm exec tsx scripts/native-benchmark/run.ts mark /absolute/evidence/candidate-retained-1 idle-recovery
+# Minutes 0, 10, 20, 40 and 50, respectively
+pnpm exec tsx scripts/native-benchmark/run.ts mark /absolute/evidence/candidate-soak-1h idle
+pnpm exec tsx scripts/native-benchmark/run.ts mark /absolute/evidence/candidate-soak-1h editing
+pnpm exec tsx scripts/native-benchmark/run.ts mark /absolute/evidence/candidate-soak-1h revisit
+pnpm exec tsx scripts/native-benchmark/run.ts mark /absolute/evidence/candidate-soak-1h playback
+pnpm exec tsx scripts/native-benchmark/run.ts mark /absolute/evidence/candidate-soak-1h idle-recovery
 ```
 
-These are operator markers, not proof that the actions occurred. Keep action
-counts/observations alongside raw evidence. The runner does not mutate the film,
-force GC, automate arbitrary UI actions, kill the app on timeout or discard
-edits. Ctrl+C stops monitoring and records interruption. Close a live app
+The `playback` marker covers the 40–50 minute interaction block, including
+scrolling, preview, keyboard editing and save/reopen. These wall-clock markers
+record operator declarations. Keep actual action counts and observations alongside
+raw evidence. The runner does not mutate the film, force GC, automate arbitrary
+UI actions, kill the app on timeout or discard edits. Ctrl+C stops monitoring and records interruption. Close a live app
 normally afterward. The runner stays as a supervisor after collection, keeps
 the service available, then stops its own service when the native process exits.
 Repeated Ctrl+C during that wait still protects the app; do not kill the runner
@@ -274,6 +302,23 @@ whose collection starts before the first UI-ready checkpoint are labeled
 samples can be missed, and an app that reaches UI readiness before its first
 sample may have zero startup samples. The service is prestarted, so packaged
 startup and cold OS startup are not measured.
+
+The monotonic sampling clock starts with the first sample. Each subsequent
+deadline stays on that grid, so collection and file writes consume part of the
+interval. If work takes too long, the runner skips elapsed slots and resumes at
+the next deadline. A late wake-up records a single observation in the current slot.
+
+The optional `report.json` field `memoryCadence` describes the persisted
+`memory.jsonl` rows across startup and post-ready sampling. `targetIntervalMs`
+is the requested period. `observedIntervals` counts consecutive start-to-start
+gaps, one fewer than the sample count when rows exist. `minIntervalMs`,
+`meanIntervalMs` and `maxIntervalMs` summarize those gaps and appear only with
+at least two samples. `missedIntervals` counts empty slots between the first
+and last recorded start. It excludes unobserved time before or after that range.
+Check these numbers against the raw monotonic `elapsedMs` values and each
+sample's `collectionMs`. Keep older reports without this field distinct and use
+the same runner revision for comparisons.
+
 Linux collection brackets its memory reads with two process enumerations.
 Rooted membership, PID creation identity or parent changes make aggregates
 partial/unavailable with no value. New unrelated processes do not invalidate a
@@ -305,6 +350,32 @@ The report distinguishes completion, missing Edit scenario, interruption, app
 exit and failure; none is a workstation QA `passed` certificate. Keep evidence
 immutable once cited.
 The strict [workstation QA 1.0.0 contract](workstation-qa.md) remains unchanged.
+
+## Linux virtual display on 2026-12-26
+
+The checkout at `b90c6a22a80682fcc4043d0ba4e79347f12a0157` ran the generated
+2,000-asset, 500-clip project under WebKitGTK 2.52.6 on Debian 13, Xvfb at
+1440 × 900 and scale 1. The release build used the explicit benchmark feature.
+Each 30-second trial had a fresh QA profile and a warm shared cache. The OS
+cache was uncontrolled. These results predate the dependency updates.
+
+| Measurement            |  Run 1 |  Run 2 |  Run 3 | Median |
+| ---------------------- | -----: | -----: | -----: | -----: |
+| Library ready, ms      |   2928 |   3926 |   4853 |   3926 |
+| Edit ready, ms         |   1474 |   1879 |   2737 |   1879 |
+| Peak combined PSS, MiB | 485.79 | 479.73 | 478.20 | 479.73 |
+
+One initial attempt restored Edit and never reached Library. A fresh profile
+resolved that precondition. The excluded warm-up had one partial memory sample.
+All 23 retained samples were complete. All three retained runs opened the saved
+cut and closed both processes normally, including the service acknowledgement.
+Right moved to the next source on all three runs. In run 2 the captured label
+still showed that source 1.3 seconds after Left. The other two runs showed the
+original source again. Audio hardware was unavailable.
+
+The spread warrants further measurement. These short trials do not establish a
+speedup, installed cold startup, interactive 4K performance or long-session
+memory stability.
 
 ## Current validation state
 

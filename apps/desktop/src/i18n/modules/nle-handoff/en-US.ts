@@ -1,6 +1,7 @@
 export default {
   storytelling: {
     voice: {
+      edit: "Edit this line in the outline",
       show: "Rehearse narration and get a cue sheet",
       hide: "Close rehearsal",
       loading: "Preparing the saved narration…",

@@ -171,48 +171,38 @@ export function resolveCompositionFrame(
   frame: number,
   timebase: ProjectTimebaseV1,
 ): ResolvedSequenceFrame {
-  const time = sequenceTimeAt(frame, timebase);
+  return prepareCompositionFrames(composition, assets, timebase)(frame);
+}
+
+interface PreparedLayer {
+  trackId: string;
+  trackIndex: number;
+  clipIndex: number;
+  clip: Clip;
+  asset: MediaAsset;
+  next?: Clip;
+  range: ReturnType<typeof resolveClipFrameRange>;
+  displayed: ReturnType<typeof resolveClipFrameRange>;
+  source: ReturnType<typeof resolveClipSourceRange>;
+  visible: boolean;
+  canHear: boolean;
+}
+
+/** Validate a complete saved snapshot once for repeated playback or seeks.
+ * The resolver retains input references. Rebuild it when the cut, assets or
+ * timebase change. It never retains a resolved frame or a playback cursor.
+ */
+export function prepareCompositionFrames(
+  composition: Composition,
+  assets: readonly MediaAsset[],
+  timebase: ProjectTimebaseV1,
+): (frame: number) => ResolvedSequenceFrame {
+  timebaseRate(timebase);
+  const layers: PreparedLayer[] = [];
+  const dips: Clip[] = [];
   finite(composition.duration, "Composition duration", true);
   const assetMap = new Map(assets.map((asset) => [asset.id, asset]));
   const primaryIndex = primaryTrackIndex(composition);
-  const visual: ResolvedSequenceClip[] = [];
-  const audible: ResolvedSequenceClip[] = [];
-  let primary: ResolvedSequenceClip | undefined;
-  let transitionOverlay:
-    { color: "black" | "white"; opacity: number } | undefined;
-
-  const primaryTrack = composition.tracks[primaryIndex];
-  if (primaryTrack) {
-    for (const clip of primaryTrack.clips) {
-      if (
-        clip.transition &&
-        (clip.transition.type === "dip-to-black" ||
-          clip.transition.type === "dip-to-white")
-      ) {
-        const T = clip.timelineStart;
-        const D = clip.transition.duration;
-        if (time >= T && time < T + D) {
-          const delta = time - T;
-          const half = D / 2;
-          const rawAlpha =
-            half > 0 ? (delta < half ? delta / half : (D - delta) / half) : 0;
-          const clamped = Math.max(0, Math.min(1, rawAlpha));
-          const opacity =
-            Math.abs(clamped - 1.0) < 1e-6
-              ? 1.0
-              : Math.abs(clamped) < 1e-6
-                ? 0.0
-                : clamped;
-          transitionOverlay = {
-            color: clip.transition.type === "dip-to-black" ? "black" : "white",
-            opacity,
-          };
-          break;
-        }
-      }
-    }
-  }
-
   const hasSolo = composition.tracks.some((t) => t.solo === true);
 
   for (const [trackIndex, track] of composition.tracks.entries()) {
@@ -251,10 +241,7 @@ export function resolveCompositionFrame(
         throw new Error(
           `Clip ${clip.id} references missing asset ${clip.assetId}`,
         );
-      const { sourceIn, sourceOut, speed } = resolveClipSourceRange(
-        clip,
-        asset,
-      );
+      const source = resolveClipSourceRange(clip, asset);
       const isVisual =
         track.type !== "audio" &&
         track.type !== "music" &&
@@ -290,20 +277,85 @@ export function resolveCompositionFrame(
               timebase,
             )
           : range;
-      const active = frame >= range.startFrame && frame < range.endFrame;
-      const visualActive =
-        isVisual &&
-        track.visible !== false &&
-        frame >= displayed.startFrame &&
-        frame < displayed.endFrame;
-      const probe = asset.metadata["openfilm.ffprobe"] as
-        { streams?: { codec_type?: string }[] } | undefined;
       const volume = clip.transform?.volume ?? 1;
       finite(volume, "Volume");
+      if (
+        trackIndex === primaryIndex &&
+        clip.transition &&
+        (clip.transition.type === "dip-to-black" ||
+          clip.transition.type === "dip-to-white")
+      )
+        dips.push(clip);
+      layers.push({
+        trackId: track.id,
+        trackIndex,
+        clipIndex,
+        clip,
+        asset,
+        next,
+        range,
+        displayed,
+        source,
+        visible: isVisual && track.visible !== false,
+        canHear: !isMuted && volume > 0,
+      });
+    }
+  }
+  return (frame) => {
+    const time = sequenceTimeAt(frame, timebase);
+    const visual: ResolvedSequenceClip[] = [];
+    const audible: ResolvedSequenceClip[] = [];
+    let primary: ResolvedSequenceClip | undefined;
+    let transitionOverlay:
+      { color: "black" | "white"; opacity: number } | undefined;
+
+    for (const clip of dips) {
+      if (clip.transition) {
+        const T = clip.timelineStart;
+        const D = clip.transition.duration;
+        if (time >= T && time < T + D) {
+          const delta = time - T;
+          const half = D / 2;
+          const rawAlpha =
+            half > 0 ? (delta < half ? delta / half : (D - delta) / half) : 0;
+          const clamped = Math.max(0, Math.min(1, rawAlpha));
+          const opacity =
+            Math.abs(clamped - 1.0) < 1e-6
+              ? 1.0
+              : Math.abs(clamped) < 1e-6
+                ? 0.0
+                : clamped;
+          transitionOverlay = {
+            color: clip.transition.type === "dip-to-black" ? "black" : "white",
+            opacity,
+          };
+          break;
+        }
+      }
+    }
+    // Plain numeric bounds skip inactive layers without touching reactive
+    // clips, reading stream metadata, sorting or allocating per-frame maps.
+    for (const layer of layers) {
+      if (frame < layer.range.startFrame || frame >= layer.displayed.endFrame)
+        continue;
+      const {
+        trackId,
+        trackIndex,
+        clipIndex,
+        clip,
+        asset,
+        next,
+        range,
+        displayed,
+        source,
+      } = layer;
+      const active = frame < range.endFrame;
+      const visualActive = layer.visible;
+      const probe = asset.metadata["openfilm.ffprobe"] as
+        { streams?: { codec_type?: string }[] } | undefined;
       const audibleActive =
         active &&
-        !isMuted &&
-        volume > 0 &&
+        layer.canHear &&
         (asset.mediaType === "audio" ||
           Boolean(
             probe?.streams?.some((stream) => stream.codec_type === "audio"),
@@ -311,7 +363,7 @@ export function resolveCompositionFrame(
       if (!visualActive && !audibleActive) continue;
       const frameTime = resolveClipFrameTimeFromRange(
         clip,
-        { sourceIn, sourceOut, speed },
+        source,
         frame,
         timebase,
         range.startFrame,
@@ -336,7 +388,7 @@ export function resolveCompositionFrame(
         rotation: visualState.rotation,
       };
       const resolved: ResolvedSequenceClip = {
-        trackId: track.id,
+        trackId,
         trackIndex,
         clipIndex,
         clip,
@@ -376,6 +428,6 @@ export function resolveCompositionFrame(
         }
       }
     }
-  }
-  return { frame, time, primary, visual, audible, transitionOverlay };
+    return { frame, time, primary, visual, audible, transitionOverlay };
+  };
 }

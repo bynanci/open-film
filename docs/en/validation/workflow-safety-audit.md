@@ -2,6 +2,23 @@
 
 [OpenFilm #172](https://github.com/bynanci/open-film/issues/172) · 2026-12-12 UTC · [main `0c50424b`](https://github.com/bynanci/open-film/commit/0c50424b8003c45ef5785de6838e81ea0dbe9187)
 
+## 2026-12-26 修正紀錄 · Follow-up
+
+以下四項回歸測試使用合成素材。原始稽核紀錄保留在下方，說明 12 月 12 日版本的行為。
+
+The regression tests use synthetic inputs. The original audit below describes the December 12 revision.
+
+- **A · 審查與交付**　等待審查時修改剪輯或替換來源，重新開啟後也不能沿用舊決定。
+  [Pipeline tests](https://github.com/bynanci/open-film/blob/c08d95896598e6fb052865c620b67ecc70eac428/packages/application/tests/pipeline.test.ts) exercise changed and current cuts across reopen. A change to the cut or its source bytes invalidates the previous review before export.
+- **B · 同大小檔案替換**　重用預覽及交付時核對內容雜湊。檔案長度相同也無法沿用已變更的結果。
+  [Reuse tests](https://github.com/bynanci/open-film/blob/c08d95896598e6fb052865c620b67ecc70eac428/packages/application/tests/pipeline-change-impact.test.ts) and [delivery tests](https://github.com/bynanci/open-film/blob/c08d95896598e6fb052865c620b67ecc70eac428/tests/integration/pipeline-media-fail-closed.test.ts) cover preview and QA identity checks, including retry after a report with no findings.
+- **C · 工作保留與復原**　將分析執行紀錄和第一筆工作放在同一筆交易。舊版留下的空白執行紀錄可重試。
+  [Analysis tests](https://github.com/bynanci/open-film/blob/09ab9dbeceb57965364d0e4e5f0533fe69cae1d6/packages/application/tests/source-analysis.test.ts) inject a failure before and after the first Job write. Reopening exposes neither partial write, and retry can recover an older queued run without an attempt.
+- **D · 提案重送**　重送相同提案會取回原始對應表。提交時會再次核對素材庫的內容識別碼，這一步不會掃描磁碟上的所有來源檔。
+  [StoryPlan tests](https://github.com/bynanci/open-film/blob/52288a97a00db6fbcd83b3bd291d4c3d23976dfc/packages/application/tests/story-plan.test.ts) verify the saved mapping and timestamp after a lost response. Changed payloads or catalog content hashes invalidate the request. The publication check compares catalog identities and leaves full file verification to the media workflows.
+
+## 2026-12-12 原始稽核 · Original audit
+
 **應優先修正 Pipeline 接受過期審查的問題。** 在應用服務測試中，等待審查時將黑畫面換成藍畫面，再接受先前的審查結果。系統雖將流程標示為 `outdated`，仍匯出未經這次審查的藍畫面。
 
 **Prioritize stale Pipeline reviews.** In an application-service test, we replaced a black image with blue while Pipeline awaited review. Accepting the earlier review marked the run `outdated` and still exported the unreviewed blue image.

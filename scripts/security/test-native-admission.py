@@ -19,21 +19,28 @@ class AdmissionTests(unittest.TestCase):
         self.registry=json.loads((HERE/'fixtures/observed-0.22.2-registry-baseline.stdout').read_bytes())
         self.actual=json.loads((HERE/'fixtures/observed-0.22.2-actual-path-patched.stdout').read_bytes())
         self.historical=json.loads((HERE/'fixtures/observed-0.22.2-historical.stdout').read_bytes())
+        self.original=m.parse_raw((HERE/'fixtures/observed-0.22.2-historical-20261226.stdout').read_bytes())
 
     def fixture(self):
         # Synthetic eligible protocol case. Never a checked-in successful scan.
         current=copy.deepcopy(self.registry)
         actual=copy.deepcopy(self.actual)
         reports={}
-        for name,raw in [('actual',actual),('currentRegistry',current),('historical',copy.deepcopy(self.registry))]:
-            reports[name]=dict(dependencyCount=raw['lockfile']['dependency-count'],raw=raw,returncode=1 if raw['warnings'].get('unsound',[]) else 0,stderr='',dbCommit='d'*40,validatedBytes=True)
+        for name,raw in [('actual',actual),('currentRegistry',current),('historical',copy.deepcopy(self.original))]:
+            raw['database']=copy.deepcopy(self.original['database'])
+            reports[name]=dict(dependencyCount=raw['lockfile']['dependency-count'],raw=raw,
+                               returncode=1 if raw['warnings'].get('unsound',[]) else 0,
+                               timeout=False,signal=None,stderr='',dbCommit='d'*40,validatedBytes=True)
+        reports['actual']['lockSHA256']='l'*64
+        reports['historical']['lockSHA256']=m.source.LOCK_SHA
+        reports['currentRegistry']['lockSHA256']='a'*64
         identity=dict(candidateSHA='c'*40,lockSHA256='l'*64,sourceSHA256='s'*64)
         source=dict(schemaVersion=1,verified=True,linuxModesVerified=True,patchedTreeSHA256=m.source.PATCHED_SHA)
         closure=dict(identity,verified=True,target=m.closure.TARGET,patchedTreeSHA256=m.source.PATCHED_SHA)
         regression=dict(identity,verified=True,sourceAndLockUnchanged=True,sourceSHA256='s'*64)
         audit=dict(identity,schemaVersion=2,verified=True,scannerVersion='cargo-audit-audit 0.22.2',dbCommit='d'*40,dbFresh=True,
                    dbFetchedAt=m.datetime.datetime.now(m.datetime.timezone.utc).isoformat(),originalLockSHA256=m.source.LOCK_SHA,originalLockBlob=m.source.LOCK_BLOB,currentRegistryGraphEquivalent=True,
-                   reports=reports)
+                   reports=reports,currentRegistryLockSHA256='a'*64,currentRegistrySeedSHA256='a'*64)
         audit['dbSnapshot']=dict(format='git-shallow-bundle-v1',tree='a'*40,bundle=dict(path='advisory-db.bundle',size=123,sha256='b'*64),shallow=dict(path='advisory-db.shallow',size=41,sha256=m.source.sha(b'd'*40+b'\n')))
         regression.update(nativeBuild=dict(returncode=0,timeout=False),compiler='release: 1.99.0\n',profile=copy.deepcopy(m.controls.PROFILE),expectedSourceSHA256='s'*64,targetDirectories=['/one','/two','/three'],transitiveIdentities={k:['identical'] for k in ('baseline','patched','application')})
         for group,outcome in [('baseline','reproduced-null-pointer-ub'),('patched','passed'),('application','passed')]:
@@ -49,8 +56,86 @@ class AdmissionTests(unittest.TestCase):
         result=m.evaluate_native(*self.fixture())
         self.assertEqual(result['admission'],'pass');self.assertTrue(result['upstreamVersionAffected'])
         self.assertEqual(result['sourceRemediation'],'verified')
-        self.assertEqual(len(result['reports']['historical']['raw']['warnings']['unsound']),1)
         self.assertEqual(result['reports']['actual']['raw']['warnings']['unmaintained'][0]['advisory']['id'],'RUSTSEC-2024-0370')
+        raw=result['reports']['historical']['raw']
+        self.assertEqual(len(raw['warnings']['unsound']),2)
+        self.assertEqual(len(raw['warnings']['yanked']),4)
+        self.assertEqual(raw['vulnerabilities']['count'],5)
+
+    def test_all_graphs_are_bound_to_their_exact_scan_inputs(self):
+        for name in ('actual','currentRegistry','historical'):
+            with self.subTest(graph=name):
+                v=self.fixture();v[3]['reports'][name]['lockSHA256']='0'*64;self.blocked(v)
+
+    def test_every_scanner_requires_a_normal_exit_and_integer_counts(self):
+        for name in ('actual','currentRegistry','historical'):
+            good=self.fixture()[3]['reports'][name]
+            for field,value in (
+                ('timeout',True),('timeout',0),('signal',9),('signal',0),
+                ('returncode',bool(good['returncode'])),('returncode',float(good['returncode'])),
+                ('returncode',None),('returncode',-9),('dependencyCount',float(good['dependencyCount'])),
+            ):
+                with self.subTest(graph=name,field=field,value=value):
+                    v=self.fixture();v[3]['reports'][name][field]=value;self.blocked(v)
+            for field in ('timeout','signal','returncode','dependencyCount'):
+                with self.subTest(graph=name,missing=field):
+                    v=self.fixture();del v[3]['reports'][name][field];self.blocked(v)
+
+    def test_matching_forged_counts_cannot_replace_verified_lock_counts(self):
+        with tempfile.TemporaryDirectory() as private:
+            root=Path(private)/'candidate'
+            subprocess.run([sys.executable,str(HERE.parents[1]/'tests/fixtures/native-security-replay.py'),str(root)],check=True,capture_output=True)
+            evidence=root/'evidence'
+            audit_path=evidence/'audit/audit.json'
+            original=audit_path.read_bytes()
+            for name in ('actual','currentRegistry','historical'):
+                with self.subTest(graph=name):
+                    audit=json.loads(original)
+                    report=audit['reports'][name]
+                    path=audit_path.parent/report['stdoutFile']
+                    saved=path.read_bytes()
+                    raw=json.loads(saved)
+                    # Both counters and the retained stdout pin agree with each
+                    # other. Only comparison with the verified lock detects this.
+                    report['dependencyCount']=raw['lockfile']['dependency-count']=1
+                    data=m.source.canonical(raw)
+                    report['stdoutSHA256']=m.source.sha(data)
+                    path.write_bytes(data)
+                    audit_path.write_bytes(m.source.canonical(audit))
+                    try:
+                        with self.assertRaisesRegex(ValueError,name+' lock dependency count mismatch'):
+                            m.verify_admission(root,evidence)
+                    finally:
+                        path.write_bytes(saved)
+                        audit_path.write_bytes(original)
+            self.assertEqual(m.verify_admission(root,evidence),json.loads((evidence/'admission.json').read_bytes()))
+
+    def test_historical_findings_cannot_enter_either_live_graph(self):
+        for name in ('actual','currentRegistry'):
+            for kind in ('yanked','unsound','vulnerabilities'):
+                with self.subTest(graph=name,kind=kind):
+                    v=self.fixture();report=v[3]['reports'][name];raw=report['raw']
+                    if kind=='vulnerabilities':
+                        raw[kind]=copy.deepcopy(self.original[kind]);report['returncode']=1
+                    elif kind=='unsound':
+                        raw['warnings'][kind]=copy.deepcopy(self.original['warnings'][kind]);report['returncode']=1
+                    else:
+                        raw['warnings'][kind]=copy.deepcopy(self.original['warnings'][kind])
+                    self.blocked(v)
+
+    def test_historical_records_cannot_be_omitted_or_rewritten(self):
+        for change in ('omit','extra','versions','source','checksum','category','missing-vulnerability'):
+            with self.subTest(change=change):
+                v=self.fixture();raw=v[3]['reports']['historical']['raw']
+                yanked=raw['warnings']['yanked'];errors=raw['vulnerabilities']
+                if change=='omit':yanked.pop()
+                elif change=='extra':yanked.append(copy.deepcopy(yanked[0]))
+                elif change=='versions':errors['list'][0]['versions']['patched']=['>=0.0.1']
+                elif change=='source':raw['warnings']['unsound'][-1]['package']['source']='foreign'
+                elif change=='checksum':yanked[0]['package']['checksum']='a'*64
+                elif change=='category':yanked[0]['kind']='notice'
+                else:errors['list'].pop();errors['count']-=1
+                self.blocked(v)
 
     def test_observed_tokio_actual_blocks(self):
         v=self.fixture();v[3]['reports']['actual']['raw']['warnings']['unsound']=[copy.deepcopy(self.historical['warnings']['unsound'][1])];v[3]['reports']['actual']['returncode']=1;self.blocked(v)

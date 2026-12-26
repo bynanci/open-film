@@ -119,6 +119,146 @@ describe("PipelineService Integration", () => {
     );
   });
 
+  async function waitForVisualReview() {
+    const black = join(projectDir, "media", "black.jpg");
+    await exec("ffmpeg", [
+      "-v",
+      "error",
+      "-f",
+      "lavfi",
+      "-i",
+      "color=c=black:s=128x72",
+      "-frames:v",
+      "1",
+      "-threads",
+      "1",
+      "-update",
+      "1",
+      "-y",
+      black,
+    ]);
+    app.catalog.upsertAsset(
+      makeSyntheticPhoto("black", "black", pathToFileURL(black).href),
+    );
+    app.project.settings = { width: 128, height: 72, frameRate: 10 };
+    const story = app.project.stories[0]!;
+    story.targetDuration = 2;
+    story.beats = [
+      {
+        id: "beat_1",
+        title: "Black",
+        targetDuration: 2,
+        candidateAssetIds: ["black"],
+      },
+    ];
+    await app.save();
+    const run = await app.pipeline.createRun("guided-story-to-video", {
+      storyId: story.id,
+      compositionTarget: { version: 1, mode: "new-cut" },
+      narration: { type: "none" },
+    });
+    await app.pipeline.startRun(run.id);
+    expect(run.status).toBe("waiting-review");
+    expect(run.stepAttempts[6]?.status).toBe("waiting-review");
+    return { run, black };
+  }
+
+  it("blocks stale visual review after replacing the reviewed clip and reopening", async () => {
+    const { run } = await waitForVisualReview();
+    const cut = app.project.timelines[0]!;
+    const editor = new TimelineEditor(app);
+    await editor.edit(cut.id, {
+      baseRevision: editor.get(cut.id).revision,
+      commands: [
+        {
+          type: "replace",
+          clipId: cut.tracks[0]!.clips[0]!.id,
+          assetId: "asset_a",
+        },
+      ],
+    });
+    app.close();
+    app = await OpenFilmApplication.open(projectDir);
+    const exporter = vi.spyOn(app, "exportMp4");
+    const result = await app.pipeline.submitReview(
+      run.id,
+      "step-7",
+      "accepted",
+    );
+    expect(result.status).toBe("failed");
+    expect(result.freshness).toBe("outdated");
+    expect(result.stepAttempts[6]?.error?.code).toBe("STALE_REVIEW");
+    expect(result.stepAttempts[6]?.reviewRecord).toBeUndefined();
+    expect(result.stepAttempts[7]?.status).toBe("pending");
+    expect(exporter).not.toHaveBeenCalled();
+  });
+
+  it.each(["source", "preview", "qa-output", "report"])(
+    "blocks stale visual review after changing only the %s",
+    async (target) => {
+      const { run, black } = await waitForVisualReview();
+      const reportId = String(run.stepAttempts[6]?.outputs?.reportId);
+      const root = join(projectDir, "cache", "visual-qa", reportId);
+      if (target === "report") {
+        const path = join(root, "report.json");
+        const report = JSON.parse(await readFile(path, "utf8"));
+        report.issues = [];
+        await writeFile(path, JSON.stringify(report));
+      } else {
+        const path =
+          target === "source"
+            ? black
+            : target === "preview"
+              ? join(projectDir, "cache", "preview.mp4")
+              : join(root, "render.mp4");
+        const bytes = await readFile(path);
+        bytes[bytes.length - 1] = bytes[bytes.length - 1]! ^ 1;
+        await writeFile(path, bytes);
+      }
+      const exporter = vi.spyOn(app, "exportMp4");
+      const result = await app.pipeline.submitReview(
+        run.id,
+        "step-7",
+        target === "source" ? "skipped" : "accepted",
+      );
+      expect(result.status).toBe("failed");
+      expect(result.stepAttempts[6]?.error?.code).toBe("STALE_REVIEW");
+      expect(result.stepAttempts[6]?.reviewRecord).toBeUndefined();
+      expect(result.artifacts.some((item) => item.kind === "export-file")).toBe(
+        false,
+      );
+      expect(exporter).not.toHaveBeenCalled();
+      if (target === "preview") {
+        const retried = await app.pipeline.retryRun(run.id);
+        expect(retried.status).toBe("waiting-review");
+        expect(retried.stepAttempts[6]?.outputs?.reportId).not.toBe(reportId);
+        expect(retried.stepAttempts[5]?.attemptNumber).toBe(2);
+        expect(exporter).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it("exports a current visual review after reopening, without a second QA run", async () => {
+    const { run } = await waitForVisualReview();
+    app.close();
+    app = await OpenFilmApplication.open(projectDir);
+    const result = await app.pipeline.submitReview(
+      run.id,
+      "step-7",
+      "accepted",
+    );
+    expect(result.status).toBe("succeeded");
+    expect(app.pipeline.getServiceCallCounters().qaCalls).toBe(0);
+    const qa = result.artifacts.find((item) => item.kind === "qa-report");
+    expect(qa?.outputHash).toMatch(/^[a-f0-9]{64}$/u);
+    expect(result.stepAttempts[6]?.reviewRecord?.reportSha256).toBe(
+      qa?.outputHash,
+    );
+    expect(
+      result.artifacts.find((item) => item.kind === "export-file")?.outputHash,
+    ).toMatch(/^[a-f0-9]{64}$/u);
+  });
+
   it("new_run_requires_explicit_target", async () => {
     await expect(
       app.pipeline.createRun("guided-story-to-video"),
