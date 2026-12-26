@@ -23,9 +23,13 @@ Build the release binary with the same Rust/Node/tool versions on both revisions
 ```sh
 pnpm install --frozen-lockfile
 pnpm build
-cargo build --release --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
+cargo build --release --locked --features tauri/custom-protocol --manifest-path apps/desktop/src-tauri/Cargo.toml
 pnpm exec tsx scripts/native-benchmark/create-fixture.ts /absolute/new-fixture
 ```
+
+Build the front end before Cargo and enable `tauri/custom-protocol` so the
+shell embeds those files. Otherwise a checkout build can try to load the Vite
+development URL on port 1420. Leave Vite stopped during the measurement.
 
 The executable is `apps/desktop/src-tauri/target/release/openfilm-desktop` on
 Linux/macOS, or `openfilm-desktop.exe` on Windows. Launch the actual executable,
