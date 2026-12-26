@@ -26,9 +26,13 @@ const nearby = ref(false);
 let stopWaiting: (() => void) | undefined;
 onMounted(() => {
   if (imageButton.value)
-    stopWaiting = whenThumbnailNear(imageButton.value, () => {
-      nearby.value = true;
-    });
+    stopWaiting = whenThumbnailNear(
+      imageButton.value,
+      () => {
+        nearby.value = true;
+      },
+      props.choice,
+    );
 });
 onBeforeUnmount(() => stopWaiting?.());
 const previewAspect = computed(() => {

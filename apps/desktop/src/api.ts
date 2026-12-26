@@ -1638,13 +1638,13 @@ export const api = {
     request<{ project: OpenFilmProject | null; path: string | null }>(
       "/project",
     ),
-  assets: (params: URLSearchParams) =>
+  assets: (params: URLSearchParams, signal?: AbortSignal) =>
     request<{
       assets: MediaAsset[];
       total: number;
       nextCursor?: string | null;
       summary: { total: number; images: number; videos: number; audio: number };
-    }>(`/assets?${params}`),
+    }>(`/assets?${params}`, { signal }),
   jobs: (signal?: AbortSignal) =>
     request<JobsState>("/jobs", { ...(signal ? { signal } : {}) }),
   silenceCreate: (

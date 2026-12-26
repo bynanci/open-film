@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { whenThumbnailNear } from "../../apps/desktop/src/thumbnail-viewport";
 import type { MediaAsset } from "@openfilm/core";
 import {
@@ -31,9 +31,13 @@ function asset(dimensions?: MediaAsset["dimensions"]): MediaAsset {
   };
 }
 
-function mount(dimensions?: MediaAsset["dimensions"]) {
+function mount(
+  dimensions?: MediaAsset["dimensions"],
+  choice = false,
+  observe = whenThumbnailNear,
+) {
   const component = loadComponent("apps/desktop/src/components/AssetCard.vue", {
-    "../thumbnail-viewport": { whenThumbnailNear },
+    "../thumbnail-viewport": { whenThumbnailNear: observe },
     "vue-i18n": { useI18n: () => ({ t: (key: string) => key }) },
     "../api": { thumbnailUrl: () => "/thumbnail" },
     "../i18n": { formatDuration: () => "00:00" },
@@ -45,7 +49,7 @@ function mount(dimensions?: MediaAsset["dimensions"]) {
     },
     "./Icon.vue": { render: () => null },
   });
-  const view = mountComponent(component, { asset: asset(dimensions) });
+  const view = mountComponent(component, { asset: asset(dimensions), choice });
   cleanups.push(view.unmount);
   return flatten(view.root).find(
     (node: HostNode) => node.props.class === "asset-image-button",
@@ -53,6 +57,18 @@ function mount(dimensions?: MediaAsset["dimensions"]) {
 }
 
 describe("memory thumbnails preserve source composition", () => {
+  it.each([true, false])(
+    "routes only Story choices through the visible-card queue (choice %s)",
+    (choice) => {
+      const observe = vi.fn(whenThumbnailNear);
+      mount(undefined, choice, observe);
+      expect(observe).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.any(Function),
+        choice,
+      );
+    },
+  );
   it.each([
     {
       name: "portrait",

@@ -2386,36 +2386,115 @@ function toggleStoryCreate() {
   if (storyCreateOpen.value) void closeStoryCreate();
   else void openStoryCreate();
 }
-async function loadCandidates() {
-  await loadAssetIds([
-    ...candidateIds.value.slice(
-      candidateOffset.value,
-      candidateOffset.value + 24,
-    ),
-    ...beatDraft.value.selectedAssetIds,
-  ]);
+// Outline, Storyboard and composition hydration can request the same IDs
+// concurrently. Share only unfinished reads within the current project.
+const storyAssetReads = new Map<string, Promise<void>>();
+let storyAssetController = new AbortController();
+function resetStoryAssetReads() {
+  storyAssetController.abort();
+  storyAssetController = new AbortController();
+  storyAssetReads.clear();
 }
-async function loadAssetIds(requested: string[]) {
-  const projectId = project.value?.id;
-  const generation = projectGeneration.value;
+watch(
+  [
+    () => project.value?.id,
+    projectPath,
+    projectGeneration,
+    sourceVersion,
+    assetCache,
+  ],
+  resetStoryAssetReads,
+  { flush: "sync" },
+);
+onUnmounted(resetStoryAssetReads);
+
+const candidatePage = computed(() => {
+  if (
+    !project.value ||
+    tab.value !== "story" ||
+    storyPerspective.value !== "outline" ||
+    !activeBeat.value
+  )
+    return;
+  return {
+    generation: projectGeneration.value,
+    source: sourceVersion.value,
+    ids: [
+      ...candidateIds.value.slice(
+        candidateOffset.value,
+        candidateOffset.value + 24,
+      ),
+      ...beatDraft.value.selectedAssetIds,
+    ],
+  };
+});
+async function loadCandidates() {
+  const page = candidatePage.value;
+  if (page) await loadAssetIds(page.ids, () => page === candidatePage.value);
+}
+async function loadAssetIds(
+  requested: string[],
+  relevant: () => boolean = () => true,
+) {
+  if (!project.value) return;
+  const { signal } = storyAssetController;
   const ids = [...new Set(requested)].filter((id) => !assetCache.value[id]);
-  if (!ids.length) return;
   for (let index = 0; index < ids.length; index += 200) {
+    if (signal.aborted || !relevant()) return;
     const batch = ids.slice(index, index + 200);
-    const result = await api.assets(
-      new URLSearchParams({
-        ids: batch.join(","),
-        limit: String(batch.length),
-      }),
+    const reads = new Map<Promise<void>, string[]>();
+    const missing = new Set<string>();
+    for (const id of batch) {
+      if (assetCache.value[id]) continue;
+      const read = storyAssetReads.get(id);
+      if (!read) missing.add(id);
+      else {
+        const shared = reads.get(read);
+        if (shared) shared.push(id);
+        else reads.set(read, [id]);
+      }
+    }
+    if (missing.size) {
+      const read = Promise.resolve()
+        .then(async () => {
+          if (signal.aborted) return;
+          const result = await api.assets(
+            new URLSearchParams({
+              ids: [...missing].join(","),
+              limit: String(missing.size),
+            }),
+            signal,
+          );
+          if (!signal.aborted) {
+            // A rating, relink or other response published since the request wins.
+            cacheAssets(
+              result.assets.filter(
+                (asset) => missing.has(asset.id) && !assetCache.value[asset.id],
+              ),
+            );
+          }
+        })
+        .finally(() => {
+          if (!signal.aborted)
+            for (const id of missing) storyAssetReads.delete(id);
+        });
+      for (const id of missing) storyAssetReads.set(id, read);
+      reads.set(read, [...missing]);
+    }
+    // A failed shared read matters only for the IDs this caller still needs.
+    // A newer mutation can satisfy them while another batch is pending.
+    await Promise.all(
+      [...reads].map(([read, needed]) =>
+        read.catch((cause) => {
+          if (
+            !signal.aborted &&
+            relevant() &&
+            needed.some((id) => !assetCache.value[id])
+          )
+            throw cause;
+        }),
+      ),
     );
-    if (
-      project.value?.id !== projectId ||
-      projectGeneration.value !== generation
-    )
-      return;
-    // Another beat/read or an edit may have filled the cache while this batch
-    // was pending. Hydration only fills entries that are still missing.
-    cacheAssets(result.assets.filter((asset) => !assetCache.value[asset.id]));
   }
 }
 function hydrateBeat() {
@@ -2473,43 +2552,38 @@ watch(
     () => activeStory.value?.id,
     () => activeBeat.value?.id,
   ],
-  async () => {
-    hydrateBeat();
-    try {
-      await loadCandidates();
-    } catch (cause) {
-      error.value = cause;
-    }
-  },
+  () => hydrateBeat(),
 );
+watch(candidatePage, async (page) => {
+  try {
+    await loadCandidates();
+  } catch (cause) {
+    if (page === candidatePage.value) error.value = cause;
+  }
+});
 watch(
-  () => [
-    tab.value,
-    storyPerspective.value,
-    activeStory.value?.id,
-    JSON.stringify(
-      activeStory.value?.beats.map((beat) => beat.selectedAssetIds ?? []),
-    ),
-  ],
-  async () => {
-    if (
-      tab.value !== "story" ||
-      storyPerspective.value !== "storyboard" ||
-      !activeStory.value
-    )
-      return;
-    const projectId = project.value?.id;
-    const generation = projectGeneration.value;
+  () =>
+    tab.value === "story" &&
+    storyPerspective.value === "storyboard" &&
+    activeStory.value
+      ? {
+          generation: projectGeneration.value,
+          source: sourceVersion.value,
+          ids: activeStory.value.beats.flatMap(
+            (beat) => beat.selectedAssetIds ?? [],
+          ),
+        }
+      : undefined,
+  async (page, _, onCleanup) => {
+    if (!page) return;
+    let current = true;
+    onCleanup(() => {
+      current = false;
+    });
     try {
-      await loadAssetIds(
-        activeStory.value.beats.flatMap((beat) => beat.selectedAssetIds ?? []),
-      );
+      await loadAssetIds(page.ids, () => current);
     } catch (cause) {
-      if (
-        project.value?.id === projectId &&
-        projectGeneration.value === generation
-      )
-        error.value = cause;
+      if (current) error.value = cause;
     }
   },
 );
