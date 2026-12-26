@@ -193,6 +193,13 @@ export const RENDER_CAPTION_CUE_LIMIT = 5_000;
 const defaults: RenderSettings = { width: 1280, height: 720, frameRate: 30 };
 const number = (value: number): string => String(Number(value.toFixed(8)));
 
+// OpenFilm writes one static PNG per title or cue. Decode it once, then
+// clone the RGBA frame before applying time-dependent fades. Keep one
+// guard frame at the exclusive end for framesync; the overlay gates visibility.
+function textRasterFilters(frameCount: number): string[] {
+  return ["format=rgba", `tpad=stop_mode=clone:stop=${frameCount}`];
+}
+
 /**
  * Apply the validated key in decoded SDR RGB, before grading. FFmpeg colorkey
  * replaces alpha. Multiply its matte by the source alpha so a translucent
@@ -1171,8 +1178,6 @@ export class FFmpegRenderer {
             );
             warnings.push(...title.warnings);
             args.push(
-              "-loop",
-              "1",
               "-framerate",
               number(settings.frameRate),
               "-threads",
@@ -1183,7 +1188,9 @@ export class FFmpegRenderer {
             const titleInput = inputIndex++;
             const titleLabel = `title${suffix}`;
             const fadeOut = Math.min(title.layout.style.fadeOut, duration);
-            const titleFilters = ["format=rgba"];
+            const titleFilters = textRasterFilters(
+              endFrame(duration) - startFrame,
+            );
             if (fadeOut > 0)
               titleFilters.push(
                 `fade=t=out:st=${number(duration - fadeOut)}:d=${number(fadeOut)}:alpha=1`,
@@ -1575,8 +1582,6 @@ export class FFmpegRenderer {
                 : `Caption cue ${cue.id} has stale transcript alignment; review its appearance manually.`,
             );
           args.push(
-            "-loop",
-            "1",
             "-framerate",
             number(settings.frameRate),
             "-threads",
@@ -1585,8 +1590,9 @@ export class FFmpegRenderer {
             title.path,
           );
           const captionInput = inputIndex++;
+          const captionFilters = textRasterFilters(endFrame - startFrame);
           filters.push(
-            `[${captionInput}:v]format=rgba,setpts=PTS-STARTPTS+${startFrame}[${suffix}-source]`,
+            `[${captionInput}:v]${captionFilters.join(",")},setpts=PTS-STARTPTS+${startFrame}[${suffix}-source]`,
           );
           filters.push(
             `[${videoLabel}][${suffix}-source]overlay=x=0:y=0:format=rgb:eval=init:eof_action=pass:repeatlast=0:enable='gte(${outputFrame},${startFrame})*lt(${outputFrame},${endFrame})'[${suffix}]`,

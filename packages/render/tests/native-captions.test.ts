@@ -18,6 +18,73 @@ afterEach(async () => {
 });
 
 describe("native Composition caption rendering", () => {
+  it("shows single-frame and held captions only inside their output frame ranges", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "openfilm-caption-ticks-"));
+    directories.push(directory);
+    const output = join(directory, "ticks.mp4");
+    const track: CaptionTrack = {
+      version: 1,
+      id: "timing",
+      name: "Timing",
+      style: { version: 1, role: "subtitle", fontSize: 24, background: "none" },
+      cues: (
+        [
+          [0, 33],
+          [100, 133],
+          [200, 400],
+          [466, 500],
+        ] as const
+      ).map(([startMs, endMs], index) => ({
+        version: 1,
+        id: `cue-${index}`,
+        startMs,
+        endMs,
+        text: "MMMM",
+        source: { kind: "manual" },
+        manualRevision: 0,
+      })),
+    };
+    const width = 320,
+      height = 180;
+    await new FFmpegRenderer().render(
+      {
+        id: "ticks",
+        storyId: "story",
+        duration: 0.5,
+        tracks: [],
+        captionTracks: [track],
+      },
+      [],
+      output,
+      { width, height, frameRate: 30 },
+    );
+    const pixels = (
+      await runProcess("ffmpeg", [
+        "-v",
+        "error",
+        "-i",
+        output,
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "gray",
+        "pipe:1",
+      ])
+    ).stdout;
+    const frameSize = width * height;
+    expect(pixels.length).toBe(frameSize * 15);
+    const visible: number[] = [];
+    for (let i = 0; i < 15; i++) {
+      if (
+        pixels
+          .subarray(i * frameSize, (i + 1) * frameSize)
+          .some((value) => value > 215)
+      )
+        visible.push(i);
+    }
+    expect(visible).toEqual([0, 3, 6, 7, 8, 9, 10, 11, 14]);
+  });
+
   it("burns a segment-timed Traditional Chinese cue into decoded MP4 frames and retains SRT/VTT timing", async () => {
     const directory = await mkdtemp(
       join(tmpdir(), "openfilm-native-captions-"),
