@@ -2587,83 +2587,127 @@ function rollSelected(delta: number) {
   }
 }
 
-const activeMicroPreview = ref<SceneMicroPreviewProposal | null>(null);
-const microPreviewFrame = ref<ResolvedSequenceFrame | null>(null);
+const activeMicroPreview = shallowRef<SceneMicroPreviewProposal | null>(null);
+const microPreviewFrame = shallowRef<ResolvedSequenceFrame | null>(null);
 const microPreviewOffset = ref(0);
-const microPreviewBusy = ref(false);
+const microPreviewPhase = ref<"idle" | "starting" | "seeking" | "applying">(
+  "idle",
+);
+const microPreviewBusy = computed(() => microPreviewPhase.value !== "idle");
+let microPreviewEpoch = 0;
+
+function clearMicroPreview() {
+  microPreviewEpoch++;
+  activeMicroPreview.value = null;
+  microPreviewFrame.value = null;
+  microPreviewOffset.value = 0;
+  microPreviewPhase.value = "idle";
+}
+
+// Proposal IDs can repeat after reopening the same cut. Fence in-flight
+// responses locally without cancelling a proposal in another project.
+watch(
+  [
+    () => props.projectId,
+    () => props.compositionId,
+    () => props.active,
+    () => props.sourceVersion,
+    () => state.value?.revision,
+    selectedClipId,
+    () => selectedClip.value?.transition?.type,
+    () => selectedClip.value?.transition?.duration,
+    inspector,
+    inspectorOpen,
+    editMode,
+  ],
+  clearMicroPreview,
+  { flush: "sync" },
+);
+onBeforeUnmount(clearMicroPreview);
+
+function failMicroPreview(epoch: number, error: unknown) {
+  if (epoch !== microPreviewEpoch) return;
+  clearMicroPreview();
+  reportNotice(localizeError(error));
+}
 
 async function startMicroPreview() {
-  if (
-    !selectedClip.value ||
-    !selectedClip.value.transition ||
-    microPreviewBusy.value
-  )
-    return;
-  microPreviewBusy.value = true;
+  const clip = selectedClip.value;
+  if (!props.active || !clip?.transition || microPreviewBusy.value) return;
+  clearMicroPreview();
+  const epoch = microPreviewEpoch;
+  microPreviewPhase.value = "starting";
   try {
     const proposal = await api.previewMicroPreview(props.compositionId, {
-      targetClipId: selectedClip.value.id,
+      targetClipId: clip.id,
       transition: {
-        type: selectedClip.value.transition.type,
-        duration: selectedClip.value.transition.duration,
+        type: clip.transition.type,
+        duration: clip.transition.duration,
       },
     });
+    if (epoch !== microPreviewEpoch) return;
     activeMicroPreview.value = proposal;
-    microPreviewOffset.value = 0;
-    microPreviewFrame.value = await api.seekMicroPreview(proposal.id, {
-      offsetSeconds: microPreviewOffset.value,
-      compositionId: props.compositionId,
-    });
-  } catch (err) {
-    reportNotice(localizeError(err));
-  } finally {
-    microPreviewBusy.value = false;
+    await seekMicroPreview(0);
+  } catch (error) {
+    failMicroPreview(epoch, error);
   }
 }
 
 async function seekMicroPreview(offset: number) {
-  if (!activeMicroPreview.value || microPreviewBusy.value) return;
-  microPreviewBusy.value = true;
+  const proposal = activeMicroPreview.value;
+  if (
+    !proposal ||
+    microPreviewPhase.value === "applying" ||
+    !Number.isFinite(offset)
+  )
+    return;
+  // The thumb tracks the latest request, even during the first seek.
+  // Only one read may run at a time. Repeated offsets need no extra read.
+  microPreviewOffset.value = offset;
+  if (microPreviewPhase.value === "seeking") return;
+  const epoch = microPreviewEpoch;
+  microPreviewPhase.value = "seeking";
   try {
-    microPreviewOffset.value = offset;
-    microPreviewFrame.value = await api.seekMicroPreview(
-      activeMicroPreview.value.id,
-      {
-        offsetSeconds: offset,
+    for (;;) {
+      const requested = microPreviewOffset.value;
+      const frame = await api.seekMicroPreview(proposal.id, {
+        offsetSeconds: requested,
         compositionId: props.compositionId,
-      },
-    );
-  } catch (err) {
-    reportNotice(localizeError(err));
-  } finally {
-    microPreviewBusy.value = false;
+      });
+      if (epoch !== microPreviewEpoch) return;
+      if (requested !== microPreviewOffset.value) continue;
+      microPreviewFrame.value = frame;
+      microPreviewPhase.value = "idle";
+      return;
+    }
+  } catch (error) {
+    failMicroPreview(epoch, error);
   }
 }
 
 async function applyMicroPreview() {
-  if (!activeMicroPreview.value || microPreviewBusy.value) return;
-  microPreviewBusy.value = true;
+  const proposal = activeMicroPreview.value;
+  if (!proposal || !microPreviewFrame.value || microPreviewBusy.value) return;
+  const epoch = microPreviewEpoch;
+  microPreviewPhase.value = "applying";
   try {
-    const res = await api.applyMicroPreview(activeMicroPreview.value.id, {
+    const res = await api.applyMicroPreview(proposal.id, {
       compositionId: props.compositionId,
     });
+    if (epoch !== microPreviewEpoch) return;
+    clearMicroPreview();
     if (res.state) state.value = res.state;
-    activeMicroPreview.value = null;
-    microPreviewFrame.value = null;
     emit("edited");
-  } catch (err) {
-    reportNotice(localizeError(err));
-  } finally {
-    microPreviewBusy.value = false;
+  } catch (error) {
+    failMicroPreview(epoch, error);
   }
 }
 
 function cancelMicroPreview() {
-  if (activeMicroPreview.value) {
-    api.cancelMicroPreview(activeMicroPreview.value.id).catch(() => {});
-    activeMicroPreview.value = null;
-    microPreviewFrame.value = null;
-  }
+  if (microPreviewPhase.value === "applying") return;
+  const proposal = activeMicroPreview.value;
+  clearMicroPreview();
+  if (proposal) api.cancelMicroPreview(proposal.id).catch(() => {});
 }
 
 const coverageProposal = ref<CoverageProposal | null>(null);
@@ -6549,7 +6593,7 @@ onBeforeUnmount(() => {
                     <button
                       v-if="activeMicroPreview"
                       class="editor-button danger"
-                      :disabled="microPreviewBusy"
+                      :disabled="microPreviewPhase === 'applying'"
                       @click="cancelMicroPreview"
                     >
                       ✕ Cancel
@@ -6559,6 +6603,8 @@ onBeforeUnmount(() => {
                     <input
                       type="range"
                       min="0"
+                      :aria-label="t('editor.clip.microPreview')"
+                      :disabled="microPreviewPhase === 'applying'"
                       :max="activeMicroPreview.previewDuration"
                       step="0.01"
                       :value="microPreviewOffset"
