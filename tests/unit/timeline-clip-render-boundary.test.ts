@@ -249,6 +249,7 @@ async function mountTimeline(
   statuses: Record<string, SourceStatus> = {},
   expertMode = false,
   realSource = false,
+  projectId = "project",
 ) {
   const storage = new Map<string, string>();
   const local = {
@@ -606,7 +607,7 @@ async function mountTimeline(
       null,
   });
   const props = vue.reactive({
-    projectId: "project",
+    projectId,
     compositionId: "composition",
     active: true,
     expertMode,
@@ -2049,6 +2050,95 @@ describe("Timeline clip render boundary", () => {
     expect(view.clipLabels.mock.calls.length).toBe(0);
     expect(view.api.editor).toHaveBeenCalledTimes(1);
     view.assertReadOnly();
+  });
+
+  it("refreshes a revisited cut without rendering its unchanged clips or resetting selection", async () => {
+    const saved = fixture(4);
+    const view = await mountTimeline(saved);
+    await view.click(2);
+    const selected = view.button(2);
+    view.clipLabels.mockClear();
+    view.changed.mockClear();
+    view.props.active = false;
+    await settle();
+    view.props.active = true;
+    const next = structuredClone(saved);
+    next.canUndo = false;
+    next.acknowledgedRevision = "latest-receipt";
+    next.story.title = "New title";
+    next.assets[2]!.metadata = { author: "New author" };
+    await view.reload(next);
+    expect(view.api.editor).toHaveBeenCalledTimes(2);
+    expect(view.clipLabels).not.toHaveBeenCalled();
+    expect(view.changed).toHaveBeenCalledExactlyOnceWith(next);
+    const published = view.changed.mock.calls[0]![0] as EditorState;
+    expect(published.assets).toBe(next.assets);
+    expect(published.composition.tracks[0]!.clips[2]).toBe(
+      saved.composition.tracks[0]!.clips[2],
+    );
+    expect(view.button(2)).toBe(selected);
+    expect(selected.props["aria-pressed"]).toBe(true);
+    await view.click(1);
+    expect(view.clipLabels).toHaveBeenCalledTimes(2);
+    expect(selected.props["aria-pressed"]).toBe(false);
+    expect(view.button(1).props["aria-pressed"]).toBe(true);
+    view.assertReadOnly();
+  });
+
+  it("refreshes changed previews and asset labels even with the same revision", async () => {
+    const saved = fixture(4);
+    saved.composition.tracks[0]!.clips[1]!.transition = {
+      type: "crossfade",
+      duration: 0.5,
+    };
+    const view = await mountTimeline(saved);
+    await view.click(1);
+    await view.editor.startMicroPreview();
+    expect(view.editor.activeMicroPreview?.transition.duration).toBe(0.5);
+    view.clipLabels.mockClear();
+    const next = structuredClone(saved);
+    next.composition.tracks[0]!.clips[1]!.transition!.duration = 1;
+    next.assets[3]!.name = "Relinked";
+    next.canRedo = false;
+    await view.reload(next);
+    expect(view.clipLabels).toHaveBeenCalledTimes(2);
+    expect(view.editor.activeMicroPreview).toBeNull();
+    expect(text(view.button(3))).toContain("Relinked");
+    expect(view.changed).toHaveBeenLastCalledWith(next);
+    expect(saved.composition.tracks[0]!.clips[1]!.transition!.duration).toBe(
+      0.5,
+    );
+    await view.editor.startMicroPreview();
+    expect(view.editor.activeMicroPreview?.transition.duration).toBe(1);
+    view.assertReadOnly();
+  });
+
+  it("keeps equal clip identities local to each project and rejects displaced clips", async () => {
+    const original = fixture(2);
+    const first = await mountTimeline(original);
+    const other = structuredClone(original);
+    const second = await mountTimeline(
+      other,
+      {},
+      false,
+      false,
+      "other-project",
+    );
+    await first.reload(structuredClone(original));
+    await second.reload(structuredClone(other));
+    const publishedClip = (view: typeof first) =>
+      (view.changed.mock.calls.at(-1)![0] as EditorState).composition.tracks[0]!
+        .clips[0]!;
+    expect(publishedClip(first)).toBe(original.composition.tracks[0]!.clips[0]);
+    expect(publishedClip(second)).toBe(other.composition.tracks[0]!.clips[0]);
+    expect(publishedClip(second)).not.toBe(publishedClip(first));
+    const moved = structuredClone(other);
+    moved.composition.tracks[0]!.clips.reverse();
+    await second.reload(moved);
+    expect(publishedClip(second)).toBe(moved.composition.tracks[0]!.clips[0]);
+    expect(second.button(0).props["aria-pressed"]).toBe(true);
+    first.assertReadOnly();
+    second.assertReadOnly();
   });
 
   it("distinguishes clip instances that share an asset and selects locked offline clips", async () => {

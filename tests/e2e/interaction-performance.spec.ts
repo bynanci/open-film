@@ -662,6 +662,10 @@ test("measures bounded synthetic Library, Story, Timeline, Precision and Transcr
       expect(sample.componentInstances.TimelineClip ?? []).toEqual(
         firstInstances.TimelineClip ?? [],
       );
+      if (process.env.OPENFILM_RAIL_BASELINE !== "1") {
+        expect(sample.instrumentedComponents).toContain("TimelineClip");
+        expect(sample.renders.TimelineClip?.calls ?? 0).toBe(0);
+      }
       expect(
         sample.requests.filter((path) =>
           /\/compositions\/.+\/editor/.test(path),
