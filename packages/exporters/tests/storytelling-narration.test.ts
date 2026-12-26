@@ -206,6 +206,33 @@ describe("Storytelling N-09 narration handoff", () => {
     },
   );
 
+  it.each(["blank", "missing", "unlinked"])(
+    "detects %s picture conflicts without creating a silent cue",
+    async (id) => {
+      const { composition, build } = fixture();
+      const silent = clip(id, 1, 1);
+      if (id === "unlinked") delete silent.beatId;
+      composition.tracks[0]!.clips = [silent, clip("a", 0, 3), clip("b", 3, 1)];
+      const result = await build();
+      expect(result.rows[0]).not.toHaveProperty("startMs");
+      expect(result.sheet.cues.map(({ timing }) => timing.kind)).toEqual([
+        "unknown",
+        "absolute",
+        "unknown",
+      ]);
+      silent.timelineStart = 0;
+      silent.timelineDuration = 3.1;
+      expect((await build()).rows[1]).not.toHaveProperty("endMs");
+      silent.timelineStart = 4;
+      silent.timelineDuration = 1;
+      expect((await build()).rows.map(({ endMs }) => endMs)).toEqual([
+        3000,
+        4000,
+        undefined,
+      ]);
+    },
+  );
+
   it("marks both sides of every overlap unknown, including nested and sub-millisecond conflicts", async () => {
     const { composition, build } = fixture();
     composition.tracks[0]!.clips = [
