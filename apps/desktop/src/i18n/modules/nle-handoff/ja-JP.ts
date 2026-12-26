@@ -1,6 +1,7 @@
 export default {
   storytelling: {
     voice: {
+      edit: "アウトラインでこのナレーションを編集",
       show: "ナレーションの試し読みとキューシート",
       hide: "試し読みを閉じる",
       loading: "保存したナレーションを準備中…",

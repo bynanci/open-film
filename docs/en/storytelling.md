@@ -20,7 +20,7 @@ If preparation fails, check for 1–512 beats with unique IDs and nonempty title
 
 ## Rehearse a voice-over
 
-Write narration in the beat editor and save the cut. In the coverage panel choose **Rehearse narration and get a cue sheet**. Only beats with saved narration appear. Choose **Start read**, read the line aloud and choose **Finish read**. The stopwatch shows how much picture time remains or how far you ran over. It uses no microphone. Moving to another line clears the reading.
+Write narration in the beat editor and save the cut. In the coverage panel choose **Rehearse narration and get a cue sheet**. Only beats with saved narration appear. Choose **Start read**, read the line aloud and choose **Finish read**. The stopwatch shows how much picture time remains or how far you ran over. It uses no microphone. Moving to another line clears the reading. After the read, choose **Edit this line in the outline** to focus the narration field of that beat. Save any changes and review the cut again.
 
 For example, a three-second read against a two-second shot runs one second over. Shorten the line or adjust the edit yourself. Rehearsal estimates picture windows from contiguous clips on the primary video track only. If that track is hidden, the window stays unknown even if another track provides a representative shot. A missing, disjoint or overlapping window stays unknown. You can still time the line.
 

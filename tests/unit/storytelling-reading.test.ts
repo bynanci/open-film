@@ -18,8 +18,14 @@ function fixture() {
     document: { words: ["One", "Two"] },
     sheet: { cues: [1, 2] },
     rows: [
-      { title: "First", text: "One", startMs: 2000, endMs: 4000 },
-      { title: "Second", text: "Two" },
+      {
+        beatId: "first",
+        title: "First",
+        text: "One",
+        startMs: 2000,
+        endMs: 4000,
+      },
+      { beatId: "third", title: "Second", text: "Two" },
     ],
   };
   const build = vi.fn(async () => data);
@@ -29,6 +35,7 @@ function fixture() {
     composition: { id: "cut" },
     busy: false,
     onDownload: download,
+    onEditNarration: vi.fn(),
   });
   const view = mountComponent(
     loadComponent("apps/desktop/src/components/StorytellingReading.vue", {
@@ -96,6 +103,23 @@ it("times only explicit reads and leaves the exported pair unchanged", async () 
     [{ kind: "cues", json: JSON.stringify(view.data.sheet) }],
   ]);
   expect(view.build).toHaveBeenCalledTimes(1);
+});
+
+it("returns the selected spoken beat identity without interrupting a read or publishing changes", async () => {
+  const view = fixture();
+  await view.click("toggle");
+  await view.click("next");
+  await view.click("time");
+  await view.click("edit");
+  expect(view.props.onEditNarration).not.toHaveBeenCalled();
+  await view.click("time");
+  await view.click("edit");
+  expect(view.props.onEditNarration.mock.calls).toEqual([["third"]]);
+  view.props.busy = true;
+  await vue.nextTick();
+  await view.click("edit");
+  expect(view.props.onEditNarration).toHaveBeenCalledTimes(1);
+  expect(view.download).not.toHaveBeenCalled();
 });
 
 it("drops stale preparation and clears a running timer at a save boundary", async () => {

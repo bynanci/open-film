@@ -938,7 +938,8 @@ watch(
     storyCoverageOpen.value = false;
   },
 );
-async function openCoverageBeat(beatId: string) {
+const narrationInput = ref<HTMLTextAreaElement>();
+async function openCoverageBeat(beatId: string, editNarration = false) {
   const story = compositionStory.value;
   if (
     !story ||
@@ -959,23 +960,43 @@ async function openCoverageBeat(beatId: string) {
     compositionStory.value?.id !== story.id
   )
     return;
-  const index = compositionStory.value.beats.findIndex(
-    (beat) => beat.id === beatId,
-  );
-  if (index < 0 || !(await changeStoryPerspective("outline"))) return;
+  if (
+    !compositionStory.value.beats.some((beat) => beat.id === beatId) ||
+    !(await changeStoryPerspective("outline"))
+  )
+    return;
   if (
     generation !== projectGeneration.value ||
     tab.value !== "story" ||
-    compositionStory.value?.id !== story.id
+    activeComposition.value?.id !== compositionId ||
+    compositionStory.value?.id !== story.id ||
+    beatDirty.value
   )
     return;
+  const index = compositionStory.value.beats.findIndex(
+    (beat) => beat.id === beatId,
+  );
+  if (index < 0) return;
   activeStoryId.value = story.id;
   activeBeatIndex.value = index;
   await nextTick();
-  if (activeBeat.value?.id === beatId && projectGeneration.value === generation)
-    document
-      .querySelector<HTMLButtonElement>(".beat-list button.active")
-      ?.focus();
+  if (
+    activeBeat.value?.id !== beatId ||
+    projectGeneration.value !== generation ||
+    activeStory.value?.id !== story.id ||
+    activeComposition.value?.id !== compositionId ||
+    tab.value !== "story"
+  )
+    return;
+  if (editNarration && narrationInput.value) {
+    const tools = narrationInput.value.closest("details");
+    if (tools) tools.open = true;
+    narrationInput.value.focus();
+    return;
+  }
+  document
+    .querySelector<HTMLButtonElement>(".beat-list button.active")
+    ?.focus();
 }
 function beatActual(id: string) {
   return beatTimeline.value.get(id)?.duration ?? 0;
@@ -5217,6 +5238,7 @@ onUnmounted(() => {
                 "
                 auto-review
                 @open-beat="openCoverageBeat"
+                @edit-narration="openCoverageBeat($event, true)"
               />
             </details>
             <!-- Story Graph Perspective -->
@@ -5455,6 +5477,7 @@ onUnmounted(() => {
                         <label class="field"
                           >{{ t("scenePlan.narration")
                           }}<textarea
+                            ref="narrationInput"
                             v-model="beatDraft.narration"
                             :disabled="
                               (!!busy && busy !== 'savingBeat') ||
@@ -5792,6 +5815,7 @@ onUnmounted(() => {
               :quality="outputQuality"
               :caption-track-id="outputCaptionTrackId"
               @open-beat="openCoverageBeat"
+              @edit-narration="openCoverageBeat($event, true)"
               @look="changeOutputLook"
               @quality="changeOutputQuality"
               @caption-track="changeOutputCaptionTrack"

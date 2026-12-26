@@ -54,6 +54,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   openBeat: [id: string];
+  editNarration: [id: string];
   export: [
     format: string,
     profile?: ExportProfile,
@@ -1101,6 +1102,7 @@ onUnmounted(() => {
       :composition="composition"
       :busy="isProfileBusy"
       @open-beat="emit('openBeat', $event)"
+      @edit-narration="emit('editNarration', $event)"
     />
     <NleHandoff
       :project-id="projectId"
