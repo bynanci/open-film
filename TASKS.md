@@ -242,10 +242,10 @@ physical observation.
 - [x] Audit [#172](https://github.com/bynanci/open-film/issues/172) against
       main `0c50424b`. The [checklist and evidence](docs/validation/workflow-safety-audit.md)
       cover source analysis, durable Jobs, proposal acceptance, review and export.
-- [ ] Scope the four audit findings separately. Prioritize blocking stale Pipeline
-      approvals after an edit, then verify reuse against artifact hashes, recover
-      runs without a first Job and preserve source identity and maps on StoryPlan
-      replay. The audit alone changes no runtime behavior.
+- [x] Address the four findings in the [workflow safety follow-up](docs/validation/workflow-safety-audit.md).
+      Reject stale Pipeline approvals and replaced artifacts. Reserve analysis
+      runs with their Jobs, recover older incomplete reservations, and retain
+      source identity and scene maps on an exact StoryPlan replay.
 
 ### Tobi-ishi workspace and control panels (merged in PR #119)
 
@@ -545,8 +545,10 @@ and in the long-range v1.0 readiness record.
       M1-02/M1-03 from bounded proofs. Keep versions independent.
 
 - [x] Export [Storytelling N-10 video coverage](docs/en/storytelling.md) from
-      a saved cut in Export or with `openfilm storytelling coverage`. Keep
-      unresolved beats in the document and require a fresh review before
+      a saved cut in Story, Export or with `openfilm storytelling coverage`.
+      Let editors pick a representative shot for a montage, inspect gaps
+      and return to the relevant beat without altering the timeline. Keep
+      unresolved beats in the document and recheck the saved cut before
       download. The optional local CLI check verifies the selected binary
       digest and validates the report against the exported ranges. It grants
       no edit authority and does not inspect media contents.
