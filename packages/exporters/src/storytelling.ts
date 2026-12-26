@@ -6,6 +6,7 @@ import type {
   Story,
   StoryBeat,
 } from "@openfilm/core";
+import { safeStorytellingText } from "./storytelling-text.js";
 
 type VideoSource = Pick<MediaAsset, "id" | "mediaType" | "duration">;
 type CoverageGap =
@@ -15,6 +16,7 @@ type CoverageGap =
 export interface StorytellingReviewRow {
   beatId: string;
   title: string;
+  intent?: string;
   reason?: CoverageGap;
   choices: {
     clipId: string;
@@ -157,13 +159,7 @@ function beatText(beat: StoryBeat): string {
   )
     throw new Error("Storytelling coverage requires valid beat text.");
   const text = intent?.trim() ? [title, intent].join("\n") : title;
-  // The CLI expects Unicode scalar values. Reject paths and URIs even when
-  // pasted into prose, without echoing that prose into the error message.
-  if (
-    text.length > 16384 ||
-    [...text].length > 8192 ||
-    /[\uD800-\uDFFF]|\\|\/\S|\b(?:file|https?):/iu.test(text)
-  )
+  if (!safeStorytellingText(text))
     throw new Error(
       "Storytelling beat text exceeds its limit or contains unsafe content.",
     );
@@ -302,6 +298,7 @@ export function reviewStorytellingCoverage(
     const row: StorytellingReviewRow = {
       beatId: beat.id,
       title: beat.title,
+      ...(beat.intent?.trim() ? { intent: beat.intent } : {}),
       choices: [],
     };
     rows.push(row);

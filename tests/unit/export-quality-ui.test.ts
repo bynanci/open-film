@@ -50,7 +50,9 @@ it("fences Storytelling coverage across project switches and never downloads a s
   const story = {
     id: "story",
     title: "Story",
-    beats: [{ id: "beat", title: "One moment" }],
+    beats: [
+      { id: "beat", title: "One moment", intent: "Check before sharing\n台北" },
+    ],
   };
   const snapshot = {
     projectId: "two",
@@ -106,6 +108,7 @@ it("fences Storytelling coverage across project switches and never downloads a s
   await click("prepare");
   await vue.nextTick();
   expect(text(control("unresolved")!)).toContain("One moment");
+  expect(text(control("unresolved")!)).toContain(story.beats[0]!.intent);
   editor.mockResolvedValueOnce({ ...snapshot, revision: "r2" });
   await click("download");
   await vue.nextTick();
@@ -113,7 +116,7 @@ it("fences Storytelling coverage across project switches and never downloads a s
   expect(control("download")).toBeUndefined();
   editor.mockResolvedValueOnce({
     ...snapshot,
-    story: { ...story, beats: [{ id: "beat", title: "New edit" }] },
+    story: { ...story, beats: [{ ...story.beats[0]!, title: "New edit" }] },
   });
   await click("prepare");
   await vue.nextTick();
@@ -129,7 +132,7 @@ it("fences Storytelling coverage across project switches and never downloads a s
   props.story.beats[0]!.title = "unsaved";
   editor.mockResolvedValueOnce({
     ...snapshot,
-    story: { ...story, beats: [{ id: "beat", title: "One moment" }] },
+    story: { ...story, beats: [{ ...story.beats[0]!, title: "One moment" }] },
   });
   await click("download");
   await vue.nextTick();
