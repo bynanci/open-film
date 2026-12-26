@@ -7,6 +7,24 @@ import type {
   StoryBeat,
 } from "@openfilm/core";
 
+type VideoSource = Pick<MediaAsset, "id" | "mediaType" | "duration">;
+type CoverageGap =
+  "missing" | "layered" | "choose" | "media" | "speed" | "composite" | "range";
+
+/** Local UI details only. These project identifiers must never enter N-10. */
+export interface StorytellingReviewRow {
+  beatId: string;
+  title: string;
+  reason?: CoverageGap;
+  choices: {
+    clipId: string;
+    timelineStart: number;
+    sourceIn: number;
+    sourceOut: number;
+  }[];
+  selectedClipId?: string;
+}
+
 type Seconds = { numerator: string; denominator: string };
 type UnitRef = { unit_id: string; revision: 1 };
 type AssetRef = { asset_id: string; revision: 1 };
@@ -89,16 +107,8 @@ function rational({ n, d }: Fraction): Seconds | undefined {
   return { numerator: String(n), denominator: String(d) };
 }
 
-function sourceWindow(clip: Clip, asset: MediaAsset, total: Fraction) {
-  if (
-    asset.mediaType !== "video" ||
-    asset.duration === undefined ||
-    clip.coverage ||
-    clip.layout ||
-    clip.motion ||
-    (clip.transform?.speed !== undefined && clip.transform.speed !== 1)
-  )
-    return;
+function sourceWindow(clip: Clip, asset: VideoSource, total: Fraction) {
+  if (asset.duration === undefined) return;
   const available = seconds(asset.duration);
   const at = seconds(clip.timelineStart);
   const span = seconds(clip.timelineDuration);
@@ -153,6 +163,22 @@ export function buildStorytellingCoverage(
   mapped: number;
   unresolved: number;
 } {
+  const { document, mapped, unresolved } = reviewStorytellingCoverage(
+    story,
+    composition,
+    assets,
+  );
+  return { document, mapped, unresolved };
+}
+
+/** A montage has no implicit primary shot. A user may select one eligible
+ * source for this declaration without changing the saved timeline. */
+export function reviewStorytellingCoverage(
+  story: Story,
+  composition: Composition,
+  assets: readonly VideoSource[],
+  selections: ReadonlyMap<string, string> = new Map(),
+) {
   if (!story.id?.trim() || story.id !== composition.storyId)
     throw new Error("Storytelling coverage requires the timeline's own story.");
   if (story.beats.length < 1 || story.beats.length > 512)
@@ -165,9 +191,15 @@ export function buildStorytellingCoverage(
   )
     throw new Error("Storytelling coverage requires unique nonempty beat IDs.");
 
-  // Ignore sound and title tracks. Never infer ownership from selected asset
-  // names, matching IDs or timeline position. An extra visible owner is ambiguous.
-  const candidates = new Map<string, Clip | undefined>();
+  const invalidChoice = () =>
+    new Error("Storytelling shot choice is stale or ambiguous.");
+  for (const beatId of selections.keys())
+    if (!beatIds.has(beatId)) throw invalidChoice();
+
+  const rows: StorytellingReviewRow[] = [];
+  const candidates = new Map<string, Clip[]>();
+  const layered = new Set<string>();
+  const wanted = new Set<string>();
   for (const track of composition.tracks) {
     if (
       track.visible === false ||
@@ -175,20 +207,19 @@ export function buildStorytellingCoverage(
     )
       continue;
     for (const clip of track.clips) {
-      if (!clip.beatId || !beatIds.has(clip.beatId)) continue;
-      const primary = track.type === "video" && track.timing !== "overlay";
-      candidates.set(
-        clip.beatId,
-        primary && !candidates.has(clip.beatId) ? clip : undefined,
-      );
+      const id = clip.beatId;
+      if (!id || !beatIds.has(id)) continue;
+      if (track.type !== "video" || track.timing === "overlay") {
+        layered.add(id);
+        continue;
+      }
+      const list = candidates.get(id);
+      if (list) list.push(clip);
+      else candidates.set(id, [clip]);
+      if (clip.assetId?.trim()) wanted.add(clip.assetId);
     }
   }
-
-  // Keep only referenced assets. The catalog can be much larger than the cut.
-  const wanted = new Set<string>();
-  for (const clip of candidates.values())
-    if (clip?.assetId?.trim()) wanted.add(clip.assetId);
-  const byId = new Map<string, MediaAsset | undefined>();
+  const byId = new Map<string, VideoSource | undefined>();
   for (const asset of assets)
     if (wanted.has(asset.id))
       byId.set(asset.id, byId.has(asset.id) ? undefined : asset);
@@ -247,10 +278,66 @@ export function buildStorytellingCoverage(
     });
     document.selected_unit_refs.push(unit_ref);
 
-    const clip = candidates.get(beat.id);
-    const asset = clip && byId.get(clip.assetId);
-    const range = clip && asset && total && sourceWindow(clip, asset, total);
+    const clips = candidates.get(beat.id) ?? [];
+    const row: StorytellingReviewRow = {
+      beatId: beat.id,
+      title: beat.title,
+      choices: [],
+    };
+    rows.push(row);
+    const requested = selections.get(beat.id);
+    const seen = new Set<string>();
+    let reason: CoverageGap = "missing";
+    let asset: VideoSource | undefined;
+    let range: ReturnType<typeof sourceWindow>;
+    if (layered.has(beat.id)) reason = "layered";
+    else {
+      for (const clip of clips) {
+        if (!clip.id?.trim() || seen.has(clip.id)) throw invalidChoice();
+        seen.add(clip.id);
+        const source = byId.get(clip.assetId);
+        if (!source || source.mediaType !== "video") {
+          reason = "media";
+          continue;
+        }
+        if (clip.layout || clip.coverage || clip.motion) {
+          reason = "composite";
+          continue;
+        }
+        if (clip.transform?.speed !== undefined && clip.transform.speed !== 1) {
+          reason = "speed";
+          continue;
+        }
+        const window = total && sourceWindow(clip, source, total);
+        if (!window) {
+          reason = "range";
+          continue;
+        }
+        const sourceIn = clip.sourceIn ?? 0;
+        row.choices.push({
+          clipId: clip.id,
+          timelineStart: clip.timelineStart,
+          sourceIn,
+          sourceOut: clip.sourceOut ?? sourceIn + clip.timelineDuration,
+        });
+        if (
+          requested === clip.id ||
+          (requested === undefined && clips.length === 1)
+        ) {
+          asset = source;
+          range = window;
+          row.selectedClipId = clip.id;
+        }
+      }
+      if (clips.length > 1 && row.choices.length) {
+        reason = "choose";
+        row.choices.sort((a, b) => a.timelineStart - b.timelineStart);
+      }
+    }
+    if (requested !== undefined && row.selectedClipId !== requested)
+      throw invalidChoice();
     if (!asset || !range) {
+      row.reason = reason;
       document.mappings.push({
         unit_ref,
         status: "unresolved",
@@ -278,5 +365,5 @@ export function buildStorytellingCoverage(
   }
   if (encoder.encode(JSON.stringify(document)).length > MAX_BYTES)
     throw tooLarge();
-  return { document, mapped, unresolved: story.beats.length - mapped };
+  return { document, mapped, unresolved: story.beats.length - mapped, rows };
 }

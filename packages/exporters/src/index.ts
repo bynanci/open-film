@@ -879,5 +879,7 @@ export type {
 } from "./handoff.js";
 export {
   buildStorytellingCoverage,
+  reviewStorytellingCoverage,
+  type StorytellingReviewRow,
   type StorytellingCoverageDocument,
 } from "./storytelling.js";

@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from "vitest";
 import type { Clip, Composition, MediaAsset, Story } from "@openfilm/core";
-import { buildStorytellingCoverage } from "../src/index.js";
+import {
+  buildStorytellingCoverage,
+  reviewStorytellingCoverage,
+} from "../src/index.js";
 
 function fixture() {
   const asset: MediaAsset = {
@@ -213,5 +216,95 @@ describe("Storytelling N-10 video coverage", () => {
     }
     story.id = "another-story";
     expect(build).toThrow(/own story/);
+  });
+});
+
+describe("Storytelling shot review", () => {
+  it("waits for a deliberate montage choice and exports only the selected source range", () => {
+    const { story, composition, asset, clip } = fixture();
+    composition.tracks[0]!.clips.push({
+      ...clip,
+      id: "private-first",
+      sourceIn: 2,
+      sourceOut: 2.2,
+      timelineStart: 0,
+    });
+    const original = structuredClone(composition);
+    const before = reviewStorytellingCoverage(story, composition, [asset]);
+    const beat = story.beats[0]!.id;
+    expect(before.mapped).toBe(0);
+    expect(before.rows.map((row) => row.reason)).toEqual(["choose", "missing"]);
+    expect(before.rows[0]!.choices.map((entry) => entry.clipId)).toEqual([
+      "private-first",
+      clip.id,
+    ]);
+    const review = reviewStorytellingCoverage(
+      story,
+      composition,
+      [asset],
+      new Map([[beat, "private-first"]]),
+    );
+    expect(review).toMatchObject({ mapped: 1, unresolved: 1 });
+    expect(review.document.mappings[0]).toMatchObject({
+      status: "mapped",
+      source_range: {
+        start: { numerator: "2", denominator: "1" },
+        end: { numerator: "11", denominator: "5" },
+      },
+    });
+    expect(JSON.stringify(review.document)).not.toContain("private");
+    expect(buildStorytellingCoverage(story, composition, [asset]).mapped).toBe(
+      0,
+    );
+    expect(composition).toEqual(original);
+  });
+
+  it("never uses a stale, ambiguous or ineligible choice to unlock a mapping", () => {
+    const { story, composition, asset, clip } = fixture();
+    const clips = composition.tracks[0]!.clips;
+    const other = { ...clip, id: "other", timelineStart: 0 };
+    clips.push(other);
+    function choose(id: string, beatId = clip.beatId!) {
+      return reviewStorytellingCoverage(
+        story,
+        composition,
+        [asset],
+        new Map([[beatId, id]]),
+      );
+    }
+    expect(() => choose("deleted")).toThrow(/choice/u);
+    expect(() => choose("other", "unknown-beat")).toThrow(/choice/u);
+    other.transform = { speed: 2 };
+    expect(() => choose("other")).toThrow(/choice/u);
+    expect(choose(clip.id).mapped).toBe(1);
+    other.id = clip.id;
+    expect(() => choose(clip.id)).toThrow(/choice/u);
+    clips.pop();
+    composition.tracks.push({
+      type: "overlay",
+      id: "layer",
+      clips: [{ ...clip, id: "layer-clip" }],
+    });
+    expect(() => choose(clip.id)).toThrow(/choice/u);
+    expect(
+      reviewStorytellingCoverage(story, composition, [asset]).rows[0]?.reason,
+    ).toBe("layered");
+  });
+
+  it("distinguishes missing footage, stills, retiming, composites and invalid trim windows", () => {
+    const { story, composition, asset, clip } = fixture();
+    const reason = () =>
+      reviewStorytellingCoverage(story, composition, [asset]).rows[0]?.reason;
+    expect(reason()).toBeUndefined();
+    asset.mediaType = "image";
+    expect(reason()).toBe("media");
+    asset.mediaType = "video";
+    clip.transform = { speed: 0.5 };
+    expect(reason()).toBe("speed");
+    delete clip.transform;
+    clip.sourceOut = 4;
+    expect(reason()).toBe("range");
+    composition.tracks[0]!.visible = false;
+    expect(reason()).toBe("missing");
   });
 });

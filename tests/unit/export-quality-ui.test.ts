@@ -8,9 +8,10 @@ import {
   type ProjectSettings,
 } from "@openfilm/core";
 import {
-  buildStorytellingCoverage,
+  reviewStorytellingCoverage,
   resolveCompatibility,
 } from "@openfilm/exporters";
+import { formatDuration } from "../../apps/desktop/src/i18n/format";
 import enUS from "../../apps/desktop/src/i18n/locales/en-US";
 import zhTW from "../../apps/desktop/src/i18n/locales/zh-TW";
 import jaJP from "../../apps/desktop/src/i18n/locales/ja-JP";
@@ -51,8 +52,19 @@ it("fences Storytelling coverage across project switches and never downloads a s
     title: "Story",
     beats: [{ id: "beat", title: "One moment" }],
   };
-  const snapshot = { story, composition, assets: [], revision: "r1" };
-  const props = vue.reactive({ projectId: "one", composition, busy: false });
+  const snapshot = {
+    projectId: "two",
+    story,
+    composition,
+    assets: [],
+    revision: "r1",
+  };
+  const props = vue.reactive({
+    projectId: "one",
+    composition,
+    story,
+    busy: false,
+  });
   let release!: () => void;
   const editor = vi
     .fn(async (_id: string, _signal: AbortSignal) => snapshot)
@@ -68,8 +80,9 @@ it("fences Storytelling coverage across project switches and never downloads a s
   const panel = mountComponent(
     loadComponent("apps/desktop/src/components/StorytellingCoverage.vue", {
       "vue-i18n": { useI18n: () => ({ t: (key: string) => key }) },
-      "@openfilm/exporters": { buildStorytellingCoverage },
-      "../api": { api: { editor, project } },
+      "@openfilm/exporters": { reviewStorytellingCoverage },
+      "../api": { api: { storytellingSnapshot: editor, project } },
+      "../i18n/format": { formatDuration },
     }),
     props,
   );
@@ -97,17 +110,31 @@ it("fences Storytelling coverage across project switches and never downloads a s
   await vue.nextTick();
   expect(text(control("error")!)).toContain("storytelling.stale");
   expect(control("download")).toBeUndefined();
-  project.mockResolvedValueOnce({
-    project: {
-      id: "two",
-      stories: [{ ...story, beats: [{ id: "beat", title: "New edit" }] }],
-      timelines: [composition],
-    },
+  editor.mockResolvedValueOnce({
+    ...snapshot,
+    story: { ...story, beats: [{ id: "beat", title: "New edit" }] },
   });
   await click("prepare");
   await vue.nextTick();
   expect(text(control("error")!)).toContain("storytelling.stale");
   expect(control("unresolved")).toBeUndefined();
+  editor.mockResolvedValueOnce({ ...snapshot, projectId: "other" });
+  await click("prepare");
+  await vue.nextTick();
+  expect(text(control("error")!)).toContain("storytelling.stale");
+  expect(control("download")).toBeUndefined();
+  await click("prepare");
+  await vue.nextTick();
+  props.story.beats[0]!.title = "unsaved";
+  editor.mockResolvedValueOnce({
+    ...snapshot,
+    story: { ...story, beats: [{ id: "beat", title: "One moment" }] },
+  });
+  await click("download");
+  await vue.nextTick();
+  expect(text(control("error")!)).toContain("storytelling.stale");
+  expect(control("download")).toBeUndefined();
+  expect(project).not.toHaveBeenCalled();
 });
 async function fixture(
   locale: keyof typeof catalogs = "en-US",

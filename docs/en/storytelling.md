@@ -4,17 +4,17 @@ Which story beats have a clear source shot in the saved cut? OpenFilm can export
 
 ## Review the saved cut
 
-1. Save the timeline and open **Export → Storytelling video coverage**.
-2. Choose **Review video coverage**. Check the mapped and unresolved counts and the list of unresolved titles.
-3. Choose **Download coverage JSON** to save `storytelling-coverage.json`, even if some beats are unresolved. If the project or saved edit has changed, review it again before downloading.
+1. Save the cut. In **Story → Outline**, expand **Storytelling video coverage** to check the selected cut. You can also open **Export → Storytelling video coverage** and choose **Review video coverage**.
+2. Check each beat in order. For a montage, use the timeline position and source range to choose one representative shot. Choose **Open beat** to return to its outline entry. Unresolved beats include a reason and can stay in the download.
+3. Choose **Download coverage JSON** to save `storytelling-coverage.json`. The selection only applies to this review. Closing the panel, leaving the workspace or starting another review clears it. A changed edit requires a new review.
 
 **Review the text before sharing.** Beat titles and any intent text leave the project in the JSON alongside timing information. The document uses aliases such as `unit-1` and `video-1` that apply only to this snapshot. It omits source URIs and media. People and places you mention in the text can still be identifiable.
 
 ## Understand a missing shot
 
-Each beat appears in story order. A `mapped` beat has exactly one visible primary video clip explicitly linked by `beatId`, at 1× speed, with valid timeline and source ranges. The source duration must be known. A one-second clip starting 0.5 seconds into a source maps to 0.5–1.5 seconds in that source, wherever it sits on the timeline.
+OpenFilm automatically maps a beat with a single visible primary video clip explicitly linked by `beatId`. The clip must run at 1× speed and have valid timeline and source ranges with a known source duration. A one-second clip starting 0.5 seconds into a source maps to 0.5–1.5 seconds in that source, wherever it sits on the timeline.
 
-A beat stays `unresolved` if it has two visible shots, only a still, a linked overlay, a speed change or inconsistent trim points. Clips with `coverage`, `layout` or `motion` settings also stay unresolved. OpenFilm never guesses from the filename or position. Check the link, track visibility and trim. A deliberate montage can remain unresolved.
+When several shots are linked, the beat stays `unresolved` until you choose a valid one. The CLI leaves that choice open. A linked overlay blocks the whole beat. Stills, speed changes, inconsistent trims and clips with `coverage`, `layout` or `motion` cannot serve as the representative video. Check track visibility, links and trim points. A choice never changes the cut.
 
 If preparation fails, check for 1–512 beats with unique IDs and nonempty titles. Keep titles and intent short and free of paths and links. The compact JSON is limited to 1 MiB.
 
@@ -26,7 +26,7 @@ From the OpenFilm repository root, substitute your project path. The CLI uses th
 pnpm --silent cli storytelling coverage --project film.openfilm > storytelling-coverage.json
 ```
 
-For a report, build the optional [Storytelling CLI at the pinned revision](https://github.com/bynanci/storytelling/tree/31e8b3777c540f241b845e711815d3847c04ca2e) (MIT). Run this in that checkout with Rust 1.89.0 installed.
+For a report, build the optional [Storytelling CLI at the pinned revision](https://github.com/bynanci/storytelling/tree/cb2f4d2defb578831d26305d85e21438332ed999) (MIT). Run this in that checkout with Rust 1.89.0 installed.
 
 ```sh
 cargo +1.89.0 build --release --locked -p storytelling-cli

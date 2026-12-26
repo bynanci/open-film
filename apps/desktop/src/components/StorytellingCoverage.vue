@@ -1,22 +1,35 @@
 <script setup lang="ts">
 // SPDX-License-Identifier: Apache-2.0
-import { onBeforeUnmount, ref, shallowRef, watch } from "vue";
+import { onBeforeUnmount, onMounted, ref, shallowRef, toRaw, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import type { Composition } from "@openfilm/core";
-import { buildStorytellingCoverage } from "@openfilm/exporters";
+import type { Composition, Story } from "@openfilm/core";
+import {
+  reviewStorytellingCoverage,
+  type StorytellingReviewRow,
+} from "@openfilm/exporters";
 import { api } from "../api";
+import { formatDuration } from "../i18n/format";
 
 const props = defineProps<{
   projectId: string;
   composition: Composition;
+  story: Story;
   busy: boolean;
+  autoReview?: boolean;
 }>();
+const emit = defineEmits<{ openBeat: [beatId: string] }>();
 const { t } = useI18n();
-const review = shallowRef<{
-  revision: string;
-  coverage: ReturnType<typeof buildStorytellingCoverage>;
-  titles: string[];
-}>();
+type Snapshot = Awaited<ReturnType<typeof api.storytellingSnapshot>>;
+function inspect(snapshot: Snapshot, choices = new Map<string, string>()) {
+  const coverage = reviewStorytellingCoverage(
+    snapshot.story,
+    snapshot.composition,
+    snapshot.assets,
+    choices,
+  );
+  return { snapshot, choices, coverage };
+}
+const review = shallowRef<ReturnType<typeof inspect>>();
 const loading = ref(false);
 const error = ref<"failed" | "stale">();
 let operation: AbortController | undefined;
@@ -28,12 +41,17 @@ function invalidate() {
   review.value = undefined;
   error.value = undefined;
 }
+// Snapshot owners replace saved documents. Avoid a synchronous deep traversal
+// of every clip on mount. Check the actual contents again at each user action.
 watch(
-  [() => props.projectId, () => JSON.stringify(props.composition)],
+  [() => props.projectId, () => props.composition, () => props.story],
   invalidate,
   { flush: "sync" },
 );
 onBeforeUnmount(invalidate);
+onMounted(() => {
+  if (props.autoReview && !props.busy) void run(false);
+});
 
 function download(json: string) {
   const url = URL.createObjectURL(
@@ -51,54 +69,69 @@ function download(json: string) {
   }
 }
 
+function selectShot(row: StorytellingReviewRow, event: Event) {
+  if (!review.value || props.busy || operation) return;
+  const selected = (event.target as HTMLSelectElement).value;
+  const choices = new Map(review.value.choices);
+  if (selected) choices.set(row.beatId, selected);
+  else choices.delete(row.beatId);
+  try {
+    review.value = inspect(review.value.snapshot, choices);
+  } catch {
+    invalidate();
+    error.value = "stale";
+  }
+}
+
+function choiceLabel(
+  shot: StorytellingReviewRow["choices"][number],
+  index: number,
+) {
+  return t("storytelling.shot", {
+    index: index + 1,
+    at: formatDuration(shot.timelineStart),
+    from: formatDuration(shot.sourceIn),
+    to: formatDuration(shot.sourceOut),
+  });
+}
+
 async function run(save: boolean) {
-  if (props.busy || operation || (save && !review.value)) return;
+  const previous = review.value;
+  if (props.busy || operation || (save && !previous)) return;
   const request = new AbortController();
   operation = request;
   loading.value = true;
   error.value = undefined;
   if (!save) review.value = undefined;
   try {
-    const state = await api.editor(props.composition.id, request.signal);
-    if (operation !== request) return;
-    // The editor response includes a revision but no project identifier.
-    const { project } = await api.project();
-    if (operation !== request) return;
-    const savedCut = project?.timelines.find(
-      (cut) => cut.id === props.composition.id,
+    const state = await api.storytellingSnapshot(
+      props.composition.id,
+      request.signal,
     );
-    const savedStory = project?.stories.find(
-      (story) => story.id === props.composition.storyId,
-    );
-    const cut = JSON.stringify(state.composition);
+    if (operation !== request) return;
     if (
       props.busy ||
-      project?.id !== props.projectId ||
+      state.projectId !== props.projectId ||
       !state.revision ||
-      JSON.stringify(savedStory) !== JSON.stringify(state.story) ||
-      JSON.stringify(savedCut) !== cut ||
-      cut !== JSON.stringify(props.composition) ||
-      (save && review.value?.revision !== state.revision)
+      JSON.stringify(state.story) !== JSON.stringify(toRaw(props.story)) ||
+      JSON.stringify(state.composition) !==
+        JSON.stringify(toRaw(props.composition)) ||
+      (save && previous?.snapshot.revision !== state.revision)
     ) {
       review.value = undefined;
       error.value = "stale";
       return;
     }
-    if (save && review.value) {
-      download(JSON.stringify(review.value.coverage.document));
-      return;
-    }
-    const coverage = buildStorytellingCoverage(
-      state.story,
-      state.composition,
-      state.assets,
-    );
-    const titles = state.story.beats.flatMap((beat, index) =>
-      coverage.document.mappings[index]?.status === "unresolved"
-        ? [beat.title]
-        : [],
-    );
-    review.value = { revision: state.revision, coverage, titles };
+    const next = inspect(state, save ? previous?.choices : undefined);
+    if (save && previous) {
+      const json = JSON.stringify(next.coverage.document);
+      if (json !== JSON.stringify(previous.coverage.document)) {
+        review.value = undefined;
+        error.value = "stale";
+        return;
+      }
+      download(json);
+    } else review.value = next;
   } catch {
     if (operation === request) {
       review.value = undefined;
@@ -119,29 +152,11 @@ async function run(save: boolean) {
     data-testid="storytelling-coverage"
     :aria-label="t('storytelling.title')"
   >
-    <h3>{{ t("storytelling.title") }}</h3>
+    <h3 v-if="!autoReview">{{ t("storytelling.title") }}</h3>
     <p>{{ t("storytelling.help") }}</p>
-    <p class="privacy">{{ t("storytelling.privacy") }}</p>
-    <div class="actions">
-      <button
-        type="button"
-        data-testid="storytelling-prepare"
-        :disabled="busy || loading"
-        @click="run(false)"
-      >
-        {{ t("storytelling.prepare") }}
-      </button>
-      <button
-        v-if="review"
-        type="button"
-        class="download"
-        data-testid="storytelling-download"
-        :disabled="busy || loading"
-        @click="run(true)"
-      >
-        {{ t("storytelling.download") }}
-      </button>
-    </div>
+    <p v-if="busy && autoReview" role="status">
+      {{ t("storytelling.saveFirst") }}
+    </p>
     <p v-if="loading" role="status">{{ t("storytelling.loading") }}</p>
     <p v-if="error" data-testid="storytelling-error" role="alert">
       {{ t(`storytelling.${error}`) }}
@@ -155,24 +170,83 @@ async function run(save: boolean) {
           })
         }}
       </strong>
-      <template v-if="review.titles.length">
-        <p>{{ t("storytelling.unresolved") }}</p>
-        <ul data-testid="storytelling-unresolved">
-          <li v-for="(title, index) in review.titles" :key="index">
-            {{ title }}
-          </li>
-        </ul>
-      </template>
+      <ol
+        data-testid="storytelling-shots"
+        :aria-label="t('storytelling.title')"
+      >
+        <li
+          v-for="row in review.coverage.rows"
+          :key="row.beatId"
+          :data-testid="row.reason ? 'storytelling-unresolved' : undefined"
+        >
+          <div class="beat">
+            <strong>{{ row.title }}</strong>
+            <button
+              type="button"
+              class="go"
+              :disabled="busy || loading"
+              :aria-label="
+                t('storytelling.openBeatLabel', { title: row.title })
+              "
+              @click="emit('openBeat', row.beatId)"
+            >
+              {{ t("storytelling.openBeat") }}
+            </button>
+          </div>
+          <p v-if="row.reason">{{ t(`storytelling.gap.${row.reason}`) }}</p>
+          <select
+            v-if="row.reason === 'choose' || review.choices.has(row.beatId)"
+            :aria-label="t('storytelling.pick', { title: row.title })"
+            :value="row.selectedClipId ?? ''"
+            :disabled="busy || loading"
+            @change="selectShot(row, $event)"
+          >
+            <option value="">{{ t("storytelling.leaveOpen") }}</option>
+            <option
+              v-for="(shot, index) in row.choices"
+              :key="shot.clipId"
+              :value="shot.clipId"
+            >
+              {{ choiceLabel(shot, index) }}
+            </option>
+          </select>
+          <p v-else-if="row.choices[0]" class="range">
+            {{ choiceLabel(row.choices[0], 0) }}
+          </p>
+        </li>
+      </ol>
+      <p class="privacy">{{ t("storytelling.privacy") }}</p>
     </template>
+    <div class="actions">
+      <button
+        type="button"
+        data-testid="storytelling-prepare"
+        :disabled="busy || loading"
+        @click="run(false)"
+      >
+        {{ t(review ? "storytelling.recheck" : "storytelling.prepare") }}
+      </button>
+      <button
+        v-if="review"
+        type="button"
+        class="download"
+        data-testid="storytelling-download"
+        :disabled="busy || loading"
+        @click="run(true)"
+      >
+        {{ t("storytelling.download") }}
+      </button>
+    </div>
   </section>
 </template>
 
 <style scoped>
 .coverage {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--of-space-3);
   padding: var(--of-space-5);
-  margin-block: var(--of-space-5);
+  margin-block: var(--of-space-3);
   background: var(--of-surface-1);
   border-radius: var(--of-radius-lg);
   box-shadow: var(--of-shadow-soft);
@@ -181,27 +255,40 @@ async function run(save: boolean) {
 }
 h3,
 p,
-ul {
+ol {
   margin: 0;
 }
-.privacy {
+.privacy,
+.range {
   color: var(--of-text-secondary);
   font-size: var(--of-font-caption);
 }
-.actions {
+.actions,
+.beat {
   display: flex;
   gap: var(--of-space-2);
   flex-wrap: wrap;
+  align-items: center;
 }
-button {
+.beat {
+  justify-content: space-between;
+}
+button,
+select {
   border: 0;
   border-radius: var(--of-radius-md);
   padding: var(--of-space-2) var(--of-space-4);
   min-height: 44px;
   color: var(--of-text-primary);
   background: var(--of-surface-2);
+  font: inherit;
 }
-button:focus-visible {
+select {
+  max-width: 100%;
+  margin-block-start: var(--of-space-1);
+}
+button:focus-visible,
+select:focus-visible {
   outline: 2px solid var(--of-focus);
   outline-offset: 3px;
 }
@@ -212,12 +299,25 @@ button:hover:not(:disabled) {
   background: var(--of-accent);
   color: var(--of-accent-ink);
 }
+.go {
+  color: var(--of-accent);
+  background: transparent;
+  padding-inline: var(--of-space-2);
+  font-size: var(--of-font-small);
+}
 [role="alert"] {
   color: var(--of-danger);
 }
-ul {
-  max-height: 12rem;
+ol {
+  max-height: min(42vh, 24rem);
   overflow: auto;
-  padding-inline-start: 1.5rem;
+  padding: var(--of-space-2) var(--of-space-3) var(--of-space-2) 2rem;
+  font-variant-numeric: tabular-nums;
+}
+li {
+  padding-block: var(--of-space-2);
+}
+li + li {
+  border-top: 1px solid var(--of-border-subtle);
 }
 </style>

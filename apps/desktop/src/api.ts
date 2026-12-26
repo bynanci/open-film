@@ -2088,6 +2088,15 @@ export const api = {
     }),
   compose: (storyId: string) =>
     post<{ composition: Composition }>("/compose", { storyId }),
+  storytellingSnapshot: (id: string, signal?: AbortSignal) =>
+    request<
+      Pick<EditorState, "revision" | "story" | "composition"> & {
+        projectId: string;
+        assets: Pick<MediaAsset, "id" | "mediaType" | "duration">[];
+      }
+    >(`/compositions/${encodeURIComponent(id)}/editor?view=storytelling`, {
+      signal,
+    }),
   editor: (id: string, signal?: AbortSignal) =>
     request<EditorState>(`/compositions/${encodeURIComponent(id)}/editor`, {
       signal,
