@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import sys
 import subprocess
+import tomllib
 
 HERE=Path(__file__).resolve().parent
 
@@ -103,9 +104,12 @@ def glib_finding(record,allow_path=False):
 def validate_report(name,report,db_commit):
     require(report.get('validatedBytes') is True,'raw report bytes not validated')
     require(report['dbCommit']==db_commit,'database mismatch')
+    require(report['timeout'] is False and report['signal'] is None and type(report['returncode']) is int,
+            'scanner did not exit normally')
     require(report['stderr']=='','scanner infrastructure error/stderr')
     raw=report['raw'];validate_shape(raw)
-    require(raw['lockfile']['dependency-count']==report['dependencyCount'],'raw lock dependency count mismatch')
+    require(type(report['dependencyCount']) is int and raw['lockfile']['dependency-count']==report['dependencyCount'],
+            'raw lock dependency count mismatch')
     historical=name=='historical'
     if historical:
         require(report.get('lockSHA256')==source.LOCK_SHA,'wrong historical scan input')
@@ -188,6 +192,11 @@ def verify_admission(repository, directory, result=None):
             source.sha(registry_lock)==audit.get('currentRegistrySeedSHA256'),'registry control bytes changed')
     original=(directory/'audit/historical-Cargo.lock').read_bytes()
     require(source.sha(original)==source.LOCK_SHA,'captured historical lock changed')
+    # The raw scan and its process record can agree on an incorrect count.
+    # Count the complete verified locks, including non-Linux dependencies.
+    for name,data in (('actual',lock),('currentRegistry',registry_lock),('historical',original)):
+        count=len(tomllib.loads(data.decode())['package'])
+        require(audit['reports'][name]['dependencyCount']==count,name+' lock dependency count mismatch')
     auditor.verify_advisory_database(directory/'audit/advisory-db',directory/'audit',audit)
     return evaluate_native(source_evidence,closure_evidence,regression,audit)
 

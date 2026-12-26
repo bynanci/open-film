@@ -28,7 +28,9 @@ class AdmissionTests(unittest.TestCase):
         reports={}
         for name,raw in [('actual',actual),('currentRegistry',current),('historical',copy.deepcopy(self.original))]:
             raw['database']=copy.deepcopy(self.original['database'])
-            reports[name]=dict(dependencyCount=raw['lockfile']['dependency-count'],raw=raw,returncode=1 if raw['warnings'].get('unsound',[]) else 0,stderr='',dbCommit='d'*40,validatedBytes=True)
+            reports[name]=dict(dependencyCount=raw['lockfile']['dependency-count'],raw=raw,
+                               returncode=1 if raw['warnings'].get('unsound',[]) else 0,
+                               timeout=False,signal=None,stderr='',dbCommit='d'*40,validatedBytes=True)
         reports['actual']['lockSHA256']='l'*64
         reports['historical']['lockSHA256']=m.source.LOCK_SHA
         reports['currentRegistry']['lockSHA256']='a'*64
@@ -64,6 +66,49 @@ class AdmissionTests(unittest.TestCase):
         for name in ('actual','currentRegistry','historical'):
             with self.subTest(graph=name):
                 v=self.fixture();v[3]['reports'][name]['lockSHA256']='0'*64;self.blocked(v)
+
+    def test_every_scanner_requires_a_normal_exit_and_integer_counts(self):
+        for name in ('actual','currentRegistry','historical'):
+            good=self.fixture()[3]['reports'][name]
+            for field,value in (
+                ('timeout',True),('timeout',0),('signal',9),('signal',0),
+                ('returncode',bool(good['returncode'])),('returncode',float(good['returncode'])),
+                ('returncode',None),('returncode',-9),('dependencyCount',float(good['dependencyCount'])),
+            ):
+                with self.subTest(graph=name,field=field,value=value):
+                    v=self.fixture();v[3]['reports'][name][field]=value;self.blocked(v)
+            for field in ('timeout','signal','returncode','dependencyCount'):
+                with self.subTest(graph=name,missing=field):
+                    v=self.fixture();del v[3]['reports'][name][field];self.blocked(v)
+
+    def test_matching_forged_counts_cannot_replace_verified_lock_counts(self):
+        with tempfile.TemporaryDirectory() as private:
+            root=Path(private)/'candidate'
+            subprocess.run([sys.executable,str(HERE.parents[1]/'tests/fixtures/native-security-replay.py'),str(root)],check=True,capture_output=True)
+            evidence=root/'evidence'
+            audit_path=evidence/'audit/audit.json'
+            original=audit_path.read_bytes()
+            for name in ('actual','currentRegistry','historical'):
+                with self.subTest(graph=name):
+                    audit=json.loads(original)
+                    report=audit['reports'][name]
+                    path=audit_path.parent/report['stdoutFile']
+                    saved=path.read_bytes()
+                    raw=json.loads(saved)
+                    # Both counters and the retained stdout pin agree with each
+                    # other. Only comparison with the verified lock detects this.
+                    report['dependencyCount']=raw['lockfile']['dependency-count']=1
+                    data=m.source.canonical(raw)
+                    report['stdoutSHA256']=m.source.sha(data)
+                    path.write_bytes(data)
+                    audit_path.write_bytes(m.source.canonical(audit))
+                    try:
+                        with self.assertRaisesRegex(ValueError,name+' lock dependency count mismatch'):
+                            m.verify_admission(root,evidence)
+                    finally:
+                        path.write_bytes(saved)
+                        audit_path.write_bytes(original)
+            self.assertEqual(m.verify_admission(root,evidence),json.loads((evidence/'admission.json').read_bytes()))
 
     def test_historical_findings_cannot_enter_either_live_graph(self):
         for name in ('actual','currentRegistry'):
