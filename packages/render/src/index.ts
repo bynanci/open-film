@@ -841,6 +841,23 @@ export class FFmpegRenderer {
       assets.filter((asset) => usedIds.has(asset.id)),
       options.signal,
     );
+    // RGB compositing over the synthetic black base can discard a video's
+    // transfer and primaries. Only restore an explicit, common SDR encoding
+    // when the catalog describes the same bytes captured for this render.
+    const bt709Videos = new Set<string>();
+    for (const { assetId, sha256, catalogColorMetadata: color } of sources) {
+      const asset = assetMap.get(assetId);
+      if (
+        asset?.mediaType === "video" &&
+        asset.contentHash === sha256 &&
+        asset.hdr === false &&
+        asset.colorSpace === "bt709" &&
+        color.primaries === "bt709" &&
+        color.transfer === "bt709" &&
+        color.matrix === "bt709"
+      )
+        bt709Videos.add(assetId);
+    }
     if (snapshot?.sources) {
       const expected = new Map(
         snapshot.sources.map((source) => [source.assetId, source]),
@@ -969,6 +986,9 @@ export class FFmpegRenderer {
     let opacitySampleCount = 0;
     let opacityCommandBytes = 0;
     let retainWork = false;
+    let hasVisual = false;
+    let retainBt709 =
+      !selectedCaptionTrack?.cues.length && !composition.graphicScenes?.length;
     const pendingTitles: Array<() => Promise<void>> = [];
     try {
       const photoClips = audioOnly
@@ -1132,6 +1152,7 @@ export class FFmpegRenderer {
           const suffix = sequence++;
           const addTitle = async () => {
             if (!clip.title) return;
+            retainBt709 = false;
             const titleFile = join(work, `title-${suffix}.png`);
             const title = await createTitleOverlay(
               clip.title,
@@ -1295,6 +1316,8 @@ export class FFmpegRenderer {
           }
           if (admitted?.has(clip.id)) audioInputs.set(clip.id, input);
           if (visual) {
+            hasVisual = true;
+            retainBt709 &&= bt709Videos.has(asset.id);
             const label = `visual${suffix}`;
             const geometry = resolveClipGeometry(clip.transform);
             const presentedPhoto =
@@ -1575,6 +1598,16 @@ export class FFmpegRenderer {
         // The composed frame can inherit full range from a source. Convert its
         // sample values, not just the encoder tag, so independently rendered
         // segments share the same SDR range when joined without re-encoding.
+        // Set the actual RGB-to-YUV matrix before signaling it. Unknown and
+        // mixed transfers stay on the existing unclassified output path.
+        const outputColor =
+          hasVisual && retainBt709
+            ? [
+                "scale=in_range=auto:out_range=tv:out_color_matrix=bt709",
+                "format=yuv420p",
+                "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709",
+              ]
+            : ["scale=in_range=auto:out_range=tv", "format=yuv420p"];
         const finalVideoFilters = exportProfile
           ? [
               // Pad before fps rounds the composed EOF: FFmpeg 6 can otherwise
@@ -1582,11 +1615,10 @@ export class FFmpegRenderer {
               "tpad=stop_mode=clone:stop=-1",
               `fps=${number(outputFrameRate)}:round=near`,
               ...outputFrameFilters(exportProfile),
-              "scale=in_range=auto:out_range=tv",
-              "format=yuv420p",
+              ...outputColor,
               `trim=end_frame=${outputFrameCount}`,
             ]
-          : ["scale=in_range=auto:out_range=tv", "format=yuv420p"];
+          : outputColor;
         filters.push(`[${videoLabel}]${finalVideoFilters.join(",")}[vout]`);
       }
       if (audioPlan) {
