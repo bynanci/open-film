@@ -113,6 +113,8 @@ const activeJob = computed(() =>
 const lastJob = computed(() => jobs.value[0]);
 const recovery = shallowRef<ReviewRecoveryState>();
 const recoveryConfirmation = shallowRef<ReviewRecoveryState>();
+const panel = ref<HTMLElement>();
+let cancelInitialRead: (() => void) | undefined;
 let disposed = false;
 let readGeneration = 0;
 let mutation: Promise<boolean> | undefined;
@@ -165,6 +167,7 @@ function reserve(
   return operation;
 }
 async function refresh(offset = requestedOffset.value) {
+  cancelInitialRead?.();
   if (!currentOwner()) return;
   requestedOffset.value = offset;
   const stamp = ++readGeneration;
@@ -397,15 +400,40 @@ watch([field, history], () => {
   void refresh(0);
 });
 defineExpose({ refresh, flush: flushPending });
-onMounted(() => void refresh());
+onMounted(() => {
+  // Keep recovery and the save barrier live immediately. When flipping
+  // through closed beats, only read the badge for the beat we settle on.
+  const details = panel.value?.closest?.("details");
+  if (
+    !details ||
+    details.open ||
+    uncertainAcceptance.value ||
+    activeJob.value
+  ) {
+    void refresh();
+    return;
+  }
+  const onToggle = () => {
+    if (details.open) void refresh();
+  };
+  const timer = setTimeout(() => void refresh(), 300);
+  details.addEventListener("toggle", onToggle);
+  cancelInitialRead = () => {
+    clearTimeout(timer);
+    details.removeEventListener("toggle", onToggle);
+    cancelInitialRead = undefined;
+  };
+});
 onBeforeUnmount(() => {
   disposed = true;
+  cancelInitialRead?.();
   readGeneration++;
 });
 </script>
 
 <template>
   <section
+    ref="panel"
     class="story-script-review"
     :aria-label="t('scriptReview.heading')"
     data-testid="script-review-panel"

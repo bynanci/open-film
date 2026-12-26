@@ -30,6 +30,7 @@ type Suggestion = {
   createdAt: string;
 };
 type Panel = {
+  panel: { value?: HTMLElement };
   field: { value: Field };
   history: { value: boolean };
   busy: { value: boolean };
@@ -97,6 +98,7 @@ beforeAll(async () => {
 });
 afterEach(() => {
   for (const stop of cleanup.splice(0).reverse()) stop();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 function suggestion(field: Field = "narration"): Suggestion {
@@ -195,6 +197,7 @@ function fixture(storage = new Map<string, string>(), locale = "en-US") {
       job: { id: "job", status: "cancelled" },
     })),
   };
+  let mount = () => {};
   let dispose = () => {};
   const i18n = createI18n({
     legacy: false,
@@ -216,7 +219,9 @@ function fixture(storage = new Map<string, string>(), locale = "en-US") {
       defineProps: () => props,
       defineEmits: () => emit,
       defineExpose: () => {},
-      onMounted: () => {},
+      onMounted: (start: () => void) => {
+        mount = start;
+      },
       onBeforeUnmount: (stop: () => void) => {
         dispose = stop;
       },
@@ -236,11 +241,55 @@ function fixture(storage = new Map<string, string>(), locale = "en-US") {
     storage,
     story,
     html,
+    mount: (details: EventTarget & { open: boolean }) => {
+      panel.panel.value = { closest: () => details } as unknown as HTMLElement;
+      mount();
+    },
     dispose: () => dispose(),
   };
 }
 
 describe("saved Story script review", () => {
+  it("skips superseded collapsed beats and loads the settled badge once", async () => {
+    vi.useFakeTimers();
+    const first = fixture();
+    const details = Object.assign(new EventTarget(), { open: false });
+    first.mount(details);
+    await vi.advanceTimersByTimeAsync(100);
+    first.dispose();
+    const last = fixture();
+    last.mount(details);
+    await vi.advanceTimersByTimeAsync(350);
+    expect(first.api.reviewProvider).not.toHaveBeenCalled();
+    expect(first.api.scriptReviewSuggestions).not.toHaveBeenCalled();
+    expect(last.api.reviewProvider).toHaveBeenCalledTimes(1);
+    expect(last.emit).toHaveBeenCalledWith("pendingCount", 2);
+    details.open = true;
+    details.dispatchEvent(new Event("toggle"));
+    await drain();
+    expect(last.api.reviewProvider).toHaveBeenCalledTimes(1);
+  });
+
+  it("loads immediately on disclosure or an explicit refresh without duplicating the delayed read", async () => {
+    vi.useFakeTimers();
+    for (const action of ["expand", "refresh", "already open"]) {
+      const h = fixture();
+      const details = Object.assign(new EventTarget(), {
+        open: action === "already open",
+      });
+      h.mount(details);
+      if (action === "expand") {
+        details.open = true;
+        details.dispatchEvent(new Event("toggle"));
+      } else if (action === "refresh") await h.panel.refresh();
+      await drain();
+      expect(h.api.reviewProvider).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(h.api.reviewProvider).toHaveBeenCalledTimes(1);
+      h.dispose();
+    }
+  });
+
   it("requests bounded suggestions for only the selected saved field and renders their evidence", async () => {
     const h = fixture();
     await h.panel.refresh();
