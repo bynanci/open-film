@@ -1,11 +1,62 @@
 import { describe, expect, it } from "vitest";
-import { durationStatus } from "../../apps/desktop/src/duration";
+import type { Clip, Composition } from "@openfilm/core";
+import {
+  indexBeatTimeline,
+  durationStatus,
+} from "../../apps/desktop/src/duration";
 import {
   clipControls,
   shorteningAction,
 } from "../../apps/desktop/src/editorPresentation";
 
 describe("duration feedback", () => {
+  it("indexes clips in track order and counts overlapping time once per beat", () => {
+    function clip(
+      id: string,
+      beatId: string,
+      timelineStart: number,
+      timelineDuration: number,
+    ): Clip {
+      return { id, beatId, assetId: id, timelineStart, timelineDuration };
+    }
+    const cut: Composition = {
+      id: "cut",
+      storyId: "story",
+      duration: 14,
+      tracks: [
+        {
+          id: "v",
+          type: "video",
+          clips: [
+            clip("late", "a", 10, 4),
+            clip("early", "a", 0, 5),
+            clip("other", "b", 2, 3),
+          ],
+        },
+        {
+          id: "a",
+          type: "audio",
+          clips: [
+            clip("overlap", "a", 4, 3),
+            clip("inside", "a", 1, 2),
+            clip("bad", "b", 0, NaN),
+          ],
+        },
+      ],
+    };
+    const index = indexBeatTimeline(cut);
+    expect(index.get("a")?.duration).toBe(11);
+    expect(index.get("a")?.clips.map((c) => c.id)).toEqual([
+      "late",
+      "early",
+      "overlap",
+      "inside",
+    ]);
+    expect(index.get("b")?.duration).toBe(3);
+    expect(index.has("other")).toBe(false);
+    expect(indexBeatTimeline(null).size).toBe(0);
+    expect(cut.tracks[0]?.clips[0]?.id).toBe("late");
+  });
   it("separates target, final-quarter headroom and maximum boundaries", () => {
     expect(durationStatus(270, 270, 300)).toBe("ideal");
     expect(durationStatus(270.1, 270, 300)).toBe("near-target");

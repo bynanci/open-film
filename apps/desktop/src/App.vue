@@ -31,7 +31,7 @@ import type {
   WorkspaceId,
   WorkflowStep,
 } from "./appTypes";
-import { beatTimelineDuration, durationStatus } from "./duration";
+import { indexBeatTimeline, durationStatus } from "./duration";
 import { hasGraphicSceneAgentReceipt } from "./graphic-scene-agent-receipt";
 import AppLauncher from "./components/AppLauncher.vue";
 import type { PresetAcceptance } from "@openfilm/application";
@@ -505,7 +505,17 @@ const groupHeading = computed(() =>
     ? `${t(groupSelection.value.kind === "exact" ? "app.library.exactDuplicates" : "app.library.similarFrames")} · ${formatNumber((groupSelection.value.index ?? 0) + 1)}`
     : (groupSelection.value?.title ?? ""),
 );
-const jobs = ref<Job[]>([]);
+// The endpoint returns complete JSON snapshots. Do not proxy every historical
+// job or invalidate the whole workspace on an unchanged poll.
+const jobs = shallowRef<Job[]>([]);
+function publishJobs(next: Job[]) {
+  const previous = jobs.value;
+  if (
+    previous.length !== next.length ||
+    (next.length && JSON.stringify(previous) !== JSON.stringify(next))
+  )
+    jobs.value = next;
+}
 const storyScriptReview = ref<InstanceType<typeof StoryScriptReview> | null>(
   null,
 );
@@ -581,7 +591,7 @@ const recentActivityJob = computed(() => {
 const startedImportJobIds = new Set<string>();
 function transitionedImportCompletion(
   nextJobs: readonly Job[],
-  previousJobs: readonly Job[],
+  previousJobs: ReadonlyMap<string, Job>,
   projectId: string,
 ): ImportCompletionNotice | undefined {
   for (const job of nextJobs) {
@@ -590,7 +600,7 @@ function transitionedImportCompletion(
       !["completed", "failed", "cancelled"].includes(job.status)
     )
       continue;
-    const previous = previousJobs.find((item) => item.id === job.id);
+    const previous = previousJobs.get(job.id);
     const startedHere = startedImportJobIds.has(job.id);
     if ((!previous || previous.status === job.status) && !startedHere) continue;
     startedImportJobIds.delete(job.id);
@@ -862,8 +872,9 @@ const compositionStory = computed(() =>
     (story) => story.id === activeComposition.value?.storyId,
   ),
 );
+const beatTimeline = computed(() => indexBeatTimeline(activeComposition.value));
 function beatActual(id: string) {
-  return beatTimelineDuration(activeComposition.value, id);
+  return beatTimeline.value.get(id)?.duration ?? 0;
 }
 const clipCount = computed(
   () =>
@@ -1980,21 +1991,21 @@ async function refreshJobs(refreshImportedMedia = true) {
   const projectId = project.value?.id;
   const result = await api.jobs();
   if (generation === jobsGeneration && project.value?.id === projectId) {
+    const prior = new Map(jobs.value.map((job) => [job.id, job]));
     const completion = projectId
-      ? transitionedImportCompletion(result.jobs, jobs.value, projectId)
+      ? transitionedImportCompletion(result.jobs, prior, projectId)
       : undefined;
     if (completion) pendingImportCompletion.value = completion;
     const newlyImported = result.jobs.some(
       (job) =>
         job.type === "import" &&
         ["completed", "failed", "cancelled"].includes(job.status) &&
-        jobs.value.find((previous) => previous.id === job.id)?.status !==
-          job.status,
+        prior.get(job.id)?.status !== job.status,
     );
     if (newlyImported && projectId) queueMediaRefresh(projectId, true);
     // Activity and cancellation evidence are independent of derived reads.
     // Keep failed refreshes pending rather than withholding fresh job status.
-    jobs.value = result.jobs;
+    publishJobs(result.jobs);
     analysisRecovery.value =
       result.analysisRecovery && Object.keys(result.analysisRecovery).length
         ? result.analysisRecovery
@@ -2022,19 +2033,21 @@ async function pollJobs() {
     const result = await api.jobs(controller.signal);
     if (generation !== jobsGeneration || project.value?.id !== projectId)
       return;
+    const prior = new Map(jobs.value.map((job) => [job.id, job]));
+    const changed = (job: Job) => {
+      const previous = prior.get(job.id);
+      return (
+        !previous ||
+        previous.status !== job.status ||
+        previous.progress !== job.progress
+      );
+    };
     const importChanged = result.jobs.some(
-      (job) =>
-        job.type === "import" &&
-        !jobs.value.some(
-          (previous) =>
-            previous.id === job.id &&
-            previous.status === job.status &&
-            previous.progress === job.progress,
-        ),
+      (job) => job.type === "import" && changed(job),
     );
     const importCompletionTransition = transitionedImportCompletion(
       result.jobs,
-      jobs.value,
+      prior,
       projectId,
     );
     if (importCompletionTransition)
@@ -2043,31 +2056,21 @@ async function pollJobs() {
       (job) =>
         job.type === "import" &&
         ["completed", "failed", "cancelled"].includes(job.status) &&
-        jobs.value.find((previous) => previous.id === job.id)?.status !==
-          job.status,
+        prior.get(job.id)?.status !== job.status,
     );
     const renderChanged = result.jobs.some(
       (job) =>
         job.type === "render" &&
         ["completed", "failed", "cancelled"].includes(job.status) &&
-        jobs.value.some(
-          (previous) =>
-            previous.id === job.id && previous.status !== job.status,
-        ),
+        prior.has(job.id) &&
+        prior.get(job.id)?.status !== job.status,
     );
     const scriptReviewChanged = result.jobs.some(
-      (job) =>
-        job.type === "scene-script-review" &&
-        !jobs.value.some(
-          (previous) =>
-            previous.id === job.id &&
-            previous.status === job.status &&
-            previous.progress === job.progress,
-        ),
+      (job) => job.type === "scene-script-review" && changed(job),
     );
     if (importChanged || renderChanged)
       queueMediaRefresh(projectId, newlyImported);
-    jobs.value = result.jobs;
+    publishJobs(result.jobs);
     analysisRecovery.value =
       result.analysisRecovery && Object.keys(result.analysisRecovery).length
         ? result.analysisRecovery

@@ -47,6 +47,8 @@ export function intlLocale(locale: UiLocale): SupportedLocale {
   return locale === "en-XA" ? "en-US" : locale;
 }
 
+const pluralRules = new Map<UiLocale, Intl.PluralRules>();
+
 /** Vue's message choices use zero / one / other; CJK messages need one form. */
 export function pluralRule(
   locale: UiLocale,
@@ -54,7 +56,12 @@ export function pluralRule(
   choices: number,
 ): number {
   if (choices <= 1) return 0;
-  const category = new Intl.PluralRules(intlLocale(locale)).select(count);
+  let rules = pluralRules.get(locale);
+  if (!rules) {
+    rules = new Intl.PluralRules(intlLocale(locale));
+    pluralRules.set(locale, rules);
+  }
+  const category = rules.select(count);
   if (choices === 2) return category === "one" ? 0 : 1;
   return count === 0 ? 0 : category === "one" ? 1 : Math.min(2, choices - 1);
 }

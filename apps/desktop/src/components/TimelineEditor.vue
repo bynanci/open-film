@@ -1902,26 +1902,27 @@ watch(recordLookAvailable, (available) => {
   }
 });
 const groups = computed(() => {
-  const beats = state.value?.story.beats ?? [];
-  const storyClips =
-    state.value?.composition.tracks
-      .filter(
-        (track) =>
-          !(
-            track.timing === "overlay" &&
-            (track.type === "audio" || track.type === "music")
-          ),
-      )
-      .flatMap((track) => track.clips) ?? [];
-  const list = beats.map((beat) => ({
+  const list = (state.value?.story.beats ?? []).map((beat) => ({
     id: beat.id,
     title: beat.title,
     intent: beat.intent,
-    clips: storyClips.filter((clip) => clip.beatId === beat.id),
+    clips: [] as Clip[],
   }));
-  const loose = storyClips.filter(
-    (clip) => !beats.some((beat) => beat.id === clip.beatId),
-  );
+  const byId = new Map(list.map((group) => [group.id, group]));
+  const loose: Clip[] = [];
+  // Keep story order and track order. An unlinked or deleted beat still
+  // belongs in Other moments. Sound beds stay in their own editor.
+  for (const track of state.value?.composition.tracks ?? []) {
+    if (
+      track.timing === "overlay" &&
+      (track.type === "audio" || track.type === "music")
+    )
+      continue;
+    for (const clip of track.clips) {
+      const group = clip.beatId ? byId.get(clip.beatId) : undefined;
+      (group?.clips ?? loose).push(clip);
+    }
+  }
   if (loose.length)
     list.push({
       id: "unassigned",
@@ -1929,7 +1930,10 @@ const groups = computed(() => {
       intent: undefined,
       clips: loose,
     });
-  return list;
+  return list.map((group) => ({
+    ...group,
+    duration: beatDuration(group.clips),
+  }));
 });
 const peers = computed(() => {
   const clip = selectedClip.value;
@@ -2018,11 +2022,14 @@ function name(clip: Clip) {
   );
 }
 function beatDuration(clips: Clip[]) {
-  return clips.length
-    ? Math.max(
-        ...clips.map((clip) => clip.timelineStart + clip.timelineDuration),
-      ) - Math.min(...clips.map((clip) => clip.timelineStart))
-    : 0;
+  if (!clips.length) return 0;
+  let start = Infinity,
+    end = -Infinity;
+  for (const clip of clips) {
+    start = Math.min(start, clip.timelineStart);
+    end = Math.max(end, clip.timelineStart + clip.timelineDuration);
+  }
+  return end - start;
 }
 function chooseClip(clip: Clip, openInspector = true) {
   if (currentPrecision.value?.hasPending || directionBlocked.value) return;
@@ -6008,7 +6015,7 @@ onBeforeUnmount(() => {
                     group.intent || t("editor.beats.intentHint")
                   }}</small></span
                 ><span class="editor-beat-time"
-                  >{{ duration(beatDuration(group.clips))
+                  >{{ duration(group.duration)
                   }}<small>{{
                     t(
                       "editor.beats.clipCount",

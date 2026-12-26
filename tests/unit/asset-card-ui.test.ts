@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, describe, expect, it } from "vitest";
+import { whenThumbnailNear } from "../../apps/desktop/src/thumbnail-viewport";
 import type { MediaAsset } from "@openfilm/core";
 import {
   flatten,
@@ -32,6 +33,7 @@ function asset(dimensions?: MediaAsset["dimensions"]): MediaAsset {
 
 function mount(dimensions?: MediaAsset["dimensions"]) {
   const component = loadComponent("apps/desktop/src/components/AssetCard.vue", {
+    "../thumbnail-viewport": { whenThumbnailNear },
     "vue-i18n": { useI18n: () => ({ t: (key: string) => key }) },
     "../api": { thumbnailUrl: () => "/thumbnail" },
     "../i18n": { formatDuration: () => "00:00" },

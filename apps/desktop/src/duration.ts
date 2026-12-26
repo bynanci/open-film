@@ -1,14 +1,27 @@
-import type { Composition } from "@openfilm/core";
+import type { Clip, Composition } from "@openfilm/core";
+
+/** Preserve track order for the storyboard. Sort only the temporary spans. */
+export function indexBeatTimeline(composition: Composition | null | undefined) {
+  const entries = new Map<string, { clips: Clip[]; duration: number }>();
+  for (const track of composition?.tracks ?? []) {
+    for (const clip of track.clips) {
+      const id = clip.beatId;
+      if (!id) continue;
+      const entry = entries.get(id);
+      if (entry) entry.clips.push(clip);
+      else entries.set(id, { clips: [clip], duration: 0 });
+    }
+  }
+  for (const entry of entries.values())
+    entry.duration = coveredDuration(entry.clips);
+  return entries;
+}
 
 /** Time covered by a beat; simultaneous image/video/audio clips count once. */
-export function beatTimelineDuration(
-  composition: Composition | null | undefined,
-  beatId: string,
-): number {
-  const spans = (composition?.tracks.flatMap((track) => track.clips) ?? [])
+function coveredDuration(clips: readonly Clip[]): number {
+  const spans = clips
     .filter(
       (clip) =>
-        clip.beatId === beatId &&
         Number.isFinite(clip.timelineStart) &&
         Number.isFinite(clip.timelineDuration) &&
         clip.timelineDuration > 0,
