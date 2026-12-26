@@ -226,6 +226,50 @@ it("downloads the pinned GitHub release asset through its official API redirect"
   );
   expect(String(fetch.mock.calls[1]![0])).toBe(releaseAssetUrl);
 });
+it("uses the same public Windows release after a denied asset API read and verifies its bytes", async () => {
+  const api =
+    "https://api.github.com/repos/GyanD/codexffmpeg/releases/assets/574302090";
+  const asset =
+    "https://github.com/GyanD/codexffmpeg/releases/download/9.0.2/ffmpeg-9.0.2-essentials_build.zip";
+  for (const outcome of ["valid", "substitution", "denied"]) {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 403 }))
+      .mockResolvedValueOnce(
+        outcome === "denied"
+          ? new Response(null, { status: 403 })
+          : new Response(outcome === "valid" ? bytes : "unreviewed"),
+      );
+    vi.stubGlobal("fetch", fetch);
+    const download = downloadPinnedBytes(api, sha256, 100);
+    if (outcome === "valid") await expect(download).resolves.toEqual(bytes);
+    else
+      await expect(download).rejects.toThrow(
+        outcome === "denied" ? /HTTP 403/u : /hash/u,
+      );
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(String(fetch.mock.calls[1]![0])).toBe(asset);
+    expect(fetch.mock.calls[1]![1].headers).toBeUndefined();
+  }
+});
+it("does not redirect unrelated denials or use a second source for a digest mismatch", async () => {
+  for (const [url, status] of [
+    ["https://raw.githubusercontent.com/fixture", 403],
+    [
+      "https://api.github.com/repos/GyanD/codexffmpeg/releases/assets/574302090",
+      200,
+    ],
+  ] as const) {
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(new Response("unreviewed", { status }));
+    vi.stubGlobal("fetch", fetch);
+    await expect(downloadPinnedBytes(url, sha256, 100)).rejects.toThrow(
+      status === 403 ? /HTTP 403/u : /hash/u,
+    );
+    expect(fetch).toHaveBeenCalledTimes(1);
+  }
+});
 it("reports a permanent HTTP failure without another request", async () => {
   const fetch = vi
     .fn()

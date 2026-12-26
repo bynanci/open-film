@@ -582,3 +582,13 @@ zscale and tonemap. This static inventory concerns the CI test tool only.
 Hosted macOS still has to measure actual installed dependencies, linkage,
 executable identities and decoded output on each candidate. Installer
 redistribution remains subject to the separate release review.
+
+### Windows release asset availability — 2026-12-26
+
+[Windows recovery](https://github.com/bynanci/open-film/actions/runs/51949984600/job/160619512177)
+received HTTP 403 during FFmpeg acquisition while the parallel Windows render
+job passed. The public release link for GitHub asset 574302090 returned
+114,768,076 bytes matching the existing SHA-256. An initial 403 at that exact
+API URL now permits one switch to its official download link within the original
+redirect limit. No credential is needed. Other denials and all hash, size and
+origin failures remain terminal.

@@ -171,6 +171,20 @@ export async function downloadPinnedBytes(
         redirected = true;
         break;
       }
+      // A shared runner can be denied an unauthenticated API download even
+      // while the same public release is available. Only the initial pinned
+      // API endpoint can take this path, within the existing redirect budget.
+      const windows = pins.tools["win32-x64"];
+      if (
+        redirects === 0 &&
+        response.status === 403 &&
+        url.href === windows.url
+      ) {
+        await response.body?.cancel().catch(() => undefined);
+        url = trustedUrl(windows.releaseUrl);
+        redirected = true;
+        break;
+      }
       if (!response.ok) {
         if (
           transientDownloadStatuses.has(response.status) &&
