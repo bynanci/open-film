@@ -115,7 +115,18 @@ function sourceWindow(clip: Clip, asset: VideoSource, total: Fraction) {
   const from = seconds(clip.sourceIn === undefined ? 0 : clip.sourceIn);
   if (!available || !at || !span?.n || !from) return;
   const stop = add(at, span);
-  if (stop.n * total.d > total.n * stop.d) return;
+  if (stop.n * total.d > total.n * stop.d) {
+    // updateDuration stores the final edge as a JS sum (e.g. 0.7 + 0.1).
+    // Accept only that exact edge, never a shorter cut or a collapsed span.
+    const end = clip.timelineStart + clip.timelineDuration;
+    const saved = seconds(end);
+    if (
+      !saved ||
+      end <= clip.timelineStart ||
+      saved.n * total.d !== total.n * saved.d
+    )
+      return;
+  }
   let to = add(from, span);
   if (clip.sourceOut !== undefined) {
     const out = seconds(clip.sourceOut);

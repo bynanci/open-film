@@ -1,5 +1,29 @@
 export default {
   storytelling: {
+    voice: {
+      show: "Rehearse narration and get a cue sheet",
+      hide: "Close rehearsal",
+      loading: "Preparing the saved narration…",
+      failed:
+        "Check that the narration has short passages and contains no file paths or links.",
+      position: "Line {current} of {total}",
+      estimate: "Picture starts at {at} · estimated window {duration}",
+      unknown: "Picture timing needs review",
+      prev: "Previous line",
+      next: "Next line",
+      start: "Start read",
+      stop: "Finish read",
+      running: "Timing your read. Choose Finish read when you’re done.",
+      local:
+        "The stopwatch uses no microphone. Changing lines clears the result.",
+      elapsed: "Read time {duration}",
+      over: "Over by {duration}",
+      left: "Time left {duration}",
+      privacy:
+        "Download both JSON files for Storytelling. Check the saved narration before sharing it. Cue times are estimates. Rehearsal results stay here.",
+      script: "Download script",
+      cues: "Download cue sheet",
+    },
     title: "Storytelling video coverage",
     help: "Check the saved cut. For a montage, choose one shot to represent the beat in Storytelling. Your choices only affect this download.",
     privacy:

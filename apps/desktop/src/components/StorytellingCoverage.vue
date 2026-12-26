@@ -7,6 +7,7 @@ import {
   reviewStorytellingCoverage,
   type StorytellingReviewRow,
 } from "@openfilm/exporters";
+import StorytellingReading from "./StorytellingReading.vue";
 import { api } from "../api";
 import { formatDuration } from "../i18n/format";
 
@@ -53,14 +54,17 @@ onMounted(() => {
   if (props.autoReview && !props.busy) void run(false);
 });
 
-function download(json: string) {
+function download(
+  json: string,
+  kind: "coverage" | "script" | "cues" = "coverage",
+) {
   const url = URL.createObjectURL(
     new Blob([json], { type: "application/json" }),
   );
   const link = document.createElement("a");
   try {
     link.href = url;
-    link.download = "storytelling-coverage.json";
+    link.download = `storytelling-${kind}.json`;
     document.body.append(link);
     link.click();
   } finally {
@@ -95,7 +99,10 @@ function choiceLabel(
   });
 }
 
-async function run(save: boolean) {
+async function run(
+  save: boolean,
+  file?: { kind: "script" | "cues"; json: string },
+) {
   const previous = review.value;
   if (props.busy || operation || (save && !previous)) return;
   const request = new AbortController();
@@ -125,12 +132,20 @@ async function run(save: boolean) {
     const next = inspect(state, save ? previous?.choices : undefined);
     if (save && previous) {
       const json = JSON.stringify(next.coverage.document);
-      if (json !== JSON.stringify(previous.coverage.document)) {
+      if (
+        json !== JSON.stringify(previous.coverage.document) ||
+        (file &&
+          (JSON.stringify(state.story) !==
+            JSON.stringify(previous.snapshot.story) ||
+            JSON.stringify(state.composition) !==
+              JSON.stringify(previous.snapshot.composition)))
+      ) {
         review.value = undefined;
         error.value = "stale";
         return;
       }
-      download(json);
+      if (file) download(file.json, file.kind);
+      else download(json);
     } else review.value = next;
   } catch {
     if (operation === request) {
@@ -237,6 +252,18 @@ async function run(save: boolean) {
         {{ t("storytelling.download") }}
       </button>
     </div>
+    <StorytellingReading
+      v-if="
+        review &&
+        review.snapshot.story.beats.some((beat) =>
+          beat.script?.narration?.trim(),
+        )
+      "
+      :story="review.snapshot.story"
+      :composition="review.snapshot.composition"
+      :busy="busy || loading"
+      @download="run(true, $event)"
+    />
   </section>
 </template>
 

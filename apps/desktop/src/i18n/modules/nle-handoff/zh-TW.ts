@@ -1,5 +1,27 @@
 export default {
   storytelling: {
+    voice: {
+      show: "試讀旁白與下載錄音提示單",
+      hide: "收起試讀",
+      loading: "正在整理已儲存的旁白…",
+      failed: "無法整理旁白。請確認文字不含檔案路徑、連結或過長的段落。",
+      position: "旁白 {current} / {total}",
+      estimate: "畫面從 {at} 開始，預估可用 {duration}",
+      unknown: "這段畫面的可用時間待確認",
+      prev: "上一段",
+      next: "下一段",
+      start: "開始試讀",
+      stop: "結束試讀",
+      running: "計時中，請讀完後按「結束試讀」。",
+      local: "只計時，不錄音。切換段落會清除計時結果。",
+      elapsed: "試讀用時 {duration}",
+      over: "超出畫面 {duration}",
+      left: "畫面還剩 {duration}",
+      privacy:
+        "下載兩份 JSON 交給 Storytelling。旁白稿含已儲存的原文，提示單標示預估時間。分享前請檢查內容。試讀結果不會匯出。",
+      script: "下載旁白稿",
+      cues: "下載錄音提示單",
+    },
     title: "Storytelling 影片涵蓋檢查",
     help: "檢查已儲存的剪輯。若段落包含多個鏡頭，可為 Storytelling 選一個代表鏡頭。選擇只會用於這次下載。",
     privacy:

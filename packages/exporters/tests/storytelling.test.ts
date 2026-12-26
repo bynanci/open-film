@@ -150,6 +150,29 @@ describe("Storytelling N-10 video coverage", () => {
     },
   );
 
+  it("honors a final shot ending at the editor's rounded boundary but rejects a shorter timeline", () => {
+    const { story, composition, asset, clip } = fixture();
+    clip.timelineStart = 0.7;
+    clip.timelineDuration = 0.1;
+    composition.duration = clip.timelineStart + clip.timelineDuration;
+    expect(composition.duration).toBeLessThan(0.8);
+    const review = () =>
+      reviewStorytellingCoverage(story, composition, [asset]);
+    expect(review().document.mappings[0]).toMatchObject({
+      status: "mapped",
+      source_range: {
+        start: { numerator: "1", denominator: "10" },
+        end: { numerator: "1", denominator: "5" },
+      },
+    });
+    composition.duration -= Number.EPSILON / 2;
+    expect(review().rows[0]?.reason).toBe("range");
+    clip.timelineStart = 1;
+    clip.timelineDuration = Number.EPSILON / 4;
+    composition.duration = 1;
+    expect(review().rows[0]?.reason).toBe("range");
+  });
+
   it.each([
     { sourceIn: -1 },
     { sourceIn: NaN },

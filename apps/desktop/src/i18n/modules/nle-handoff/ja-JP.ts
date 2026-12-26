@@ -1,5 +1,29 @@
 export default {
   storytelling: {
+    voice: {
+      show: "ナレーションの試し読みとキューシート",
+      hide: "試し読みを閉じる",
+      loading: "保存したナレーションを準備中…",
+      failed:
+        "ナレーションにファイルパスやリンクがないか、文章が長すぎないか確認してください。",
+      position: "ナレーション {current} / {total}",
+      estimate: "映像の開始 {at}・読み上げ枠の目安 {duration}",
+      unknown: "映像の時間は要確認",
+      prev: "前の段落",
+      next: "次の段落",
+      start: "試し読みを開始",
+      stop: "試し読みを終了",
+      running: "計測中です。読み終えたら「試し読みを終了」を選んでください。",
+      local:
+        "時間だけを計測し、録音はしません。段落を移動すると計測結果は消えます。",
+      elapsed: "読み上げ時間 {duration}",
+      over: "超過 {duration}",
+      left: "残り {duration}",
+      privacy:
+        "Storytelling 用に 2 つの JSON をダウンロードします。原稿には保存済みの本文が含まれます。共有前に確認してください。キューの時間は目安です。計測結果は出力されません。",
+      script: "原稿をダウンロード",
+      cues: "キューシートをダウンロード",
+    },
     title: "Storytelling の映像カバレッジ",
     help: "保存済みの編集を確認します。複数のショットがあるビートでは、Storytelling に渡す代表ショットを選べます。選択は今回のダウンロードにのみ反映されます。",
     privacy:

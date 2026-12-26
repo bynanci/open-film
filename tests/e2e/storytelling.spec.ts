@@ -237,3 +237,161 @@ for (const { locale, title, missing } of [
       await fixture.cleanup();
     }
   });
+
+test("rehearses saved lines privately and downloads a matching Storytelling script and cue sheet", async ({
+  page,
+  request,
+}) => {
+  const fixture = await createDesktopFixture(0);
+  const locale = "zh-TW";
+  const lines = ["車門打開時，月台上只剩兩個人。", "第二班車明天才會到。"];
+  const hidden = "Private shot note";
+  try {
+    const app = await OpenFilmApplication.create(fixture.project, "Rehearsal");
+    try {
+      await app.importFiles([join(fixture.media, "04-motion.mp4")]);
+      const [video] = app.catalog.listAssets({ limit: 1 });
+      if (!video) throw new Error("Expected a generated video.");
+      app.project.stories.push({
+        id: "voice-story",
+        title: "Rehearsal",
+        beats: [
+          {
+            id: "arrival",
+            title: "月台",
+            script: { narration: lines[0]!, visualDirection: hidden },
+          },
+          { id: "pause", title: "靜默" },
+          {
+            id: "last",
+            title: "尾聲",
+            script: { narration: lines[1]!, visualDirection: hidden },
+          },
+        ],
+      });
+      app.project.timelines.push({
+        id: "voice-cut",
+        storyId: "voice-story",
+        duration: 2,
+        tracks: [
+          {
+            id: "main",
+            type: "video",
+            clips: [
+              {
+                id: "shot",
+                beatId: "arrival",
+                assetId: video.id,
+                sourceIn: 0,
+                sourceOut: 2,
+                timelineStart: 0,
+                timelineDuration: 2,
+              },
+            ],
+          },
+        ],
+      });
+      await app.save();
+    } finally {
+      app.close();
+    }
+    const opened = await request.post(api + "/project/open", {
+      data: { path: fixture.project },
+    });
+    expect(opened.ok(), await opened.text()).toBe(true);
+    const before = await readFile(join(fixture.project, "project.json"));
+    await initialLocale(page, locale);
+    await page.goto("/");
+    await navigate(page, "export", locale);
+    await page.getByTestId("storytelling-prepare").click();
+    const reading = (name: string) => page.getByTestId("reading-" + name);
+    await expect(reading("text")).toHaveCount(0);
+    await reading("toggle").click();
+    await expect(reading("text")).toHaveText(lines[0]!);
+    await expect(reading("budget")).toHaveText(
+      uiText(locale, "storytelling.voice.estimate", {
+        at: "00:00",
+        duration: "00:02",
+      }),
+    );
+    await reading("time").click();
+    await expect(reading("script")).toBeDisabled();
+    await reading("time").click();
+    await expect(reading("result")).toContainText("試讀用時");
+    await reading("next").click();
+    await expect(reading("text")).toHaveText(lines[1]!);
+    await expect(reading("budget")).toHaveText(
+      uiText(locale, "storytelling.voice.unknown"),
+    );
+    await expect(reading("result")).toHaveText(
+      uiText(locale, "storytelling.voice.local"),
+    );
+    await expect(reading("next")).toBeDisabled();
+    const downloads: string[] = [];
+    page.on("download", (d) => downloads.push(d.suggestedFilename()));
+    async function receive(kind: "script" | "cues" | "coverage") {
+      const next = page.waitForEvent("download", { timeout: 15000 });
+      await (
+        kind === "coverage"
+          ? page.getByTestId("storytelling-download")
+          : reading(kind)
+      ).click();
+      const d = await next;
+      expect(d.suggestedFilename()).toBe("storytelling-" + kind + ".json");
+      const path = test.info().outputPath(d.suggestedFilename());
+      await d.saveAs(path);
+      const raw = await readFile(path, "utf8");
+      for (const value of [
+        fixture.root,
+        "04-motion.mp4",
+        hidden,
+        "voice-story",
+        "voice-cut",
+      ])
+        expect(raw).not.toContain(value);
+      if (kind !== "script")
+        for (const text of lines) expect(raw).not.toContain(text);
+      return JSON.parse(raw);
+    }
+    await receive("coverage");
+    const script = await receive("script"),
+      sheet = await receive("cues");
+    expect(script.units.map((unit: { text: string }) => unit.text)).toEqual(
+      lines,
+    );
+    expect(sheet.document_id).toBe(script.document_id);
+    expect(sheet.document_revision).toBe(script.document_revision);
+    expect(sheet.assets).toEqual([]);
+    expect(sheet.cues).toHaveLength(2);
+    expect(sheet.cues[0].timing).toEqual({
+      kind: "absolute",
+      start_ms: 0,
+      end_ms: 2000,
+      status: "estimated",
+    });
+    expect(sheet.cues[1].timing.kind).toBe("unknown");
+    await page.route(
+      /\/api\/compositions\/voice-cut\/editor\?view=storytelling$/u,
+      async (route) => {
+        const response = await route.fetch();
+        const json = await response.json();
+        json.story.beats[0].script.narration = "unreviewed words";
+        await route.fulfill({ response, json });
+      },
+    );
+    await reading("cues").click();
+    await expect(page.getByTestId("storytelling-error")).toHaveText(
+      uiText(locale, "storytelling.stale"),
+    );
+    await expect(reading("cues")).toHaveCount(0);
+    expect(downloads).toHaveLength(3);
+    expect(await readFile(join(fixture.project, "project.json"))).toEqual(
+      before,
+    );
+    expect(await fixture.assertOriginalsUnchanged()).toBe(true);
+  } finally {
+    await page.close();
+    await request.post(api + "/project/close", { data: {} });
+    await fixture.cleanup();
+  }
+});
