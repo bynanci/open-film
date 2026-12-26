@@ -7,6 +7,7 @@ import {
   createExportProfile,
   frameAlignedAudioTail as calculateFrameAlignedAudioTail,
   type Composition,
+  type Story,
   type ExportFraming,
   type ExportProfile,
   type ExportRatio,
@@ -14,6 +15,7 @@ import {
   type ProjectSettings,
 } from "@openfilm/core";
 import NleHandoff from "./NleHandoff.vue";
+import StorytellingCoverage from "./StorytellingCoverage.vue";
 import LocalDownload from "./LocalDownload.vue";
 import CaptionExport from "./CaptionExport.vue";
 import { useI18n } from "vue-i18n";
@@ -39,6 +41,7 @@ const props = defineProps<{
   busy: boolean;
   projectId: string;
   projectSettings: ProjectSettings;
+  story?: Story;
   composition: Composition;
   path: string;
   filename?: string;
@@ -50,6 +53,7 @@ const props = defineProps<{
   captionTrackId?: string | null;
 }>();
 const emit = defineEmits<{
+  openBeat: [id: string];
   export: [
     format: string,
     profile?: ExportProfile,
@@ -1089,6 +1093,14 @@ onUnmounted(() => {
       :project-id="projectId"
       :composition="composition"
       :busy="busy"
+    />
+    <StorytellingCoverage
+      v-if="story"
+      :story="story"
+      :project-id="projectId"
+      :composition="composition"
+      :busy="isProfileBusy"
+      @open-beat="emit('openBeat', $event)"
     />
     <NleHandoff
       :project-id="projectId"

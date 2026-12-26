@@ -1,4 +1,60 @@
 export default {
+  storytelling: {
+    voice: {
+      show: "Rehearse narration and get a cue sheet",
+      hide: "Close rehearsal",
+      loading: "Preparing the saved narration…",
+      failed:
+        "Check that the narration has short passages and contains no file paths or links.",
+      position: "Line {current} of {total}",
+      estimate: "Picture starts at {at} · estimated window {duration}",
+      unknown: "Picture timing needs review",
+      prev: "Previous line",
+      next: "Next line",
+      start: "Start read",
+      stop: "Finish read",
+      running: "Timing your read. Choose Finish read when you’re done.",
+      local:
+        "The stopwatch uses no microphone. Changing lines clears the result.",
+      elapsed: "Read time {duration}",
+      over: "Over by {duration}",
+      left: "Time left {duration}",
+      privacy:
+        "Download both JSON files for Storytelling. Check the saved narration before sharing it. Cue times are estimates. Rehearsal results stay here.",
+      script: "Download script",
+      cues: "Download cue sheet",
+    },
+    title: "Storytelling video coverage",
+    help: "Check the saved cut. For a montage, choose one shot to represent the beat in Storytelling. Your choices only affect this download.",
+    privacy:
+      "The JSON includes beat titles, intent and times. Check the text and sharing rights before sending it. No media is included. The project stays unchanged.",
+    saveFirst: "Finish saving the cut before checking coverage.",
+    shot: "Shot {index} · timeline {at} · source {from}–{to}",
+    openBeatLabel: "Open beat “{title}” in the outline",
+    openBeat: "Open beat",
+    pick: "Representative shot for “{title}”",
+    leaveOpen: "Leave unresolved",
+    recheck: "Review again and reset choices",
+    gap: {
+      missing: "Add a visible video clip for this beat.",
+      layered:
+        "An overlay prevents a single source match. Check the layers in the timeline.",
+      choose: "Choose a representative shot or leave this beat unresolved.",
+      media: "Check the source video and its duration.",
+      speed: "A speed change prevents a direct match. Check the clip speed.",
+      composite:
+        "The edited image combines sources. Check the compositing settings.",
+      range: "Check that the clip starts and ends within the source video.",
+    },
+    prepare: "Review video coverage",
+    download: "Download coverage JSON",
+    loading: "Checking the saved cut…",
+    failed:
+      "Could not prepare coverage. Check the saved cut and use 1–512 beats with short titles and notes free of paths or links.",
+    stale:
+      "The project or saved cut changed. Review coverage again before downloading.",
+    summary: "{mapped} mapped · {unresolved} unresolved",
+  },
   nleHandoff: {
     captionLanguage: "Caption burn-in language",
     captionDefault: "First saved caption track",

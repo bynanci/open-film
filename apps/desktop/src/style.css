@@ -1106,6 +1106,17 @@ textarea {
   color: var(--of-text-secondary);
   font-size: var(--of-font-caption);
 }
+.storytelling-disclosure > summary {
+  padding-block: var(--of-space-3);
+  color: var(--of-accent);
+  font-size: var(--of-font-small);
+  font-weight: 600;
+  cursor: pointer;
+}
+.storytelling-disclosure > summary:focus-visible {
+  outline: 2px solid var(--of-focus);
+  outline-offset: 2px;
+}
 .story-perspective-panel {
   min-width: 0;
 }

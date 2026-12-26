@@ -7,7 +7,11 @@ import {
   type FilmLook,
   type ProjectSettings,
 } from "@openfilm/core";
-import { resolveCompatibility } from "@openfilm/exporters";
+import {
+  reviewStorytellingCoverage,
+  resolveCompatibility,
+} from "@openfilm/exporters";
+import { formatDuration } from "../../apps/desktop/src/i18n/format";
 import enUS from "../../apps/desktop/src/i18n/locales/en-US";
 import zhTW from "../../apps/desktop/src/i18n/locales/zh-TW";
 import jaJP from "../../apps/desktop/src/i18n/locales/ja-JP";
@@ -41,6 +45,101 @@ function text(root: HostNode): string {
     .map((element) => element.text)
     .join(" ");
 }
+it("fences Storytelling coverage across project switches and never downloads a stale review", async () => {
+  const composition = { id: "cut", storyId: "story", tracks: [], duration: 2 };
+  const story = {
+    id: "story",
+    title: "Story",
+    beats: [
+      { id: "beat", title: "One moment", intent: "Check before sharing\n台北" },
+    ],
+  };
+  const snapshot = {
+    projectId: "two",
+    story,
+    composition,
+    assets: [],
+    revision: "r1",
+  };
+  const props = vue.reactive({
+    projectId: "one",
+    composition,
+    story,
+    busy: false,
+  });
+  let release!: () => void;
+  const editor = vi
+    .fn(async (_id: string, _signal: AbortSignal) => snapshot)
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(snapshot);
+        }),
+    );
+  const project = vi.fn(async () => ({
+    project: { id: "two", stories: [story], timelines: [composition] },
+  }));
+  const panel = mountComponent(
+    loadComponent("apps/desktop/src/components/StorytellingCoverage.vue", {
+      "vue-i18n": { useI18n: () => ({ t: (key: string) => key }) },
+      "@openfilm/exporters": { reviewStorytellingCoverage },
+      "./StorytellingReading.vue": vue.defineComponent({ render: () => null }),
+      "../api": { api: { storytellingSnapshot: editor, project } },
+      "../i18n/format": { formatDuration },
+    }),
+    props,
+  );
+  cleanups.push(panel.unmount);
+  const control = (name: string) =>
+    flatten(panel.root).find(
+      (node) => node.props["data-testid"] === `storytelling-${name}`,
+    );
+  const click = (name: string) =>
+    (control(name)!.props.onClick as () => Promise<void>)();
+  expect(editor).not.toHaveBeenCalled();
+  const old = click("prepare");
+  props.projectId = "two";
+  await vue.nextTick();
+  expect(editor.mock.calls[0]![1].aborted).toBe(true);
+  release();
+  await old;
+  expect(project).not.toHaveBeenCalled();
+  expect(control("download")).toBeUndefined();
+  await click("prepare");
+  await vue.nextTick();
+  expect(text(control("unresolved")!)).toContain("One moment");
+  expect(text(control("unresolved")!)).toContain(story.beats[0]!.intent);
+  editor.mockResolvedValueOnce({ ...snapshot, revision: "r2" });
+  await click("download");
+  await vue.nextTick();
+  expect(text(control("error")!)).toContain("storytelling.stale");
+  expect(control("download")).toBeUndefined();
+  editor.mockResolvedValueOnce({
+    ...snapshot,
+    story: { ...story, beats: [{ ...story.beats[0]!, title: "New edit" }] },
+  });
+  await click("prepare");
+  await vue.nextTick();
+  expect(text(control("error")!)).toContain("storytelling.stale");
+  expect(control("unresolved")).toBeUndefined();
+  editor.mockResolvedValueOnce({ ...snapshot, projectId: "other" });
+  await click("prepare");
+  await vue.nextTick();
+  expect(text(control("error")!)).toContain("storytelling.stale");
+  expect(control("download")).toBeUndefined();
+  await click("prepare");
+  await vue.nextTick();
+  props.story.beats[0]!.title = "unsaved";
+  editor.mockResolvedValueOnce({
+    ...snapshot,
+    story: { ...story, beats: [{ ...story.beats[0]!, title: "One moment" }] },
+  });
+  await click("download");
+  await vue.nextTick();
+  expect(text(control("error")!)).toContain("storytelling.stale");
+  expect(control("download")).toBeUndefined();
+  expect(project).not.toHaveBeenCalled();
+});
 async function fixture(
   locale: keyof typeof catalogs = "en-US",
   api: Record<string, unknown> = {},
@@ -71,6 +170,7 @@ async function fixture(
       },
       "./CaptionExport.vue": stub,
       "./NleHandoff.vue": stub,
+      "./StorytellingCoverage.vue": stub,
       "./LocalDownload.vue": loadComponent(
         "apps/desktop/src/components/LocalDownload.vue",
         {

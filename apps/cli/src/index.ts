@@ -34,6 +34,7 @@ import {
   type SourceSelectionInput,
   parseGpxTrack,
 } from "@openfilm/application";
+import { storytellingCoverage } from "./storytelling.js";
 import { startServer } from "../../server/src/server.js";
 
 const usage = `OpenFilm — local media storytelling
@@ -99,6 +100,7 @@ Usage:
   openfilm primary-color-review --project <film.openfilm> --composition <id> --clip <id> --reference-clip <id>
   openfilm audio-quality --project <film.openfilm> --composition <id> --clip <id>
   openfilm handoff review --project <film.openfilm> --composition <id> [--mode preserve-editability|preserve-visual-fidelity] [--bake-audio] [--caption-track <id> | --no-captions]
+  openfilm storytelling coverage --project <film.openfilm> [--composition <id>] [--storytelling-bin <absolute-path> --storytelling-sha256 <digest>]
   openfilm handoff export --project <film.openfilm> --review <review.json>
   openfilm visual-qa --project <film.openfilm> [--composition <id>]
   openfilm export --project <film.openfilm> --format mp4 [--ratio 16:9|9:16|1:1 --framing contain|crop --confirm-crop --crop-preview-token <token>] [--fps <number> --width <even-px> --height <even-px>] [--caption-track <id>] [--look <preset> --look-strength 0..1] [--quality standard|high-detail]
@@ -273,6 +275,8 @@ function parse(args: string[]) {
     "threshold-db",
     "min-silence",
     "padding",
+    "storytelling-bin",
+    "storytelling-sha256",
   ]);
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
@@ -517,6 +521,30 @@ async function main() {
     console.log(usage);
     return;
   }
+  if (command === "storytelling") {
+    if (
+      positional.length !== 2 ||
+      positional[1] !== "coverage" ||
+      Object.keys(options).some(
+        (flag) =>
+          ![
+            "project",
+            "composition",
+            "user-data-dir",
+            "storytelling-bin",
+            "storytelling-sha256",
+          ].includes(flag),
+      )
+    )
+      throw new Error(
+        "Use storytelling coverage --project <film.openfilm>. Run openfilm --help.",
+      );
+  } else if (
+    options["storytelling-bin"] !== undefined ||
+    options["storytelling-sha256"] !== undefined
+  ) {
+    throw new Error("Storytelling options require storytelling coverage.");
+  }
   const lookOutput =
     command === "render" ||
     (command === "export" &&
@@ -592,6 +620,7 @@ async function main() {
     command === "collect" ||
     command === "captions" ||
     command === "handoff" ||
+    command === "storytelling" ||
     command === "export" ||
     (command === "presets" &&
       positional[1] === "apply" &&
@@ -610,6 +639,17 @@ async function main() {
   try {
     if (command === "presets" && positional[1] === "apply") {
       print(await runPresetApplicationCommand(app, positional, options));
+      return;
+    }
+    if (command === "storytelling") {
+      process.stdout.write(
+        await storytellingCoverage(
+          app,
+          value(options, "composition"),
+          value(options, "storytelling-bin"),
+          value(options, "storytelling-sha256"),
+        ),
+      );
       return;
     }
     if (command === "proxy") {

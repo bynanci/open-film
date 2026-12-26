@@ -1,0 +1,66 @@
+# Check video coverage with Storytelling
+
+Which story beats have a clear source shot in the saved cut? OpenFilm can export that information as a Storytelling N-10 document (`NarrativeVideoCoverageV1`). The check is optional and read-only. You can review and download the JSON without installing Storytelling.
+
+## Review the saved cut
+
+1. Save the cut. In **Story → Outline**, expand **Storytelling video coverage** to check the selected cut. You can also open **Export → Storytelling video coverage** and choose **Review video coverage**.
+2. Check each beat in order. For a montage, use the timeline position and source range to choose one representative shot. Choose **Open beat** to return to its outline entry. Unresolved beats include a reason and can stay in the download.
+3. Choose **Download coverage JSON** to save `storytelling-coverage.json`. The selection only applies to this review. Closing the panel, leaving the workspace or starting another review clears it. A changed edit requires a new review.
+
+**Review the text before sharing.** Each row shows the title and any intent text that will appear in the JSON alongside timing information. The document uses aliases such as `unit-1` and `video-1` that apply only to this snapshot. It omits source URIs and media. People and places you mention in the text can still be identifiable.
+
+## Understand a missing shot
+
+Coverage checks all visible video tracks except overlays. OpenFilm automatically maps a beat with a single eligible clip explicitly linked by `beatId` and no other visible picture links. The clip must run at 1× speed and have valid timeline and source ranges with a known source duration. A one-second clip starting 0.5 seconds into a source maps to 0.5–1.5 seconds in that source, wherever it sits on the timeline.
+
+When several shots are linked, the beat stays `unresolved` until you choose a valid one. The CLI leaves that choice open. A linked overlay blocks the whole beat. Stills, speed changes, inconsistent trims and clips with `coverage`, `layout` or `motion` cannot serve as the representative video. Check track visibility, links and trim points. A choice never changes the cut.
+
+If preparation fails, check for 1–512 beats with unique IDs and nonempty titles. Keep titles and intent short and free of paths and links. The compact JSON is limited to 1 MiB.
+
+## Rehearse a voice-over
+
+Write narration in the beat editor and save the cut. In the coverage panel choose **Rehearse narration and get a cue sheet**. Only beats with saved narration appear. Choose **Start read**, read the line aloud and choose **Finish read**. The stopwatch shows how much picture time remains or how far you ran over. It uses no microphone. Moving to another line clears the reading.
+
+For example, a three-second read against a two-second shot runs one second over. Shorten the line or adjust the edit yourself. Rehearsal estimates picture windows from contiguous clips on the primary video track only. If that track is hidden, the window stays unknown even if another track provides a representative shot. A missing, disjoint or overlapping window stays unknown. You can still time the line.
+
+Download **both** the script and cue sheet from the same review. The separate script contains the original narration, including any names you used. Check it before sharing. The cue sheet references the script and carries the estimated windows. Neither file contains footage, visual directions or rehearsal results. The video coverage JSON continues to omit narration.
+
+With the optional Storytelling CLI installed as described below, run these commands from the download directory. The second command rejects a mismatched pair. If the words or picture windows changed, download both files again.
+
+```sh
+storytelling render-narrative storytelling-script.json
+storytelling render-cue-sheet storytelling-script.json storytelling-cues.json
+```
+
+## Run a local check
+
+From the OpenFilm repository root, substitute your project path. The CLI uses the last timeline in the project list by default. To select a particular cut, add `--composition id` and replace `id` with its saved timeline ID. Standard output contains only the compact JSON document.
+
+```sh
+pnpm --silent cli storytelling coverage --project film.openfilm > storytelling-coverage.json
+```
+
+For a report, build the optional [Storytelling CLI at the pinned revision](https://github.com/bynanci/storytelling/tree/cb2f4d2defb578831d26305d85e21438332ed999) (MIT). Run this in that checkout with Rust 1.89.0 installed.
+
+```sh
+cargo +1.89.0 build --release --locked -p storytelling-cli
+```
+
+Add the directory containing the trusted `target/release/storytelling` executable to your `PATH`. Return to the OpenFilm repository root. Pass the downloaded or CLI-generated document on standard input, adjusting its path as needed.
+
+```sh
+storytelling render-video-coverage - < storytelling-coverage.json
+```
+
+To get a report directly from OpenFilm, provide both the absolute executable path and its expected SHA-256. Set `STORYTELLING_SHA256` to the 64 lowercase hexadecimal digits from a trusted build. Use a regular executable file up to 64 MiB. OpenFilm verifies its digest, runs a temporary copy locally and checks that the report matches this snapshot. A matching digest identifies the program you chose. Only run software you trust.
+
+```sh
+pnpm --silent cli storytelling coverage --project film.openfilm \
+  --storytelling-bin /absolute/path/to/storytelling \
+  --storytelling-sha256 "$STORYTELLING_SHA256"
+```
+
+## Read the report
+
+**Read `ready_for_planning` and `diagnostics` even on exit 0.** A valid document can return `false` with `video_coverage.unresolved_required`. Review the corresponding beats and export again after edits. A `true` result covers the declared mappings only. Storytelling never opens the footage to check its contents, edits the timeline or renders a film.

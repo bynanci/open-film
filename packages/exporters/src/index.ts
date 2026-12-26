@@ -885,3 +885,15 @@ export type {
   HandoffItem,
   HandoffPlan,
 } from "./handoff.js";
+export {
+  buildStorytellingCoverage,
+  reviewStorytellingCoverage,
+  type StorytellingReviewRow,
+  type StorytellingCoverageDocument,
+} from "./storytelling.js";
+export {
+  buildStorytellingNarration,
+  type StorytellingNarration,
+  type StorytellingNarrationRow,
+  type StorytellingCueSheet,
+} from "./storytelling-narration.js";

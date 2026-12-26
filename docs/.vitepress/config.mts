@@ -68,6 +68,7 @@ const editing = keepExisting([
 
 const exportDocs = keepExisting([
   guide("輸出品質", "export-quality"),
+  guide("Storytelling 畫面涵蓋檢查", "storytelling"),
   guide("輸出設定檔", "en/export-profiles"),
   guide("OpenTimelineIO 與 NLE", "en/nle-compatibility"),
   guide("NLE 交接", "en/nle-handoff"),
@@ -151,6 +152,7 @@ const englishAdditionalDocs = keepExisting([
   guide("Audio quality", "en/audio-quality"),
   guide("Independent sound timing", "en/audio-policy"),
   guide("MP4 compression quality", "en/export-quality"),
+  guide("Storytelling video coverage", "en/storytelling"),
 ]);
 const englishValidation = keepExisting([
   guide("Incremental release train", "en/roadmap/incremental-release-train"),
@@ -188,6 +190,7 @@ const japaneseEditing = keepExisting([
 ]);
 const japaneseExportDocs = keepExisting([
   guide("MP4 圧縮品質", "ja/export-quality"),
+  guide("Storytelling の映像カバレッジ", "ja/storytelling"),
 ]);
 const englishReference = keepExisting([
   guide("Export quality", "en/export-quality"),
@@ -234,6 +237,7 @@ const localizedSlugs = new Set([
   "getting-started.md",
   "product-workflow.md",
   "collect-media.md",
+  "storytelling.md",
   "project-format.md",
   "media-portability.md",
   "source-support.md",

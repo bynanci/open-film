@@ -78,6 +78,7 @@ const guideSlugs = [
   "export-quality",
   "audio-quality",
   "audio-policy",
+  "storytelling",
 ];
 const localizedReferenceSlugs = [
   "getting-started",
@@ -87,6 +88,7 @@ const localizedReferenceSlugs = [
   "export-quality",
   "audio-quality",
   "audio-policy",
+  "storytelling",
 ];
 for (const slug of guideSlugs) {
   for (const locale of ["", "en/", "ja/"]) {

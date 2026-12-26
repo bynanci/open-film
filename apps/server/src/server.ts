@@ -5584,7 +5584,36 @@ export async function startServer(options: ServerOptions = {}) {
           const action = editorMatch[2];
           const editor = editorFor(application);
           if (method === "GET" && action === "editor") {
-            json(response, 200, editor.get(compositionId));
+            const state = editor.get(compositionId);
+            if (url.searchParams.get("view") === "storytelling") {
+              // Bind project, story, cut and revision in one synchronous read.
+              // Coverage only needs video identities and durations. Keep paths,
+              // metadata and unrelated candidates out of this response.
+              const videoIds = new Set(
+                state.composition.tracks.flatMap((track) =>
+                  track.type === "video" &&
+                  track.visible !== false &&
+                  track.timing !== "overlay"
+                    ? track.clips.map((clip) => clip.assetId)
+                    : [],
+                ),
+              );
+              json(response, 200, {
+                projectId: application.project.id,
+                revision: state.revision,
+                story: state.story,
+                composition: state.composition,
+                assets: state.assets
+                  .filter((asset) => videoIds.has(asset.id))
+                  .map(({ id, mediaType, duration }) => ({
+                    id,
+                    mediaType,
+                    duration,
+                  })),
+              });
+              return;
+            }
+            json(response, 200, state);
             return;
           }
           if (method === "POST" && action !== "editor") {
