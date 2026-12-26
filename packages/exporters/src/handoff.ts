@@ -1,6 +1,7 @@
 // Modified by OpenFilm contributors on 2026-10-20. See LICENSE and NOTICE.
 import {
   FRAME_BOUNDARY_TOLERANCE_SECONDS,
+  assertChromaKeySources,
   captionFrameRange,
   frameAlignedDuration,
   graphicSceneAssetIds,
@@ -54,6 +55,7 @@ export function createHandoffPlan(
   options: HandoffOptions = {},
 ): HandoffPlan {
   assertPrimaryColorSettings(composition);
+  assertChromaKeySources(composition);
   keys(options, ["mode", "bakeAudio", "captionTrackId"]);
   if (
     composition.tracks.length > 128 ||
@@ -231,6 +233,7 @@ export function createHandoffPlan(
         "userOverrides",
         "look",
         "primaryColor",
+        "chromaKey",
         "locked",
         "transition",
       ]);
@@ -337,6 +340,15 @@ export function createHandoffPlan(
         );
       }
       if (audio) continue;
+      if (clip.chromaKey !== undefined)
+        add(
+          clip.id,
+          "chromaKey",
+          start,
+          stop,
+          "visual",
+          "Recreate the chroma key from clip metadata or render the composite as an opaque precomp",
+        );
       if (track.type === "overlay" || track.type === "titles")
         add(
           clip.id,

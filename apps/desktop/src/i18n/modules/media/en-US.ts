@@ -233,6 +233,7 @@ export default {
         titles: "Titles and overlays",
         look: "Film look",
         primaryColor: "Primary color",
+        chromaKey: "Chroma key",
         photoLayout: "Photo layout and protected regions",
         photoMotion: "Photo motion",
         titleStyle: "Title typography and layout",

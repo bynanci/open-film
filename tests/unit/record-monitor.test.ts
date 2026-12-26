@@ -234,6 +234,10 @@ async function mount(
     },
   );
   const component = loadComponent(path, {
+    "./ChromaKeyFilter.vue": loadComponent(
+      "apps/desktop/src/components/ChromaKeyFilter.vue",
+      { "@openfilm/core": core },
+    ),
     "../recordAudioPlayback": playbackModule,
     "vue-i18n": { useI18n: () => ({ t: String }) },
     "./NativeCaptionPreview.vue": captions,
@@ -262,6 +266,7 @@ async function mount(
     sourceVersion: 0,
     active: true,
     bypassLook: false,
+    chromaKeyPreview: null,
     clipAnimationPreview: null,
     ref: (value: MonitorHandle) => {
       if (value) transport = value;
@@ -690,6 +695,68 @@ it("previews transient clip keyframes at the held frame without mutating the sav
     .nodes()
     .find((node) => node.props["data-record-layer"] === "a")!;
   expect((layer.props.style as { opacity: number }).opacity).toBe(0.5);
+  expect(JSON.stringify(saved)).toBe(before);
+});
+
+it("previews the key on the selected bank before grading, preserving playback, wipe and saved settings", async () => {
+  vi.stubGlobal("HTMLVideoElement", class {});
+  const saved = cut();
+  const key: core.ChromaKeyV1 = {
+    version: 1,
+    color: "#00ff00",
+    similarity: 0.25,
+    blend: 0.08,
+  };
+  saved.tracks[0]!.clips[0]!.chromaKey = key;
+  saved.defaultPrimaryColor = {
+    ...core.PRIMARY_COLOR_IDENTITY,
+    exposureEv: 0.4,
+  };
+  saved.defaultLook = { version: 1, preset: "retro", strength: 0.5 };
+  const before = JSON.stringify(saved);
+  const m = await mount(saved);
+  const current = await m.ready("a");
+  const next = await m.ready("b");
+  const filters = (node: HostNode) =>
+    (node.props.style as { filter: string }).filter;
+  const color = () =>
+    m.nodes().find((n) => n.tag === "feFlood")?.props["flood-color"];
+  expect(filters(current)).toMatch(
+    /record-chroma-.*record-primary-.*record-look-/,
+  );
+  expect(filters(next)).not.toContain("record-chroma-");
+  expect(color()).toBe("#00ff00");
+
+  m.props.splitWipePercent = 50;
+  m.props.chromaKeyPreview = {
+    clipId: "a",
+    chromaKey: { ...key, color: "#0000ff", blend: 0 },
+  };
+  await settle();
+  expect(color()).toBe("#0000ff");
+  const wipe = m
+    .nodes()
+    .find((n) => n.props["data-testid"] === "record-compare-wipe")!;
+  const comparison = flatten(wipe).find((n) => n.tag === "video")!;
+  expect(filters(comparison).split(" ")[0]).toBe(
+    filters(current).split(" ")[0],
+  );
+  expect(filters(comparison)).not.toContain("record-look-");
+  expect(
+    m.nodes().find((n) => n.tag === "feFuncA" && n.props.type === "linear")
+      ?.props.slope,
+  ).toBe(10000);
+
+  m.props.chromaKeyPreview = { clipId: "a", chromaKey: null };
+  await settle();
+  expect(filters(current)).not.toContain("record-chroma-");
+  expect(filters(comparison)).not.toContain("record-chroma-");
+  m.props.chromaKeyPreview = null;
+  await settle();
+  expect(color()).toBe("#00ff00");
+  expect(m.banks().find((node) => node.props["data-clip-id"] === "a")).toBe(
+    current,
+  );
   expect(JSON.stringify(saved)).toBe(before);
 });
 

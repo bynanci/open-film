@@ -223,6 +223,7 @@ export default {
         titles: "タイトルとオーバーレイ",
         look: "映像のルック",
         primaryColor: "プライマリーカラー",
+        chromaKey: "クロマキー",
         photoLayout: "写真のレイアウトと保護領域",
         photoMotion: "写真のモーション",
         titleStyle: "タイトルの書体とレイアウト",

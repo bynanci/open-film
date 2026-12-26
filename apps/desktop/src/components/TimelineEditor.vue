@@ -29,6 +29,7 @@ import {
   timebaseKey,
   type Clip,
   type ClipAnimationV1,
+  type ChromaKeyV1,
   type CaptionTrack,
   type TitleTextRuns,
   type FrameSize,
@@ -88,6 +89,8 @@ import {
 } from "../shortcut-profiles";
 import ClipTransformOverlay from "./ClipTransformOverlay.vue";
 import ClipAnimationInspector from "./ClipAnimationInspector.vue";
+import ChromaKeyInspector from "./ChromaKeyInspector.vue";
+import ChromaKeyBackground from "./ChromaKeyBackground.vue";
 import TimecodeField from "./TimecodeField.vue";
 import { sameRateDropFrameChoice } from "../projectTimebase";
 import { analyzeDecodedFrame, type FrameScopeAnalysis } from "../frame-scopes";
@@ -1293,6 +1296,10 @@ const beatFields = ref({
 const allClips = computed(
   () => state.value?.composition.tracks.flatMap((track) => track.clips) ?? [],
 );
+// A background paints first, but should not take selection from the story.
+function isPictureOverlay(track: Track) {
+  return track.type === "overlay" && track.timing === "overlay";
+}
 const captionTracks = computed(
   () => state.value?.composition.captionTracks ?? [],
 );
@@ -1436,16 +1443,16 @@ const clipOptions = computed(() =>
 const selectedClip = computed(() =>
   allClips.value.find((clip) => clip.id === selectedClipId.value),
 );
+const selectedClipTrack = computed(() =>
+  state.value?.composition.tracks.find((track) =>
+    track.clips.some((clip) => clip.id === selectedClipId.value),
+  ),
+);
 watch(selectedClipId, () => {
   clipAnimationPreview.value = null;
 });
 const photoPresentationAllowed = computed(
-  () =>
-    state.value?.composition.tracks.some(
-      (track) =>
-        track.type === "video" &&
-        track.clips.some((clip) => clip.id === selectedClipId.value),
-    ) ?? false,
+  () => selectedClipTrack.value?.type === "video",
 );
 const assetMap = computed(
   () => new Map(state.value?.assets.map((asset) => [asset.id, asset]) ?? []),
@@ -1510,11 +1517,8 @@ const lookEligible = computed(
   () =>
     !!selectedAsset.value &&
     ["image", "video"].includes(selectedAsset.value.mediaType) &&
-    !!state.value?.composition.tracks.some(
-      (track) =>
-        ["video", "overlay"].includes(track.type) &&
-        track.clips.some((clip) => clip.id === selectedClipId.value),
-    ),
+    (selectedClipTrack.value?.type === "video" ||
+      selectedClipTrack.value?.type === "overlay"),
 );
 const playbackSourceInfo = computed(() =>
   playbackAsset.value
@@ -1554,6 +1558,64 @@ const sourceUnavailable = computed(
     selectedSourceStatus.value &&
     selectedSourceStatus.value.status !== "available",
 );
+const chromaKeyLocked = computed(
+  () =>
+    !!selectedClipTrack.value?.locked ||
+    !!selectedClip.value?.locked ||
+    clipSourceLocked.value,
+);
+const chromaKeyUnavailable = computed(
+  () =>
+    !!sourceUnavailable.value ||
+    !!selectedAsset.value?.state.rejected ||
+    selectedSourceInfo.value?.previewSupported === false,
+);
+const chromaKeyDisabled = computed(
+  () =>
+    !props.active ||
+    !inspectorOpen.value ||
+    inspector.value !== "clip" ||
+    editMode.value !== "story" ||
+    cutDeskBlocked.value ||
+    chromaKeyLocked.value ||
+    chromaKeyUnavailable.value,
+);
+const chromaKeyPreview = shallowRef<{
+  clipId: string;
+  chromaKey: ChromaKeyV1;
+} | null>(null);
+const chromaKeySession = ref(0);
+const chromaKeyPending = ref(false);
+// A draft belongs to one visible inspector and one edit/monitor context.
+// Invalidate it even when a user leaves and revisits the same clip.
+watch(
+  [recordOwner, selectedClipId, cutDeskDualMode, chromaKeyDisabled],
+  () => {
+    chromaKeyPreview.value = null;
+    chromaKeyPending.value = false;
+    chromaKeySession.value++;
+  },
+  { flush: "sync" },
+);
+function previewChromaKey(chromaKey: ChromaKeyV1 | null, pending: boolean) {
+  const clip = selectedClip.value;
+  chromaKeyPending.value = pending;
+  chromaKeyPreview.value =
+    clip && chromaKey && recordActive.value && !chromaKeyDisabled.value
+      ? { clipId: clip.id, chromaKey }
+      : null;
+}
+function commitChromaKey(chromaKey: ChromaKeyV1 | null) {
+  const clip = selectedClip.value;
+  if (
+    !clip ||
+    chromaKeyDisabled.value ||
+    !lookEligible.value ||
+    selectedAsset.value?.mediaType !== "video"
+  )
+    return;
+  command({ type: "clip.chromaKey.set", clipId: clip.id, chromaKey });
+}
 const sourcePlaybackKey = computed(
   () =>
     `${playbackAsset.value?.id}:${playbackAsset.value?.uri}:${props.sourceVersion ?? 0}`,
@@ -1588,6 +1650,48 @@ const recordResolvedFrame = computed(() => {
   } catch {
     return undefined;
   }
+});
+const canCaptureKey = computed(
+  () =>
+    recordActive.value &&
+    !!recordResolvedFrame.value?.visual.some(
+      (entry) => entry.clip.id === selectedClipId.value,
+    ),
+);
+async function captureKeyFrame() {
+  const monitor = recordMonitor.value;
+  const owner = recordOwner.value;
+  const session = chromaKeySession.value;
+  const clip = selectedClip.value;
+  if (!monitor || !clip || chromaKeyDisabled.value || !canCaptureKey.value)
+    return;
+  monitor.pause();
+  const frame = recordFrame.value;
+  const sample = await monitor.captureDecodedFrame(clip.id);
+  if (
+    !ownsRecord(owner) ||
+    monitor !== recordMonitor.value ||
+    frame !== recordFrame.value ||
+    session !== chromaKeySession.value ||
+    selectedClip.value !== clip ||
+    sample?.clipId !== clip.id ||
+    sample.assetId !== clip.assetId
+  )
+    return;
+  return sample;
+}
+const keySeekFrame = computed(() => {
+  const clip = selectedClip.value;
+  if (
+    !clip ||
+    !recordActive.value ||
+    canCaptureKey.value ||
+    selectedClipTrack.value?.visible === false ||
+    !recordResolvedFrame.value
+  )
+    return undefined;
+  const { startFrame } = resolveClipFrameRange(clip, projectTimebase.value);
+  return startFrame <= lastRecordFrame.value ? startFrame : undefined;
 });
 const ribbonClip = computed(() =>
   recordTarget.value
@@ -2880,6 +2984,7 @@ async function navigateToTime(time: number): Promise<boolean> {
   if (!composition) return false;
   const visualClips = composition.tracks
     .filter((track) => track.type === "video" || track.type === "overlay")
+    .sort((a, b) => Number(isPictureOverlay(a)) - Number(isPictureOverlay(b)))
     .flatMap((track) => track.clips);
   const coveringClip = visualClips.find(
     (item) =>
@@ -3338,7 +3443,10 @@ watch(
   allClips,
   (clips) => {
     if (!clips.some((clip) => clip.id === selectedClipId.value)) {
-      const first = clips[0];
+      const first =
+        state.value?.composition.tracks.find(
+          (track) => track.clips.length && !isPictureOverlay(track),
+        )?.clips[0] ?? clips[0];
       if (first) chooseClip(first, false);
       else selectedClipId.value = "";
     }
@@ -4757,6 +4865,7 @@ onBeforeUnmount(() => {
                   "
                   :caption-track-id="captionTrackId"
                   :clip-animation-preview="clipAnimationPreview"
+                  :chroma-key-preview="chromaKeyPreview"
                   v-bind="recordBindings"
                 />
                 <div
@@ -4970,6 +5079,7 @@ onBeforeUnmount(() => {
                 "
                 :caption-track-id="captionTrackId"
                 :clip-animation-preview="clipAnimationPreview"
+                :chroma-key-preview="chromaKeyPreview"
                 v-bind="recordBindings"
               />
               <div
@@ -6597,6 +6707,33 @@ onBeforeUnmount(() => {
                   </div>
                 </fieldset>
               </fieldset>
+              <ChromaKeyInspector
+                v-if="lookEligible && selectedAsset.mediaType === 'video'"
+                :key="chromaKeySession"
+                :clip="selectedClip"
+                :disabled="chromaKeyDisabled"
+                :locked="chromaKeyLocked"
+                :unavailable="chromaKeyUnavailable"
+                :record-active="recordActive"
+                :capture="canCaptureKey ? captureKeyFrame : undefined"
+                :can-show-clip="keySeekFrame !== undefined"
+                @show-clip="
+                  keySeekFrame !== undefined &&
+                  navigateToRecordFrame(keySeekFrame)
+                "
+                @preview="previewChromaKey"
+                @command="commitChromaKey"
+              />
+              <ChromaKeyBackground
+                v-if="selectedClip.chromaKey"
+                :key="`key-background-${chromaKeySession}`"
+                :clip="selectedClip"
+                :composition="state.composition"
+                :timebase="projectTimebase"
+                :source-statuses="sourceStatuses"
+                :disabled="chromaKeyDisabled || chromaKeyPending"
+                @command="command"
+              />
               <AudioTimingInspector
                 v-if="
                   selectedAsset.mediaType === 'audio' ||

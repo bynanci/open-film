@@ -363,6 +363,11 @@ export function compareCreativeVariants(
       Math.abs(clipA.timelineDuration - clipB.timelineDuration) > 0.001 ||
       clipA.sourceIn !== clipB.sourceIn ||
       clipA.sourceOut !== clipB.sourceOut ||
+      clipA.chromaKey?.version !== clipB.chromaKey?.version ||
+      clipA.chromaKey?.color.toLowerCase() !==
+        clipB.chromaKey?.color.toLowerCase() ||
+      clipA.chromaKey?.similarity !== clipB.chromaKey?.similarity ||
+      clipA.chromaKey?.blend !== clipB.chromaKey?.blend ||
       clipA.locked !== clipB.locked;
 
     if (changed) clipsChanged++;

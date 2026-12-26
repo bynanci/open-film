@@ -229,6 +229,78 @@ describe("offline application workflow", () => {
     expect(await hashFile(path)).toBe(hash);
     app.close();
   });
+  it.each(["current", "stale"] as const)(
+    "preserves the catalog binding when a keyed video is replaced by audio at the same path in a %s session",
+    async (session) => {
+      const path = join(directory, `keyed-${session}.mp4`);
+      await copyFile(join(sources, "04-motion.mp4"), path);
+      const app = await OpenFilmApplication.create(
+        join(directory, `keyed-${session}.openfilm`),
+        "Keyed video",
+      );
+      let stale: OpenFilmApplication | undefined;
+      try {
+        expect(
+          (await app.importFiles([path], { proxies: false })).imported,
+        ).toBe(1);
+        const source = app.catalog.listAssets()[0]!;
+        if (session === "stale")
+          stale = await OpenFilmApplication.open(app.directory);
+        app.project.schemaVersion = "1.5.0";
+        app.project.stories.push({ id: "story", title: "Story", beats: [] });
+        app.project.timelines.push({
+          id: "cut",
+          storyId: "story",
+          duration: 1,
+          tracks: [
+            {
+              id: "track",
+              type: "video",
+              clips: [
+                {
+                  id: "clip",
+                  assetId: source.id,
+                  timelineStart: 0,
+                  timelineDuration: 1,
+                  chromaKey: {
+                    version: 1,
+                    color: "#00ff00",
+                    similarity: 0.1,
+                    blend: 0.05,
+                  },
+                },
+              ],
+            },
+          ],
+        });
+        await app.save();
+        await copyFile(join(sources, "05-tone.wav"), path);
+        const result = await (stale ?? app).importFiles([path], {
+          proxies: false,
+        });
+        expect(result.imported).toBe(0);
+        if (stale) {
+          // The final workspace save also sees the changed project baseline.
+          expect(result.job.status).toBe("failed");
+          expect(result.job.errors?.at(-1)?.code).toBe("story.planConflict");
+        } else expect(result.failed).toBe(1);
+        expect(result.job.errors?.[0]?.stage).toBe("index");
+        expect(result.job.errors?.[0]?.message).toMatch(/flat video source/);
+        expect(app.catalog.getAsset(source.id)).toEqual(source);
+      } finally {
+        stale?.close();
+        app.close();
+      }
+      const reopened = await OpenFilmApplication.open(app.directory);
+      try {
+        expect(
+          reopened.project.timelines[0]!.tracks[0]!.clips[0]!.chromaKey?.color,
+        ).toBe("#00ff00");
+      } finally {
+        reopened.close();
+      }
+    },
+  );
   it("exports media used only by a title track without adding it to render assets", async () => {
     const app = await OpenFilmApplication.create(
       join(directory, "title-track.openfilm"),

@@ -10,6 +10,7 @@ import { validateClipCoverage } from "./coverage.js";
 import {
   CLIP_ANIMATION_PROJECT_SCHEMA_VERSION,
   clipAnimationMaxFrame,
+  promoteClipAnimationProject,
   validateClipAnimation,
 } from "./clip-animation.js";
 import { MAX_CONTINUITY_RECEIPTS } from "./continuity.js";
@@ -21,12 +22,14 @@ import {
 // Apache-2.0 grants; current OpenFilm first-party code is Apache-2.0. See LICENSE/NOTICE.
 import {
   PROJECT_SCHEMA_VERSION,
+  CHROMA_KEY_PROJECT_SCHEMA_VERSION,
   PROJECT_CONTENT_LOCALES,
   MAX_SILENCE_APPLY_RECEIPTS,
   MAX_SCENE_DIRECTION_RECEIPTS,
   FILM_LOOK_PRESET_IDS,
   type Composition,
   type Clip,
+  type ChromaKeyV1,
   type Job,
   type MediaAsset,
   type OpenFilmProject,
@@ -262,6 +265,87 @@ export function validatePrimaryColorCorrection(
 ): PrimaryColorCorrection {
   primaryColor(value, "primaryColor");
   return copyJson(value, "primaryColor") as PrimaryColorCorrection;
+}
+
+function chromaKey(value: unknown, path: string): ChromaKeyV1 {
+  const fields = ["version", "color", "similarity", "blend"];
+  const data = presentationObject(value, path, fields);
+  if (Reflect.ownKeys(data).length !== fields.length)
+    fail(path, "expected only version, color, similarity and blend");
+  for (const field of fields) {
+    const descriptor = Object.getOwnPropertyDescriptor(data, field);
+    if (!descriptor?.enumerable || !("value" in descriptor))
+      fail(`${path}.${field}`, "expected own JSON data");
+  }
+  versionOne(data, path);
+  const color = string(data.color, `${path}.color`);
+  if (!/^#[0-9a-fA-F]{6}$/.test(color))
+    fail(`${path}.color`, "expected a #RRGGBB color");
+  return {
+    version: 1,
+    color,
+    similarity: number(data.similarity, `${path}.similarity`, 0.01, 1),
+    blend: number(data.blend, `${path}.blend`, 0, 1),
+  };
+}
+
+export function validateChromaKey(value: unknown): ChromaKeyV1 {
+  return chromaKey(value, "chromaKey");
+}
+
+function checkClipChromaKey(
+  clip: object,
+  trackType: unknown,
+  path: string,
+  schemaVersion?: string,
+): void {
+  const descriptor = Object.getOwnPropertyDescriptor(clip, "chromaKey");
+  if (!descriptor?.enumerable || !("value" in descriptor))
+    fail(path, "expected own JSON data");
+  if (
+    schemaVersion &&
+    schemaBefore(schemaVersion, CHROMA_KEY_PROJECT_SCHEMA_VERSION)
+  )
+    fail(path, "requires project schema 1.5.0");
+  if (trackType !== "video" && trackType !== "overlay")
+    fail(path, "chroma key requires a video or overlay track");
+  chromaKey(descriptor.value, path);
+}
+
+/** Manifests reference the catalog by ID. Supply a lookup wherever media is available. */
+export function assertChromaKeySources(
+  composition: Composition,
+  lookup?: (assetId: string) => Pick<MediaAsset, "mediaType"> | undefined,
+): void {
+  const verified = new Set<string>();
+  for (const track of composition.tracks) {
+    for (const clip of track.clips) {
+      if (!("chromaKey" in clip)) continue;
+      const path = `clip[${clip.id}].chromaKey`;
+      checkClipChromaKey(clip, track.type, path);
+      if (!lookup || verified.has(clip.assetId)) continue;
+      if (lookup(clip.assetId)?.mediaType !== "video")
+        fail(path, "chroma key requires a flat video source");
+      verified.add(clip.assetId);
+    }
+  }
+}
+
+/** Promote both visual capabilities on one detached snapshot. Undo never lowers the floor. */
+export function promoteVisualProject(
+  project: OpenFilmProject,
+): OpenFilmProject {
+  const next = promoteClipAnimationProject(project);
+  if (
+    schemaBefore(next.schemaVersion, CHROMA_KEY_PROJECT_SCHEMA_VERSION) &&
+    next.timelines.some((composition) =>
+      composition.tracks.some((track) =>
+        track.clips.some((clip) => Object.hasOwn(clip, "chromaKey")),
+      ),
+    )
+  )
+    next.schemaVersion = CHROMA_KEY_PROJECT_SCHEMA_VERSION;
+  return next;
 }
 
 function versionOne(value: ObjectValue, path: string): void {
@@ -1801,6 +1885,13 @@ function composition(
       });
       optional(clip, "look", clipPath, filmLook);
       optional(clip, "primaryColor", clipPath, primaryColor);
+      if ("chromaKey" in clip)
+        checkClipChromaKey(
+          clip,
+          track.type,
+          `${clipPath}.chromaKey`,
+          context?.schemaVersion,
+        );
       if (
         clip.look !== undefined &&
         (track.type === "audio" ||
@@ -1954,6 +2045,7 @@ export function validateProject(
     AUDIO_PROJECT_SCHEMA_VERSION,
     AUDIO_AUTOMATION_PROJECT_SCHEMA_VERSION,
     CLIP_ANIMATION_PROJECT_SCHEMA_VERSION,
+    CHROMA_KEY_PROJECT_SCHEMA_VERSION,
   ]);
   if (!supportedSchemaVersions.has(schemaVersion)) {
     if (!/^\d+\.\d+\.\d+$/.test(String(data.schemaVersion)))

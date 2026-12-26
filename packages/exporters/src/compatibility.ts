@@ -15,6 +15,7 @@ export type NleFeatureId =
   | "transform"
   | "look"
   | "primaryColor"
+  | "chromaKey"
   | "crossfade"
   | "dip-to-black"
   | "dip-to-white"
@@ -105,6 +106,14 @@ export const resolveCompatibility = {
     })),
     {
       id: "audioTiming",
+      implementation: "metadata-only",
+      schemaValidated: true,
+      parserValidated: false,
+      realNleVerified: false,
+      manualRecreation: true,
+    } satisfies NleFeatureCompatibility,
+    {
+      id: "chromaKey",
       implementation: "metadata-only",
       schemaValidated: true,
       parserValidated: false,

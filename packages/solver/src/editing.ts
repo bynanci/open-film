@@ -19,6 +19,8 @@ import {
   validateComposition,
   validatePhotoLayout,
   validatePhotoMotion,
+  validateChromaKey,
+  type ChromaKeyV1,
   validateClipAnimation,
   clipAnimationMaxFrame,
   splitClipAnimationAtFrame,
@@ -55,6 +57,7 @@ import {
   type Clip,
   type Composition,
   type MediaAsset,
+  type ProjectTimebaseV1,
   type Story,
   type StoryBeat,
   type StoryConstraint,
@@ -133,6 +136,12 @@ export type TimelineCommand =
       titleStyle?: TitleStyle | null;
       titlePresetSnapshot?: PresetSnapshot<"title"> | null;
       titleRuns?: TitleTextRuns | null;
+    }
+  | {
+      type: "chromaKey.background.add";
+      clipId: string;
+      foregroundClipId: string;
+      assetId: string;
     }
   | {
       type: "audio.add";
@@ -219,6 +228,11 @@ export type TimelineCommand =
   | { type: "clip.split"; clipId: string; sourceTime: number }
   | { type: "duration"; clipId: string; duration: number }
   | { type: "speed"; clipId: string; speed: number }
+  | {
+      type: "clip.chromaKey.set";
+      clipId: string;
+      chromaKey: ChromaKeyV1 | null;
+    }
   | {
       type: "clip.animation.set";
       clipId: string;
@@ -632,6 +646,53 @@ function sourceDuration(asset: MediaAsset): number {
     );
   return asset.duration;
 }
+/** Leave existing visible layers alone, even if they only cover part of the shot. */
+export function hasBackgroundLayer(
+  composition: Composition,
+  clip: Clip,
+  timebase: ProjectTimebaseV1,
+): boolean {
+  const target = resolveClipFrameRange(clip, timebase);
+  for (const track of composition.tracks) {
+    if (track.clips.some((item) => item.id === clip.id)) break;
+    if (
+      track.visible !== false &&
+      (track.type === "video" || track.type === "overlay") &&
+      track.clips.some((item) => {
+        if (
+          item.timelineStart <
+            clip.timelineStart + clip.timelineDuration - EPSILON &&
+          clip.timelineStart <
+            item.timelineStart + item.timelineDuration - EPSILON
+        )
+          return true;
+        // A rounded start and a ceiling duration can share a frame even
+        // when the original half-open intervals in seconds only touch.
+        const lower = resolveClipFrameRange(item, timebase);
+        return (
+          lower.startFrame < target.endFrame &&
+          target.startFrame < lower.endFrame
+        );
+      })
+    )
+      return true;
+  }
+  return false;
+}
+
+export function eligibleBackground(clip: Clip, asset: MediaAsset): boolean {
+  return (
+    asset.id !== clip.assetId &&
+    !asset.state.locked &&
+    !asset.state.rejected &&
+    renderable(asset) &&
+    (asset.mediaType === "image" ||
+      (asset.mediaType === "video" &&
+        Number.isFinite(asset.duration) &&
+        (asset.duration ?? 0) >= clip.timelineDuration))
+  );
+}
+
 function renderable(asset: MediaAsset): boolean {
   return (
     asset.mediaType !== "360-video" &&
@@ -882,6 +943,12 @@ function replace(
     );
   if (asset.state.rejected)
     fail(`Asset "${asset.name}" is rejected. Unreject it before replacement.`);
+  if (clip.chromaKey && asset.state.locked)
+    fail("A chroma key cannot be applied to a locked replacement source.");
+  if (clip.chromaKey && asset.mediaType !== "video")
+    fail(
+      "Remove the chroma key before replacing this clip with non-video media.",
+    );
   if ((old.mediaType === "audio") !== (asset.mediaType === "audio"))
     fail(
       "Replacement must stay on the same media track: choose audio for audio, or a photo/video for a visual clip.",
@@ -1705,6 +1772,62 @@ function applyTimelineCommandRaw(
     return applyPrimaryColorCommand(next, assets, command);
   if (isCaptionCommand(command))
     return applyCaptionCommand(next, command, deferred);
+  if (command.type === "chromaKey.background.add") {
+    const { clip, track } = findClip(next, command.foregroundClipId);
+    const source = findAsset(assets, clip.assetId);
+    if (
+      !clip.chromaKey ||
+      source.mediaType !== "video" ||
+      (track.type !== "video" && track.type !== "overlay") ||
+      track.visible === false ||
+      track.locked ||
+      clip.locked ||
+      source.state.locked ||
+      source.state.rejected ||
+      !renderable(source)
+    )
+      fail("Choose an unlocked, visible video with a chroma key.");
+    if (
+      !command.clipId.trim() ||
+      command.clipId.length > 256 ||
+      allClips(next).some((item) => item.id === command.clipId)
+    )
+      fail("Background clip ID must be nonempty and unique.");
+    if (!context.timebase)
+      fail("Adding a background requires the project timebase.");
+    if (hasBackgroundLayer(next.composition, clip, context.timebase))
+      fail("A visible picture already overlaps beneath this clip.");
+    const background = findAsset(assets, command.assetId);
+    if (!eligibleBackground(clip, background))
+      fail(
+        "Choose an unlocked photo or a different supported video at least as long as the clip.",
+      );
+    // Record and FFmpeg paint tracks in document order. An independent
+    // overlay leaves the primary clock, original sound and Story intact.
+    const tracks = next.composition.tracks;
+    const id = `background-${command.clipId}`;
+    if (tracks.some((item) => item.id === id))
+      fail("Background track ID already exists.");
+    tracks.splice(tracks.indexOf(track), 0, {
+      id,
+      type: "overlay",
+      timing: "overlay",
+      clips: [
+        {
+          id: command.clipId,
+          assetId: background.id,
+          sourceIn: 0,
+          sourceOut: clip.timelineDuration,
+          timelineStart: clip.timelineStart,
+          timelineDuration: clip.timelineDuration,
+          ...(background.mediaType === "video"
+            ? { transform: { volume: 0 } }
+            : {}),
+        },
+      ],
+    });
+    return next;
+  }
   if (command.type === "audio.add") {
     if (
       !command.clipId.trim() ||
@@ -2292,10 +2415,26 @@ function applyTimelineCommandRaw(
     fail(`Clip "${clip.id}" is locked. Unlock it before editing.`);
   const asset = findAsset(assets, clip.assetId);
   if (track.timing === "overlay" && asset.state.locked)
-    fail(`Source "${asset.name}" is locked. Unlock it before editing audio.`);
+    fail(
+      `Source "${asset.name}" is locked. Unlock it before editing this overlay.`,
+    );
   const pendingCaptions = deferred ? next.composition.captionTracks : undefined;
   if (deferred) delete next.composition.captionTracks;
   switch (command.type) {
+    case "clip.chromaKey.set": {
+      if (
+        (track.type !== "video" && track.type !== "overlay") ||
+        asset.mediaType !== "video"
+      )
+        fail("Chroma key requires flat video on a video or overlay track.");
+      if (asset.state.locked || asset.state.rejected || !renderable(asset))
+        fail(
+          "Chroma key requires an unlocked, non-rejected and supported video source.",
+        );
+      if (command.chromaKey === null) delete clip.chromaKey;
+      else clip.chromaKey = validateChromaKey(command.chromaKey);
+      break;
+    }
     case "clip.animation.set": {
       if (
         track.type === "audio" ||

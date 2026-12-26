@@ -8,6 +8,7 @@ import type {
   Track,
 } from "@openfilm/core";
 import {
+  assertChromaKeySources,
   graphicSceneAssetIds,
   validateGraphicScenes,
   isFilmLookActive,
@@ -81,6 +82,7 @@ export function otioCompatibilityReport(
   composition: Composition,
 ): OtioCompatibilityReport {
   assertPrimaryColorSettings(composition);
+  assertChromaKeySources(composition);
   const warnings: string[] = [];
   if (
     composition.tracks.some((t) =>
@@ -113,6 +115,7 @@ export function otioCompatibilityReport(
         isPrimaryColorActive(resolvePrimaryColor(composition, clip).correction)
       )
         features.push("primary color");
+      if (clip.chromaKey !== undefined) features.push("chroma key");
       if (clip.title !== undefined || track.type === "titles")
         features.push("title");
       if (clip.layout !== undefined) features.push("photo layout");
@@ -200,6 +203,10 @@ function rateFraction(rate: number): [number, number] {
 }
 
 function rejectEdits(clip: Clip, format: string): void {
+  if (clip.chromaKey !== undefined)
+    throw new Error(
+      `${format} export cannot represent chroma key on clip ${clip.id}. Preserve the settings in JSON or OTIO metadata, or use a visual fidelity handoff to render the composite.`,
+    );
   for (const field of [
     "layout",
     "motion",
@@ -255,6 +262,7 @@ function validate(
       "Export dimensions and frame rate must be positive finite values.",
     );
   const byId = new Map(assets.map((asset) => [asset.id, asset]));
+  assertChromaKeySources(composition, (id) => byId.get(id));
   validateGraphicScenes(composition.graphicScenes ?? [], composition.duration);
   for (const id of graphicSceneAssetIds(composition.graphicScenes ?? [])) {
     const asset = byId.get(id);
