@@ -492,9 +492,10 @@ staleness interval to `nil` when `HOMEBREW_NO_AUTO_UPDATE` is enabled;
 An inherited runner-image API cache is therefore a strong explanation to test,
 not an established observation of this runner's rejected fields.
 
-The Render QA admission step now sets `HOMEBREW_CACHE` to a job-private directory under
-`${{ runner.temp }}/openfilm-render-qa-homebrew`. Missing metadata is acquired
-there, with `HOMEBREW_NO_AUTO_UPDATE` and every exact version, formula, bottle,
+The Render QA admission step now sets `HOMEBREW_CACHE` to a job-private directory
+named `openfilm-render-qa-homebrew` under the runner's temporary directory
+(`runner.temp`). Missing metadata is acquired there, with `HOMEBREW_NO_AUTO_UPDATE`
+and every exact version, formula, bottle,
 license, installed-identity and filter check preserved. No global cache is
 deleted, no `brew update` runs, and no alternate-version fallback is allowed.
 Admission failures identify rejected field names and only bounded, canonical
@@ -556,3 +557,39 @@ real-symlink probe exercised the default resolver and rejected an escaping or
 missing opt target; it records `macOSExecuted: false`. TypeScript/Vue, scoped
 ESLint and formatting passed. The new exact PR head must still execute the
 complete macOS admission and render suites before integration.
+
+## macOS render QA tool review — 2026-12-26
+
+The [macOS run for PR 177](https://github.com/bynanci/open-film/actions/runs/51949984645/job/160619512717)
+observed a new ARM64 bottle with revision 1 and SHA-256 starting
+`48297ed1575a`. The 9.0.2_3 pin correctly stopped installation. The diagnostic
+also dropped the upstream two-component version. All three stages now read
+`9.1` as published, including the hosted evidence validator. An admission
+for `9.1` rejects `9.10`, `9.1.0` and a different package revision.
+
+The [static review](https://github.com/bynanci/open-film/blob/main/fixtures/render-qa/darwin-ffmpeg-full-review.json)
+records Homebrew `ffmpeg-full` 9.1_1 for macOS 15 ARM64. On Linux we matched
+the formula checksum to Homebrew metadata, the registry index to the formula,
+the Sequoia manifest to the index and the 26,216,794-byte bottle to both the
+manifest and formula. The build and review recipes matched the embedded one
+after removing the generated bottle blocks. The manifest SBOM supplied 102
+runtime dependency identities, including 47 direct dependencies. Each matched
+the build inventory by package name and version. The review records the new
+upstream LICENSE.md hash and the unchanged GPL and LGPL texts.
+
+The unrelocated ffmpeg, ffprobe and libavfilter binaries target macOS 15 and
+retain GPL, version3 and libzimg support. The filter library contains both
+zscale and tonemap. This static inventory concerns the CI test tool only.
+Hosted macOS still has to measure actual installed dependencies, linkage,
+executable identities and decoded output on each candidate. Installer
+redistribution remains subject to the separate release review.
+
+### Windows release asset availability — 2026-12-26
+
+[Windows recovery](https://github.com/bynanci/open-film/actions/runs/51949984600/job/160619512177)
+received HTTP 403 during FFmpeg acquisition while the parallel Windows render
+job passed. The public release link for GitHub asset 574302090 returned
+114,768,076 bytes matching the existing SHA-256. An initial 403 at that exact
+API URL now permits one switch to its official download link within the original
+redirect limit. No credential is needed. Other denials and all hash, size and
+origin failures remain terminal.

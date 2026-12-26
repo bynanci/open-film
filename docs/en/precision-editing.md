@@ -5,6 +5,29 @@ and edit history. Story mode remains the place for beat structure, photos and
 the overall sequence. Precision mode focuses on source timing for one selected
 video or audio clip. Switching modes does not create a second cut.
 
+## Green and blue screens
+
+1. In **Edit → Story**, select a flat video clip and open **Chroma key** in the
+   clip inspector. To see adjustments live, choose **Record** in Expert mode
+   and move the playhead to the clip.
+2. Choose **Green**, **Blue** or a custom color. **Sample from video** pauses
+   playback and shows the ungraded source frame. Click a patch of screen near
+   the subject or use the arrow keys and Enter. Escape closes the sampler.
+3. Raise **Similarity** a little if patches of the screen remain. If clothing
+   disappears, lower it or sample again. Increase **Edge softness** to smooth
+   the outline. **Cancel** discards the draft.
+4. Choose **Apply key**. If no visible picture overlaps beneath the clip,
+   **Browse** the library, choose a photo or a sufficiently long video and
+   select **Add background**. The new layer uses the start of the source,
+   matches the foreground interval and starts muted. Its timing is independent,
+   so check the alignment again after moving or trimming the foreground.
+
+You can undo the two edits separately. **Remove key** leaves the background
+and original media intact. Saving the first key upgrades the
+[project format](project-format.md) to `1.5.0`. Keep a copy first if you need
+to use an older app. Browser colors can differ slightly from rendered output.
+Check the render before delivery. MP4 combines the visible layers over black.
+
 ## Source time and film time
 
 The source preview, waveform, transcript, scene cuts and manual markers all use

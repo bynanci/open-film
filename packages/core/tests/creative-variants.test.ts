@@ -5,6 +5,7 @@ import {
   validateCreateVariantInput,
   validateCreativeVariant,
   compareCreativeVariants,
+  type ChromaKeyV1,
   type CreativeVariant,
   type Story,
   type Composition,
@@ -83,7 +84,7 @@ describe("Creative Variants Core Domain", () => {
     ).toThrow();
   });
 
-  it("compares variants and detects exact beat and clip differences", () => {
+  function compareFilms(before?: ChromaKeyV1, after?: ChromaKeyV1) {
     const baseStory: Story = {
       id: "story-1",
       title: "主線故事",
@@ -238,7 +239,9 @@ describe("Creative Variants Core Domain", () => {
       updatedAt: new Date().toISOString(),
     };
 
-    const diff = compareCreativeVariants(
+    if (before) baseComp.tracks[0]!.clips[0]!.chromaKey = before;
+    if (after) derComp.tracks[0]!.clips[0]!.chromaKey = after;
+    return compareCreativeVariants(
       baseVariant,
       targetVariant,
       baseStory,
@@ -246,7 +249,10 @@ describe("Creative Variants Core Domain", () => {
       baseComp,
       derComp,
     );
+  }
 
+  it("compares variants and detects exact beat and clip differences", () => {
+    const diff = compareFilms();
     expect(diff.deltaSeconds).toBe(3);
     expect(diff.summary.beatsTotal).toBe(2);
     expect(diff.summary.beatsChanged).toBe(1);
@@ -255,4 +261,27 @@ describe("Creative Variants Core Domain", () => {
     expect(diff.clipDiffs[0]?.changed).toBe(false); // Clip 1 unchanged
     expect(diff.clipDiffs[1]?.changed).toBe(true); // Clip 2 changed
   });
+
+  const green = {
+    version: 1,
+    color: "#00ff00",
+    similarity: 0.25,
+    blend: 0.08,
+  } as const;
+  it.each([
+    ["added", undefined, green, true],
+    ["removed", green, undefined, true],
+    ["color", green, { ...green, color: "#0000ff" }, true],
+    ["similarity", green, { ...green, similarity: 0.3 }, true],
+    ["blend", green, { ...green, blend: 0 }, true],
+    ["case only", green, { ...green, color: "#00FF00" }, false],
+  ] as const)(
+    "compares the key on a mapped clip (%s)",
+    (_label, before, after, changed) => {
+      const diff = compareFilms(before, after);
+      expect(diff.clipDiffs[0]?.changed).toBe(changed);
+      // The second clip is always longer in the target cut.
+      expect(diff.summary.clipsChanged).toBe(changed ? 2 : 1);
+    },
+  );
 });

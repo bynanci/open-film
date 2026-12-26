@@ -110,6 +110,7 @@ import {
 import { pathToFileURL } from "node:url";
 import {
   graphicSceneAssetIds,
+  assertChromaKeySources,
   createProject,
   resolveCompositionCoverageBindings,
   resolveProjectTimebase,
@@ -784,6 +785,7 @@ export class OpenFilmApplication {
     );
     try {
       application.versions.recoverInterruptedRestore();
+      application.checkChromaKeySources(application.project);
       await application.rhythm.loadPersistedEvidence();
     } catch (error) {
       application.catalog.close();
@@ -1032,6 +1034,16 @@ export class OpenFilmApplication {
     }
   }
 
+  private checkChromaKeySources(
+    project: OpenFilmProject,
+    replacement?: MediaAsset,
+  ): void {
+    for (const composition of project.timelines)
+      assertChromaKeySources(composition, (id) =>
+        id === replacement?.id ? replacement : this.catalog.getAsset(id),
+      );
+  }
+
   private saveSync(assertCurrent?: () => void): void {
     if (this.persistenceConflict)
       throw new ApplicationError(
@@ -1068,6 +1080,7 @@ export class OpenFilmApplication {
           updatedAt: new Date().toISOString(),
         });
         assertProjectPresetIntegrity(project);
+        this.checkChromaKeySources(project);
         atomicJsonSync(join(this.directory, "project.json"), project);
         return project;
       });
@@ -1833,7 +1846,23 @@ export class OpenFilmApplication {
           throw new Error(
             "Source changed during import; import again after editing finishes",
           );
-        this.catalog.upsertAsset(asset);
+        // A different session can save a key or replace the catalog row while
+        // we inspect the file. Check both again under the publication lock.
+        this.catalog.withProjectWrite(() => {
+          if (
+            asset.mediaType !== "video" &&
+            this.catalog.getAsset(asset.id)?.mediaType === "video"
+          ) {
+            const saved = migrateProject(
+              JSON.parse(
+                readFileSync(join(this.directory, "project.json"), "utf8"),
+              ),
+            );
+            this.checkChromaKeySources(saved, asset);
+            this.checkChromaKeySources(this.project, asset);
+          }
+          this.catalog.upsertAsset(asset);
+        });
         result.imported++;
       } catch (error) {
         if (

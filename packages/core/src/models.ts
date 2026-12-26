@@ -508,6 +508,17 @@ export interface PrimaryColorCorrection {
   contrast: number;
 }
 
+/** Clip-local key for a flat video source. Absence keeps the original alpha. */
+export interface ChromaKeyV1 {
+  version: 1;
+  /** RGB key color in #RRGGBB form. */
+  color: string;
+  /** Inclusive 0.01..1. */
+  similarity: number;
+  /** Inclusive 0..1. Zero produces a hard edge. */
+  blend: number;
+}
+
 export type TransitionType = "crossfade" | "dip-to-black" | "dip-to-white";
 
 export interface Clip {
@@ -534,6 +545,7 @@ export interface Clip {
   /** Absent inherits the scene/film look; explicit `none` preserves original color. */
   look?: FilmLook;
   primaryColor?: PrimaryColorCorrection;
+  chromaKey?: ChromaKeyV1;
   /** Protect source selection and edits; ripple timeline positioning remains allowed. */
   locked?: boolean;
   transition?: { type: TransitionType; duration: number };
@@ -580,10 +592,16 @@ export interface Composition {
 }
 
 export const PROJECT_SCHEMA_VERSION = "1.0.0" as const;
+export const CHROMA_KEY_PROJECT_SCHEMA_VERSION = "1.5.0" as const;
 
 export interface OpenFilmProject {
   schemaVersion:
-    typeof PROJECT_SCHEMA_VERSION | "1.1.0" | "1.2.0" | "1.3.0" | "1.4.0";
+    | typeof PROJECT_SCHEMA_VERSION
+    | "1.1.0"
+    | "1.2.0"
+    | "1.3.0"
+    | "1.4.0"
+    | typeof CHROMA_KEY_PROJECT_SCHEMA_VERSION;
   id: string;
   title: string;
   createdAt: string;

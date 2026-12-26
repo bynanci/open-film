@@ -1015,6 +1015,124 @@ describe("Timeline clip render boundary", () => {
     expect(records()).toHaveLength(0);
   });
 
+  it("keeps key adjustments on Record and discards drafts when their context changes", async () => {
+    const saved = fixture(2);
+    const original = structuredClone(saved);
+    const view = await mountTimeline(saved, {}, true);
+    const control = (name: string) =>
+      flatten(view.root).find(
+        (item) => item.props["data-testid"] === `chroma-key-${name}`,
+      )!;
+    const preview = () =>
+      view.monitorInstances.at(-1)!.vnode.props["chroma-key-preview"];
+    const input = async (field: string, value: string) => {
+      (control(field).props.onInput as (event: object) => void)({
+        target: { value },
+      });
+      await settle();
+    };
+    expect(preview()).toBeNull();
+    expect(control("show")).toBeUndefined();
+    await input("color", "#12ab34");
+    await input("similarity", "0.01");
+    await input("blend", "0");
+    expect(preview()).toEqual({
+      clipId: "instance-0",
+      chromaKey: { version: 1, color: "#12ab34", similarity: 0.01, blend: 0 },
+    });
+    for (const value of ["", "-0.01", "1.01"]) {
+      await input("blend", value);
+      expect(control("invalid")).toBeDefined();
+      expect(control("apply").props.disabled).toBe(true);
+      expect(preview()).toBeNull();
+    }
+    await input("blend", "1");
+    expect(preview()).toMatchObject({ chromaKey: { blend: 1 } });
+    await view.click(1);
+    expect(preview()).toBeNull();
+    expect(control("color").value).toBe("#00ff00");
+    expect(view.monitorInstances.at(-1)!.exposed.frame.value).toBe(0);
+    await view.clickControl("editor.chromaKey.showClip");
+    await vi.waitFor(() =>
+      expect(view.monitorInstances.at(-1)!.exposed.frame.value).toBe(120),
+    );
+    expect(control("show")).toBeUndefined();
+    await view.clickControl("editor.chromaKey.blue");
+    expect(preview()).toMatchObject({
+      clipId: "instance-1",
+      chromaKey: { color: "#0000ff" },
+    });
+    await view.mode("cutDesk.source");
+    await view.mode("cutDesk.record");
+    expect(preview()).toBeNull();
+    expect(control("cancel").props.disabled).toBe(true);
+    await view.clickControl("editor.chromaKey.blue");
+    await view.reload({ ...saved, revision: "new-revision" });
+    expect(preview()).toBeNull();
+    expect(control("color").value).toBe("#00ff00");
+    expect(saved).toEqual(original);
+    view.assertReadOnly();
+  });
+
+  it("prevents a background edit from discarding a key draft outside Record", async () => {
+    const saved = fixture(1);
+    saved.composition.tracks[0]!.clips[0]!.chromaKey = {
+      version: 1,
+      color: "#00FF00",
+      similarity: 0.32,
+      blend: 0.12,
+    };
+    const view = await mountTimeline(saved);
+    const control = (name: string) =>
+      flatten(view.root).find(
+        (item) => item.props["data-testid"] === `chroma-key-${name}`,
+      )!;
+    const background = () =>
+      flatten(view.root).find((item) => hasClass(item, "key-background"))!;
+    expect(control("apply").props.disabled).toBe(true);
+    expect(background().props.disabled).toBe(false);
+    await view.clickControl("editor.chromaKey.blue");
+    expect(background().props.disabled).toBe(true);
+    (control("similarity").props.onInput as (event: object) => void)({
+      target: { value: "" },
+    });
+    await settle();
+    expect(control("invalid")).toBeDefined();
+    expect(background().props.disabled).toBe(true);
+    await view.clickControl("editor.chromaKey.cancel");
+    expect(control("color").value).toBe("#00ff00");
+    expect(control("similarity").value).toBe("0.32");
+    expect(background().props.disabled).toBe(false);
+    view.assertReadOnly();
+  });
+
+  it("offers key controls only on video layers and respects track and source protection", async () => {
+    const saved = fixture(1);
+    const view = await mountTimeline(saved);
+    const panel = () =>
+      flatten(view.root).find(
+        (item) => item.props["data-testid"] === "chroma-key-inspector",
+      );
+    expect(panel()?.props.disabled).toBe(false);
+    const protectedTrack = structuredClone(saved);
+    protectedTrack.composition.tracks[0]!.locked = true;
+    await view.reload(protectedTrack);
+    expect(panel()?.props.disabled).toBe(true);
+    const protectedAsset = structuredClone(saved);
+    protectedAsset.assets[0]!.state.locked = true;
+    await view.reload(protectedAsset);
+    expect(panel()?.props.disabled).toBe(true);
+    const audio = structuredClone(saved);
+    audio.composition.tracks[0]!.type = "audio";
+    await view.reload(audio);
+    expect(panel()).toBeUndefined();
+    const photo = structuredClone(saved);
+    photo.assets[0]!.mediaType = "image";
+    await view.reload(photo);
+    expect(panel()).toBeUndefined();
+    view.assertReadOnly();
+  });
+
   it("derives the Ribbon and look comparison from the active Record owner without saving", async () => {
     const saved = fixture(2);
     saved.composition.defaultLook = {
