@@ -592,6 +592,9 @@ for (const theme of ["dark", "light"] as const) {
       if (workspace === "edit")
         await expect(page.locator(".timeline-editor")).toBeVisible();
       if (workspace === "export") {
+        // The preview shell appears before the asynchronous export controls.
+        const exportAction = page.getByTestId("export-profile-mp4");
+        await expect(exportAction).toBeVisible();
         const preview = await page
           .locator(
             ".workspace-export .preview-placeholder, .workspace-export .preview-screen",
@@ -604,6 +607,10 @@ for (const theme of ["dark", "light"] as const) {
         await page
           .locator(".app-header .ui-language select")
           .selectOption("en-XA");
+        await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
+        await expect(
+          page.locator(".app-header .ui-language select"),
+        ).toHaveValue("en-XA");
         await page.setViewportSize({ width: 1280, height: 720 });
         await page.evaluate(() => window.scrollTo(0, 0));
         const positions = await page.evaluate(() =>
@@ -639,6 +646,10 @@ for (const theme of ["dark", "light"] as const) {
         await page
           .locator(".app-header .ui-language select")
           .selectOption("zh-TW");
+        await expect(page.locator("html")).toHaveAttribute("lang", "zh-TW");
+        await expect(exportAction).toContainText(
+          uiText("zh-TW", "app.export.saveMp4"),
+        );
         await page.setViewportSize({ width: 1024, height: 768 });
         await page.evaluate(() => window.scrollTo(0, 0));
         await expect(page.locator(".export-options > .primary")).toBeInViewport(

@@ -1,16 +1,30 @@
 <script setup lang="ts">
 // SPDX-License-Identifier: Apache-2.0
-import { onBeforeUnmount, onMounted, ref, shallowRef, toRaw, watch } from "vue";
+import {
+  defineAsyncComponent,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef,
+  toRaw,
+  watch,
+} from "vue";
 import { useI18n } from "vue-i18n";
 import type { Composition, Story } from "@openfilm/core";
 import {
   reviewStorytellingCoverage,
   type StorytellingReviewRow,
 } from "@openfilm/exporters";
-import StorytellingReading from "./StorytellingReading.vue";
+import WorkspaceLoading from "./WorkspaceLoading.vue";
 import { api } from "../api";
 import { formatDuration } from "../i18n/format";
 
+// The narration tools are only needed after a review with spoken lines.
+const StorytellingReading = defineAsyncComponent({
+  loader: () => import("./StorytellingReading.vue"),
+  loadingComponent: WorkspaceLoading,
+  delay: 150,
+});
 const props = defineProps<{
   projectId: string;
   composition: Composition;
