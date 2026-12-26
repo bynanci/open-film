@@ -48,6 +48,7 @@ interface Editor {
   load: (offset?: number, recover?: boolean) => Promise<boolean>;
   loadPage: (offset: number) => Promise<boolean>;
   find: () => Promise<void>;
+  searchInsertedText: (event: Partial<InputEvent>) => void;
   seekMatch: (direction: number) => Promise<void>;
   command: (value: core.TranscriptCommand) => boolean;
 }
@@ -86,7 +87,7 @@ beforeAll(async () => {
   );
   editorFactory = await compile(
     source.match(/<script setup[^>]*>([\s\S]*?)<\/script>/)![1]!,
-    "return {state,query,caseSensitive,filter,visible,search,searchIsCurrent,searchBusy,matchIndex,currentMatch,selectedId,localError,load,loadPage,find,seekMatch,command};",
+    "return {state,query,caseSensitive,filter,visible,search,searchIsCurrent,searchBusy,matchIndex,currentMatch,selectedId,localError,load,loadPage,find,searchInsertedText,seekMatch,command};",
   );
 });
 afterEach(async () => {
@@ -251,6 +252,49 @@ async function lastOccurrence(editor: Editor) {
 }
 
 describe("actual transcript component with SQLite search pages", () => {
+  it("searches a complete insertion immediately and consumes the typing timer once", async () => {
+    const { editor, api } = await fixture(2);
+    api.transcriptSearch.mockClear();
+    for (const [inputType, data] of [
+      ["insertFromPaste", "first"],
+      ["insertFromDrop", "second"],
+      ["insertText", "alpha"],
+    ] as const) {
+      editor.query.value = data;
+      editor.searchInsertedText({ inputType, data });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(api.transcriptSearch).toHaveBeenCalledTimes(1);
+      expect(api.transcriptSearch.mock.calls[0]?.[1]).toBe(data);
+      await api.transcriptSearch.mock.results[0]!.value;
+      await vi.advanceTimersByTimeAsync(250);
+      expect(editor.searchIsCurrent.value).toBe(true);
+      expect(api.transcriptSearch).toHaveBeenCalledTimes(1);
+      api.transcriptSearch.mockClear();
+    }
+  });
+
+  it("preserves the single-key and composition debounce, including Vue's composition-end input", async () => {
+    const { editor, api } = await fixture(2);
+    api.transcriptSearch.mockClear();
+    editor.query.value = "🌏";
+    editor.searchInsertedText({ inputType: "insertText", data: "🌏" });
+    editor.searchInsertedText({
+      inputType: "insertText",
+      data: "拼音",
+      isComposing: true,
+    });
+    await vi.advanceTimersByTimeAsync(249);
+    expect(api.transcriptSearch).not.toHaveBeenCalled();
+    editor.query.value = "🌏拼音";
+    editor.searchInsertedText({});
+    await vi.advanceTimersByTimeAsync(249);
+    expect(api.transcriptSearch).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(api.transcriptSearch).toHaveBeenCalledTimes(1);
+    expect(api.transcriptSearch.mock.calls[0]?.[1]).toBe("🌏拼音");
+    await api.transcriptSearch.mock.results[0]!.value;
+  });
+
   it("forwards the caller's signal to the search fetch", async () => {
     const read = vi.fn(async (_url: string, _options?: RequestInit) =>
       Response.json({}),

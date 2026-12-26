@@ -135,6 +135,8 @@ const revisionOffset = ref(0);
 const revisionTotal = ref(0);
 const revisionSelection = ref("");
 const providers = shallowRef<IntelligenceProviders>();
+const historyOpen = ref(false);
+const transcriptionOpen = ref(false);
 // App owns the project-scoped snapshot and its guarded activity poll.
 const jobs = computed(() => props.jobs ?? []);
 const language = ref<"auto" | "zh" | "en" | "ja">("auto");
@@ -146,7 +148,6 @@ let polling: ReturnType<typeof setTimeout> | undefined;
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 let searchRead: AbortController | undefined;
 let searchGeneration = 0;
-let ancillaryGeneration = 0;
 let completedRefresh: Promise<void> | undefined;
 const searchContext = shallowRef<{
   query: string;
@@ -290,26 +291,61 @@ async function selectTool(value: "glossary" | "suggestions") {
     return;
   tool.value = value;
 }
-async function updateAncillary() {
-  const stamp = ++ancillaryGeneration;
-  const capturedRevisionOffset = revisionOffset.value;
-  const current = () =>
-    !disposed &&
-    stamp === ancillaryGeneration &&
-    capturedRevisionOffset === revisionOffset.value;
-  try {
-    const [providerState, revisionState] = await Promise.all([
-      api.intelligenceProviders(),
-      api.transcriptRevisions(props.asset.id, capturedRevisionOffset),
-    ]);
-    if (!current()) return;
-    providers.value = providerState;
-    revisions.value = revisionState.revisions;
-    revisionTotal.value = revisionState.total;
-    await refreshCompletedTranscriptions();
-  } catch (cause) {
-    if (current()) localError.value = cause;
+// Read each disclosure when opened, then keep it current on the regular poll.
+// Discard late results and errors after closing, changing source or paginating.
+function panelRefresh<T>(
+  visible: () => boolean,
+  read: () => Promise<T>,
+  publish: (value?: T) => void,
+) {
+  let generation = 0;
+  const active = () => ownsEditor() && visible();
+  async function refresh() {
+    if (!active()) return;
+    const stamp = ++generation;
+    const current = () => stamp === generation && active();
+    try {
+      const result = await read();
+      if (current()) publish(result);
+    } catch (cause) {
+      if (current()) localError.value = cause;
+    }
   }
+  watch(
+    active,
+    (open) => {
+      if (open) void refresh();
+      else {
+        generation++;
+        publish();
+      }
+    },
+    { flush: "sync" },
+  );
+  return refresh;
+}
+const refreshProviders = panelRefresh(
+  () => transcriptionOpen.value,
+  () => api.intelligenceProviders(),
+  (value) => {
+    providers.value = value;
+  },
+);
+const refreshRevisions = panelRefresh(
+  () => historyOpen.value && !!state.value?.document,
+  () => api.transcriptRevisions(transcriptAssetId, revisionOffset.value),
+  (value) => {
+    revisions.value = value?.revisions ?? [];
+    revisionTotal.value = value?.total ?? 0;
+  },
+);
+async function updateAncillary() {
+  // Job retries and draft reconciliation must run even with both panels closed.
+  await Promise.all([
+    refreshCompletedTranscriptions(),
+    refreshProviders(),
+    refreshRevisions(),
+  ]);
 }
 async function refreshCompletedTranscriptions() {
   if (disposed) return;
@@ -425,7 +461,7 @@ async function split(cursor = false) {
       splitTime: playhead.value,
     });
 }
-function ownsSearch() {
+function ownsEditor() {
   return (
     !disposed &&
     props.active &&
@@ -437,14 +473,27 @@ function stopSearch() {
   // The save queue has its own lifetime. Only cancel the read-only search.
   searchGeneration++;
   clearTimeout(searchTimer);
+  searchTimer = undefined;
   searchRead?.abort();
   searchRead = undefined;
   searchBusy.value = false;
 }
 function scheduleSearch() {
-  if (!ownsSearch() || !query.value) return;
+  if (!ownsEditor() || !query.value) return;
   searchBusy.value = true;
   searchTimer = setTimeout(() => void find(), 250);
+}
+function searchInsertedText(event: Event) {
+  // v-model has already scheduled the query. Keep its composition handling
+  // and the typing debounce, but consume a complete insertion immediately.
+  const { inputType, data, isComposing } = event as InputEvent;
+  if (searchTimer === undefined || isComposing) return;
+  if (
+    inputType === "insertFromPaste" ||
+    inputType === "insertFromDrop" ||
+    (inputType === "insertText" && data && Array.from(data).length > 1)
+  )
+    void find();
 }
 function readMatches(
   text: string,
@@ -469,7 +518,7 @@ function finishSearch(stamp: number) {
 }
 async function find() {
   stopSearch();
-  if (!ownsSearch()) return;
+  if (!ownsEditor()) return;
   const stamp = searchGeneration,
     requestedQuery = query.value,
     requestedCase = caseSensitive.value;
@@ -508,7 +557,7 @@ async function find() {
 }
 async function seekMatch(direction: number) {
   if (
-    !ownsSearch() ||
+    !ownsEditor() ||
     !searchIsCurrent.value ||
     searchBusy.value ||
     !searchContext.value
@@ -1088,6 +1137,7 @@ onBeforeUnmount(() => {
                   ref="searchInput"
                   v-model="query"
                   type="search"
+                  @input="searchInsertedText"
                   :placeholder="t('transcript.searchPlaceholder')"
                   maxlength="20000" /></label
               ><label class="editor-field"
@@ -1317,7 +1367,12 @@ onBeforeUnmount(() => {
                 {{ t("transcript.remember") }}
               </button>
             </div>
-            <details class="transcript-history">
+            <details
+              class="transcript-history"
+              @toggle="
+                historyOpen = ($event.currentTarget as HTMLDetailsElement).open
+              "
+            >
               <summary>{{ t("transcript.revision") }}</summary>
               <label class="editor-field"
                 >{{ t("transcript.revision")
@@ -1369,7 +1424,7 @@ onBeforeUnmount(() => {
                   :disabled="busy || revisionOffset === 0"
                   @click="
                     revisionOffset = Math.max(0, revisionOffset - 100);
-                    updateAncillary();
+                    refreshRevisions();
                   "
                 >
                   {{ t("transcript.previousPage") }}</button
@@ -1384,7 +1439,7 @@ onBeforeUnmount(() => {
                   :disabled="busy || revisionOffset + 100 >= revisionTotal"
                   @click="
                     revisionOffset += 100;
-                    updateAncillary();
+                    refreshRevisions();
                   "
                 >
                   {{ t("transcript.nextPage") }}
@@ -1399,7 +1454,14 @@ onBeforeUnmount(() => {
             <p>{{ t("transcript.transcribeHint") }}</p>
           </div>
           <p v-else role="status">{{ t("transcript.loading") }}</p>
-          <details class="transcript-transcribe" :open="!state?.document">
+          <details
+            class="transcript-transcribe"
+            :open="!state?.document && (!!state || status !== 'loading')"
+            @toggle="
+              transcriptionOpen = ($event.currentTarget as HTMLDetailsElement)
+                .open
+            "
+          >
             <summary>
               {{
                 t(
