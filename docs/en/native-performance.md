@@ -52,13 +52,13 @@ use `/` or escaped `\\`). Do not commit this file or personal paths.
 ```json
 {
   "candidateSha": "FULL_40_CHARACTER_GIT_SHA",
-  "label": "candidate-retained-1",
+  "label": "candidate-soak-1h",
   "environmentKind": "workstation",
   "executable": "/absolute/open-film/apps/desktop/src-tauri/target/release/openfilm-desktop",
   "serverScript": "/absolute/open-film/dist/server/index.mjs",
   "fixtureManifest": "/absolute/new-fixture/fixture-manifest.json",
   "project": "/absolute/new-fixture/benchmark.openfilm",
-  "outputDirectory": "/absolute/evidence/candidate-retained-1",
+  "outputDirectory": "/absolute/evidence/candidate-soak-1h",
   "durationSeconds": 3600,
   "intervalSeconds": 5,
   "startupTimeoutSeconds": 60,
@@ -67,6 +67,9 @@ use `/` or escaped `\\`). Do not commit this file or personal paths.
   "display": { "width": 1440, "height": 900, "scale": 1 }
 }
 ```
+
+The example measures the one-hour soak. For each short trial, change the
+label and output directory and set `durationSeconds` to 30.
 
 Close previous native apps/services first. Port 4310 must be free. The runner
 starts its own built Node service, waits for that process's readiness event and
@@ -178,19 +181,24 @@ Then run one hour per revision with the same declared action schedule:
 | 40–50   | Scroll both rail axes; preview the same source, stop playback; verify keyboard/undo/save/reopen as applicable. |
 | 50–60   | Return to the original selected clip, stop playback and idle for recovery.                                     |
 
-Record phase boundaries in another terminal:
+Run each command in another terminal at the matching minute of the one-hour
+collection. Use the active soak directory for that revision. Minute zero
+corresponds to the first UI-ready checkpoint observed by the runner.
 
 ```sh
-pnpm exec tsx scripts/native-benchmark/run.ts mark /absolute/evidence/candidate-retained-1 idle
-pnpm exec tsx scripts/native-benchmark/run.ts mark /absolute/evidence/candidate-retained-1 editing
-pnpm exec tsx scripts/native-benchmark/run.ts mark /absolute/evidence/candidate-retained-1 revisit
-pnpm exec tsx scripts/native-benchmark/run.ts mark /absolute/evidence/candidate-retained-1 idle-recovery
+# Minutes 0, 10, 20, 40 and 50, respectively
+pnpm exec tsx scripts/native-benchmark/run.ts mark /absolute/evidence/candidate-soak-1h idle
+pnpm exec tsx scripts/native-benchmark/run.ts mark /absolute/evidence/candidate-soak-1h editing
+pnpm exec tsx scripts/native-benchmark/run.ts mark /absolute/evidence/candidate-soak-1h revisit
+pnpm exec tsx scripts/native-benchmark/run.ts mark /absolute/evidence/candidate-soak-1h playback
+pnpm exec tsx scripts/native-benchmark/run.ts mark /absolute/evidence/candidate-soak-1h idle-recovery
 ```
 
-These are operator markers, not proof that the actions occurred. Keep action
-counts/observations alongside raw evidence. The runner does not mutate the film,
-force GC, automate arbitrary UI actions, kill the app on timeout or discard
-edits. Ctrl+C stops monitoring and records interruption. Close a live app
+The `playback` marker covers the 40–50 minute interaction block, including
+scrolling, preview, keyboard editing and save/reopen. These wall-clock markers
+record operator declarations. Keep actual action counts and observations alongside
+raw evidence. The runner does not mutate the film, force GC, automate arbitrary
+UI actions, kill the app on timeout or discard edits. Ctrl+C stops monitoring and records interruption. Close a live app
 normally afterward. The runner stays as a supervisor after collection, keeps
 the service available, then stops its own service when the native process exits.
 Repeated Ctrl+C during that wait still protects the app; do not kill the runner
@@ -274,6 +282,23 @@ whose collection starts before the first UI-ready checkpoint are labeled
 samples can be missed, and an app that reaches UI readiness before its first
 sample may have zero startup samples. The service is prestarted, so packaged
 startup and cold OS startup are not measured.
+
+The monotonic sampling clock starts with the first sample. Each subsequent
+deadline stays on that grid, so collection and file writes consume part of the
+interval. If work takes too long, the runner skips elapsed slots and resumes at
+the next deadline. A late wake-up records a single observation in the current slot.
+
+The optional `report.json` field `memoryCadence` describes the persisted
+`memory.jsonl` rows across startup and post-ready sampling. `targetIntervalMs`
+is the requested period. `observedIntervals` counts consecutive start-to-start
+gaps, one fewer than the sample count when rows exist. `minIntervalMs`,
+`meanIntervalMs` and `maxIntervalMs` summarize those gaps and appear only with
+at least two samples. `missedIntervals` counts empty slots between the first
+and last recorded start. It excludes unobserved time before or after that range.
+Check these numbers against the raw monotonic `elapsedMs` values and each
+sample's `collectionMs`. Keep older reports without this field distinct and use
+the same runner revision for comparisons.
+
 Linux collection brackets its memory reads with two process enumerations.
 Rooted membership, PID creation identity or parent changes make aggregates
 partial/unavailable with no value. New unrelated processes do not invalidate a

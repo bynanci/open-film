@@ -8,13 +8,15 @@ import {
   vi,
 } from "vitest";
 import {
+  createMemoryCadence,
   validateBenchmarkConfig,
   runNativeBenchmark,
   summarizeMemory,
   type BenchmarkConfig,
 } from "../../scripts/native-benchmark/run";
 import { getEventListeners } from "node:events";
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { promisify } from "node:util";
 import { createHash } from "node:crypto";
 import {
   copyFile,
@@ -261,6 +263,79 @@ const config = {
   display: { width: 1440, height: 900, scale: 1 },
 } as const;
 describe("native benchmark launch contract", () => {
+  it("anchors memory sampling to the first observation and skips elapsed slots without bursts", () => {
+    const cadence = createMemoryCadence(100);
+    expect(cadence.summary()).toEqual({
+      targetIntervalMs: 100,
+      observedIntervals: 0,
+      missedIntervals: 0,
+    });
+    cadence.record(350);
+    expect(cadence.summary()).not.toHaveProperty("meanIntervalMs");
+    expect(cadence.nextDueMs(397)).toBe(450);
+    cadence.record(457);
+    // A long collection/write passes 550. Neither wait until 717 nor
+    // immediately take a replacement sample at 617.
+    expect(cadence.nextDueMs(617)).toBe(650);
+    cadence.record(678);
+    expect(cadence.nextDueMs(750)).toBe(750);
+    cadence.record(754);
+    expect(cadence.summary()).toEqual({
+      targetIntervalMs: 100,
+      observedIntervals: 3,
+      missedIntervals: 1,
+      minIntervalMs: 76,
+      maxIntervalMs: 221,
+      meanIntervalMs: 404 / 3,
+    });
+    expect(() => cadence.record(700)).toThrow(/monotonic/iu);
+  });
+  it("counts late polling once and retains no synthetic catch-up samples", () => {
+    const cadence = createMemoryCadence(5000);
+    cadence.record(11);
+    expect(cadence.nextDueMs(20)).toBe(5011);
+    cadence.record(20040);
+    expect(cadence.nextDueMs(20045)).toBe(25011);
+    expect(cadence.summary()).toMatchObject({
+      missedIntervals: 3,
+      observedIntervals: 1,
+      meanIntervalMs: 20029,
+    });
+  });
+  it("records an operator playback marker and rejects unknown phases", async () => {
+    const root = await mkdtemp(join(tmpdir(), "openfilm-marker-"));
+    try {
+      await writeFile(
+        join(root, "manifest.json"),
+        JSON.stringify({ runId: "trial" }),
+      );
+      const mark = (phase: string) =>
+        promisify(execFile)(process.execPath, [
+          "--import",
+          "tsx",
+          "scripts/native-benchmark/run.ts",
+          "mark",
+          root,
+          phase,
+        ]);
+      await mark("playback");
+      await expect(mark("unobserved")).rejects.toThrow(/Usage:.*playback/u);
+      const lines = (
+        await readFile(join(root, "operator-markers.jsonl"), "utf8")
+      )
+        .trim()
+        .split("\n");
+      expect(lines).toHaveLength(1);
+      expect(JSON.parse(lines[0]!)).toEqual({
+        runId: "trial",
+        phase: "playback",
+        source: "operator",
+        unixMs: expect.any(Number),
+      });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
   it("removes only its scoped output listeners and preserves existing Writable handlers", async () => {
     const root = await mkdtemp(join(tmpdir(), "openfilm-output-ownership-"));
     try {
@@ -580,8 +655,26 @@ const startupPoll = setInterval(() => {
       )
         .trim()
         .split("\n")
-        .map((line) => JSON.parse(line) as { phase: "startup" | "post-ready" });
+        .map(
+          (line) =>
+            JSON.parse(line) as {
+              phase: "startup" | "post-ready";
+              elapsedMs: number;
+            },
+        );
       expect(result.samples).toBe(samples.length);
+      const gaps = samples
+        .slice(1)
+        .map((sample, index) => sample.elapsedMs - samples[index]!.elapsedMs);
+      expect(result.memoryCadence).toMatchObject({
+        targetIntervalMs: 100,
+        observedIntervals: gaps.length,
+        minIntervalMs: Math.min(...gaps),
+        maxIntervalMs: Math.max(...gaps),
+      });
+      expect(result.memoryCadence.meanIntervalMs).toBeCloseTo(
+        (samples.at(-1)!.elapsedMs - samples[0]!.elapsedMs) / gaps.length,
+      );
       expect(result.memoryByPhase.startup.samples).toBe(
         samples.filter((sample) => sample.phase === "startup").length,
       );

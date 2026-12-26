@@ -262,6 +262,65 @@ interface MemorySample {
   roots: ProcessMemorySnapshot[];
   combined: ReturnType<typeof mergeMemorySnapshots>;
 }
+
+/** Start-to-start timing for persisted rows only. Retain no unbounded series. */
+export function createMemoryCadence(targetIntervalMs: number) {
+  if (!Number.isFinite(targetIntervalMs) || targetIntervalMs <= 0)
+    throw new Error("Memory sampling requires a positive interval.");
+  let first: number | undefined;
+  let last: number | undefined;
+  let slot = -1;
+  let observedIntervals = 0;
+  let minIntervalMs = Infinity;
+  let maxIntervalMs = 0;
+  return {
+    record(elapsedMs: number) {
+      if (
+        !Number.isFinite(elapsedMs) ||
+        elapsedMs < 0 ||
+        (last !== undefined && elapsedMs <= last)
+      )
+        throw new Error("Sample starts must be monotonic.");
+      first ??= elapsedMs;
+      if (last !== undefined) {
+        const interval = elapsedMs - last;
+        minIntervalMs = Math.min(minIntervalMs, interval);
+        maxIntervalMs = Math.max(maxIntervalMs, interval);
+        observedIntervals++;
+      }
+      last = elapsedMs;
+      // A delayed wake-up contributes one real sample in the latest slot.
+      slot = Math.max(
+        slot + 1,
+        Math.floor((elapsedMs - first) / targetIntervalMs),
+      );
+    },
+    nextDueMs(afterWriteMs: number) {
+      if (first === undefined) return 0;
+      // Skip deadlines passed during collection and writes. Never add that
+      // work to the requested period, or issue a burst of catch-up samples.
+      const next = Math.max(
+        slot + 1,
+        Math.ceil((afterWriteMs - first) / targetIntervalMs),
+      );
+      return first + next * targetIntervalMs;
+    },
+    summary() {
+      return {
+        targetIntervalMs,
+        observedIntervals,
+        missedIntervals: Math.max(0, slot - observedIntervals),
+        ...(observedIntervals && last !== undefined && first !== undefined
+          ? {
+              minIntervalMs,
+              maxIntervalMs,
+              meanIntervalMs: (last - first) / observedIntervals,
+            }
+          : {}),
+      };
+    },
+  };
+}
 type MemoryMetric = "rssBytes" | "privateBytes" | "pssBytes";
 interface MemoryMetricSummary {
   completeSamples: number;
@@ -399,6 +458,7 @@ export async function runNativeBenchmark(
   let firstCheckpointObservedMs: number | undefined;
   let events: NativeEvent[] = [];
   const memory = createMemorySummaryAccumulator();
+  const memoryCadence = createMemoryCadence(config.intervalSeconds * 1000);
   const startupMemory = createMemorySummaryAccumulator();
   const postReadyMemory = createMemorySummaryAccumulator();
   const expectedIdentities = new Map<number, string>();
@@ -435,6 +495,7 @@ export async function runNativeBenchmark(
       projectEditRequired: !!config.project,
     },
     memory: memory.metrics,
+    memoryCadence: memoryCadence.summary(),
     memoryByPhase: {
       startup: {
         samples: startupMemory.samples,
@@ -606,6 +667,7 @@ export async function runNativeBenchmark(
           join(directory, "memory.jsonl"),
           JSON.stringify(sample) + "\n",
         );
+        memoryCadence.record(sample.elapsedMs);
         addMemorySample(memory, sample);
         addMemorySample(
           phase === "startup" ? startupMemory : postReadyMemory,
@@ -615,8 +677,7 @@ export async function runNativeBenchmark(
           join(directory, "report.json"),
           JSON.stringify(report(), null, 2) + "\n",
         );
-        nextSampleMs =
-          performance.now() - start + config.intervalSeconds * 1000;
+        nextSampleMs = memoryCadence.nextDueMs(performance.now() - start);
       }
       // Evidence writes also yield to child exit/cancellation events.
       if (!childrenLive() || stopped) break;
@@ -641,11 +702,9 @@ export async function runNativeBenchmark(
             : "completed";
         break;
       }
-      await delay(
-        firstCheckpointObservedMs === undefined
-          ? 50
-          : Math.min(1000, config.intervalSeconds * 1000),
-      );
+      const pollMs = firstCheckpointObservedMs === undefined ? 50 : 1000;
+      const untilSample = nextSampleMs - (performance.now() - start);
+      await delay(Math.max(1, Math.min(pollMs, Math.ceil(untilSample))));
     }
     if (stopped) status = "interrupted";
   } catch (error) {
@@ -850,11 +909,18 @@ export async function runNativeBenchmark(
   return finalReport;
 }
 
+const operatorPhases = [
+  "idle",
+  "editing",
+  "revisit",
+  "playback",
+  "idle-recovery",
+];
 async function main(argv: string[]) {
   if (
     argv[0] === "mark" &&
     argv.length === 3 &&
-    ["idle", "editing", "revisit", "idle-recovery"].includes(argv[2]!)
+    operatorPhases.includes(argv[2]!)
   ) {
     const directory = resolve(argv[1]!);
     const manifest = JSON.parse(
@@ -873,7 +939,7 @@ async function main(argv: string[]) {
   }
   if (argv.length !== 1)
     throw new Error(
-      "Usage: native-benchmark <config.json> | mark <evidence-directory> idle|editing|revisit|idle-recovery",
+      `Usage: native-benchmark <config.json> | mark <evidence-directory> ${operatorPhases.join("|")}`,
     );
   const result = await runNativeBenchmark(
     validateBenchmarkConfig(

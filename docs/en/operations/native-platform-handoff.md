@@ -350,7 +350,7 @@ actual process exit. `collection-stopped` is provisional. Keep raw failures and
 Use the existing one-hour schedule: 0–10 minutes Edit/idle, 10–20 200 selections,
 20–40 20 Library→Story→Edit visits, 40–50 scroll/preview/keyboard/undo/save/reopen,
 50–60 original selection/idle recovery. In a second terminal use the existing
-`run.ts mark <actual-output-directory> idle|editing|revisit|idle-recovery` at phase
+`run.ts mark <actual-output-directory> idle|editing|revisit|playback|idle-recovery` at phase
 boundaries and keep action counts/screenshots. Keep `manifest.json`,
 `report.json`, `memory.jsonl`, `native-events.jsonl`, phase and lifecycle files,
 runtime project copy and stdout/stderr. Inspect per-process membership and
