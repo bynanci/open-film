@@ -317,10 +317,10 @@ async function handleNavigateStoryFromPipeline(
 }
 
 async function handleNavigateTimelineFromPipeline(
-  _clipId?: string,
-  _time?: number,
+  clipId?: string,
+  time?: number,
 ) {
-  await setWorkspace("edit");
+  await openTimelineTarget({ clipId, time });
 }
 const workspaceInfo = ref<Awaited<ReturnType<typeof api.workspace>> | null>(
   null,
@@ -845,15 +845,62 @@ async function retryGraphBeatSave() {
       .querySelector<HTMLInputElement>(".inspector-palette input")
       ?.focus();
 }
-async function handleNavigateTimeline(beatId: string) {
-  if (!activeComposition.value) return;
-  const clip = activeComposition.value.tracks
-    .flatMap((t) => t.clips)
-    .find((c) => c.beatId === beatId);
-  await changeTab("edit");
-  if (clip) {
-    timelineEditor.value?.navigateToTime(clip.timelineStart);
+let timelineNavigation = 0;
+async function openTimelineTarget(target: {
+  beatId?: string;
+  clipId?: string;
+  time?: number;
+}) {
+  const serial = ++timelineNavigation;
+  const generation = projectGeneration.value;
+  const key = editorStorageKey.value;
+  const current = () =>
+    serial === timelineNavigation &&
+    generation === projectGeneration.value &&
+    editorStorageKey.value === key &&
+    tab.value === "edit" &&
+    editorMountRequested.value;
+  if (tab.value !== "edit") await changeTab("edit");
+  if (
+    !key ||
+    !current() ||
+    (!target.beatId && !target.clipId && target.time === undefined)
+  )
+    return;
+  // A first visit is lazy. Wait for the authoritative load instead of
+  // dropping the click or issuing a second editor read.
+  const ready = editorReadyPromise;
+  if (!editorFlushReady.value) {
+    await loadTimelineEditor();
+    if (!(await ready)) return;
   }
+  await nextTick();
+  if (!current() || !editorFlushReady.value) return;
+  const composition = activeComposition.value;
+  if (!composition) return;
+  let clip;
+  if (target.beatId || target.clipId) {
+    for (const track of composition.tracks) {
+      if (
+        (track.type !== "video" && track.type !== "overlay") ||
+        track.visible === false
+      )
+        continue;
+      clip = track.clips.find((item) =>
+        target.clipId
+          ? item.id === target.clipId
+          : item.beatId === target.beatId,
+      );
+      if (clip) break;
+    }
+    if (!clip) return;
+  }
+  const time = target.time ?? clip?.timelineStart;
+  if (time !== undefined)
+    await timelineEditor.value?.navigateToTime(time, clip?.id);
+}
+async function handleNavigateTimeline(beatId: string) {
+  if (activeComposition.value) await openTimelineTarget({ beatId });
 }
 const activeCompositionId = ref("");
 const activeComposition = computed(

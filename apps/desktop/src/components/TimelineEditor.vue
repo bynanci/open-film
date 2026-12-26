@@ -3025,7 +3025,10 @@ function configurePlayer() {
     evaluateAudioGain(clip.audioAutomation, 0, clip.timelineDuration);
 }
 
-async function navigateToTime(time: number): Promise<boolean> {
+async function navigateToTime(
+  time: number,
+  preferredClipId?: string,
+): Promise<boolean> {
   const projectId = props.projectId;
   const compositionId = props.compositionId;
   if (!Number.isFinite(time) || time < 0 || !(await flush())) return false;
@@ -3037,11 +3040,17 @@ async function navigateToTime(time: number): Promise<boolean> {
     .filter((track) => track.type === "video" || track.type === "overlay")
     .sort((a, b) => Number(isPictureOverlay(a)) - Number(isPictureOverlay(b)))
     .flatMap((track) => track.clips);
-  const coveringClip = visualClips.find(
-    (item) =>
-      time >= item.timelineStart &&
-      time < item.timelineStart + item.timelineDuration,
-  );
+  const preferred = preferredClipId
+    ? visualClips.find((item) => item.id === preferredClipId)
+    : undefined;
+  if (preferredClipId && (!preferred || !props.active)) return false;
+  const coveringClip =
+    preferred ??
+    visualClips.find(
+      (item) =>
+        time >= item.timelineStart &&
+        time < item.timelineStart + item.timelineDuration,
+    );
   if (!coveringClip && composition.graphicScenes?.length)
     return previewGraphicAtTime(time);
   if (!visualClips.length) return false;

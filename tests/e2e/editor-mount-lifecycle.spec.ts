@@ -58,7 +58,11 @@ test.afterAll(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-async function prepareProject(name: string, withOtherComposition = false) {
+async function prepareProject(
+  name: string,
+  withOtherComposition = false,
+  splitBeats = false,
+) {
   const path = join(root, `${name}.openfilm`);
   const app = await OpenFilmApplication.create(path, name);
   const id = app.project.id;
@@ -110,6 +114,17 @@ async function prepareProject(name: string, withOtherComposition = false) {
         },
       ],
     });
+    if (splitBeats) {
+      const beats = app.project.stories[0]!.beats;
+      beats[0]!.targetDuration = 4;
+      beats.push({
+        id: "arrival",
+        title: "The arrival",
+        targetDuration: 4,
+        candidateAssetIds: ["asset-1"],
+      });
+      app.project.timelines[0]!.tracks[0]!.clips[1]!.beatId = "arrival";
+    }
     if (withOtherComposition) {
       const other = structuredClone(app.project.timelines[0]!);
       other.id = "other-cut";
@@ -207,6 +222,54 @@ test("defers an untouched editor, then retains selection and history across work
     (await readEditor(request)).composition.tracks[0]!.clips[1]!
       .timelineDuration,
   ).toBe(4);
+});
+
+test("a first Storyboard jump waits for the editor and selects the linked shot with a single read", async ({
+  page,
+  request,
+}) => {
+  const project = await prepareProject("Storyboard jump", false, true);
+  await open(request, project.path);
+  const reads = editorRequests(page);
+  await page.goto("/");
+  await libraryReady(page);
+  await navigate(page, "story");
+  await page.locator("#story-tab-storyboard").click();
+  const jump = page
+    .getByTestId("storyboard-card-arrival")
+    .locator(".timeline-link-btn");
+  await expect(jump).toBeEnabled();
+  expect(reads).toHaveLength(0);
+  const contents = await readFile(join(project.path, "project.json"));
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    "**/compositions/" + compositionId + "/editor",
+    async (route) => {
+      await gate;
+      await route.continue();
+    },
+  );
+  try {
+    await jump.click();
+    await expect.poll(() => reads.length, { timeout: 30000 }).toBe(1);
+    await expect(page.locator("#clip-clip-1")).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await expect(page.locator(".editor-save-state")).toHaveText("Saved");
+  await expect(page.locator("#clip-clip-1")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.locator("#clip-clip-0")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  expect(reads).toHaveLength(1);
+  expect(await readFile(join(project.path, "project.json"))).toEqual(contents);
 });
 
 test("opens Fit review from Library on the first lazy Edit mount", async ({
