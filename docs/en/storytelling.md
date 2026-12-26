@@ -8,11 +8,11 @@ Which story beats have a clear source shot in the saved cut? OpenFilm can export
 2. Check each beat in order. For a montage, use the timeline position and source range to choose one representative shot. Choose **Open beat** to return to its outline entry. Unresolved beats include a reason and can stay in the download.
 3. Choose **Download coverage JSON** to save `storytelling-coverage.json`. The selection only applies to this review. Closing the panel, leaving the workspace or starting another review clears it. A changed edit requires a new review.
 
-**Review the text before sharing.** Beat titles and any intent text leave the project in the JSON alongside timing information. The document uses aliases such as `unit-1` and `video-1` that apply only to this snapshot. It omits source URIs and media. People and places you mention in the text can still be identifiable.
+**Review the text before sharing.** Each row shows the title and any intent text that will appear in the JSON alongside timing information. The document uses aliases such as `unit-1` and `video-1` that apply only to this snapshot. It omits source URIs and media. People and places you mention in the text can still be identifiable.
 
 ## Understand a missing shot
 
-OpenFilm automatically maps a beat with a single visible primary video clip explicitly linked by `beatId`. The clip must run at 1× speed and have valid timeline and source ranges with a known source duration. A one-second clip starting 0.5 seconds into a source maps to 0.5–1.5 seconds in that source, wherever it sits on the timeline.
+Coverage checks all visible video tracks except overlays. OpenFilm automatically maps a beat with a single eligible clip explicitly linked by `beatId` and no other visible picture links. The clip must run at 1× speed and have valid timeline and source ranges with a known source duration. A one-second clip starting 0.5 seconds into a source maps to 0.5–1.5 seconds in that source, wherever it sits on the timeline.
 
 When several shots are linked, the beat stays `unresolved` until you choose a valid one. The CLI leaves that choice open. A linked overlay blocks the whole beat. Stills, speed changes, inconsistent trims and clips with `coverage`, `layout` or `motion` cannot serve as the representative video. Check track visibility, links and trim points. A choice never changes the cut.
 
@@ -22,7 +22,7 @@ If preparation fails, check for 1–512 beats with unique IDs and nonempty title
 
 Write narration in the beat editor and save the cut. In the coverage panel choose **Rehearse narration and get a cue sheet**. Only beats with saved narration appear. Choose **Start read**, read the line aloud and choose **Finish read**. The stopwatch shows how much picture time remains or how far you ran over. It uses no microphone. Moving to another line clears the reading.
 
-For example, a three-second read against a two-second shot runs one second over. Shorten the line or adjust the edit yourself. Picture windows are estimates from contiguous clips on the primary video track. A missing, disjoint or overlapping window stays unknown. You can still time the line.
+For example, a three-second read against a two-second shot runs one second over. Shorten the line or adjust the edit yourself. Rehearsal estimates picture windows from contiguous clips on the primary video track only. If that track is hidden, the window stays unknown even if another track provides a representative shot. A missing, disjoint or overlapping window stays unknown. You can still time the line.
 
 Download **both** the script and cue sheet from the same review. The separate script contains the original narration, including any names you used. Check it before sharing. The cue sheet references the script and carries the estimated windows. Neither file contains footage, visual directions or rehearsal results. The video coverage JSON continues to omit narration.
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { Composition, Story } from "@openfilm/core";
 import type { StorytellingCoverageDocument } from "./storytelling.js";
+import { safeStorytellingText } from "./storytelling-text.js";
 
 /** Local review only. Never serialize the parent object as a handoff file. */
 export interface StorytellingNarrationRow {
@@ -71,13 +72,7 @@ function narrationRows(story: Story): StorytellingNarrationRow[] {
     const text = beat.script?.narration;
     if (text === undefined || (typeof text === "string" && !text.trim()))
       continue;
-    if (
-      typeof text !== "string" ||
-      text.length > 16384 ||
-      [...text].length > 8192 ||
-      /[\uD800-\uDFFF]|\\|\/\S|\b(?:file|https?|data|mailto):/iu.test(text) ||
-      /\p{Cc}/u.test(text.replace(/[\r\n\t]/gu, ""))
-    )
+    if (typeof text !== "string" || !safeStorytellingText(text))
       throw new Error(
         "Storytelling narration exceeds its text limit or contains unsafe content.",
       );

@@ -195,7 +195,7 @@ async function run(
           :data-testid="row.reason ? 'storytelling-unresolved' : undefined"
         >
           <div class="beat">
-            <strong>{{ row.title }}</strong>
+            <strong dir="auto">{{ row.title }}</strong>
             <button
               type="button"
               class="go"
@@ -208,6 +208,7 @@ async function run(
               {{ t("storytelling.openBeat") }}
             </button>
           </div>
+          <p v-if="row.intent" class="intent" dir="auto">{{ row.intent }}</p>
           <p v-if="row.reason">{{ t(`storytelling.gap.${row.reason}`) }}</p>
           <select
             v-if="row.reason === 'choose' || review.choices.has(row.beatId)"
@@ -299,6 +300,10 @@ ol {
 }
 .beat {
   justify-content: space-between;
+}
+.beat strong,
+.intent {
+  white-space: pre-wrap;
 }
 button,
 select {

@@ -49,6 +49,45 @@ function fixture() {
 }
 
 describe("Storytelling N-10 video coverage", () => {
+  it.each([
+    "Contact MAILTO:private@example.org",
+    "Attachment DaTa:,private",
+    "private\u001b[31m",
+    "private\u0000",
+    "private/record",
+  ])(
+    "rejects unsafe titles and intent without echoing their contents %#",
+    (value) => {
+      for (const field of ["title", "intent"] as const) {
+        const { story, composition, asset } = fixture();
+        story.beats[0]![field] = value;
+        const review = () =>
+          reviewStorytellingCoverage(story, composition, [asset]);
+        expect(review).toThrow(/unsafe/iu);
+        expect(review).not.toThrow(/private/iu);
+      }
+    },
+  );
+
+  it("previews exactly the title and intent sent to both coverage fields", () => {
+    const { story, composition, asset } = fixture();
+    story.beats[0]!.intent = "  場景\n下一行\t🎥  ";
+    story.beats[1]!.intent = " \n ";
+    const { rows, document } = reviewStorytellingCoverage(story, composition, [
+      asset,
+    ]);
+    expect(rows[0]!.intent).toBe(story.beats[0]!.intent);
+    expect(rows[1]!.intent).toBeUndefined();
+    const preview = rows.map(({ title, intent }) =>
+      intent ? [title, intent].join("\n") : title,
+    );
+    const narrative = document.narrative_document;
+    expect(narrative.units.map((unit) => unit.text)).toEqual(preview);
+    expect(narrative.variants[0].beats.map((beat) => beat.text)).toEqual(
+      preview,
+    );
+  });
+
   it("keeps every authored beat, hides source identities and never guesses from asset selection", () => {
     const input = fixture();
     const original = structuredClone(input);
