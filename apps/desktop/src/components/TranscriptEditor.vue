@@ -53,6 +53,8 @@ const emit = defineEmits<{
   recoverAnalysis: [job: Job, input: AnalysisRecoveryInput];
 }>();
 const { t } = useI18n();
+const transcriptProjectId = props.projectId;
+const transcriptAssetId = props.asset.id;
 const {
   state,
   status,
@@ -69,7 +71,9 @@ const {
   downloadDraft,
   restore: restoreTranscript,
   reconcile,
-} = useTranscriptEditor(props.projectId, props.asset.id, () => emit("changed"));
+} = useTranscriptEditor(transcriptProjectId, transcriptAssetId, () =>
+  emit("changed"),
+);
 const root = ref<HTMLElement | null>(null);
 const player = ref<HTMLMediaElement | null>(null);
 const textarea = ref<HTMLTextAreaElement | null>(null);
@@ -140,6 +144,7 @@ const discardConfirmation = ref(false);
 const pending = ref(false);
 let polling: ReturnType<typeof setTimeout> | undefined;
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
+let searchRead: AbortController | undefined;
 let searchGeneration = 0;
 let ancillaryGeneration = 0;
 const observedCompletedTranscriptions = new Set<string>();
@@ -343,8 +348,12 @@ function seek(value: number) {
   );
   playhead.value = player.value.currentTime;
 }
-async function select(segment: TranscriptSegment, edit = false) {
-  if (!(await flushTranscript())) return;
+async function select(
+  segment: TranscriptSegment,
+  edit = false,
+  current?: () => boolean,
+) {
+  if (!(await flushTranscript()) || (current && !current())) return;
   selectedId.value = segment.id;
   text.value = segment.text;
   editing.value = edit;
@@ -409,29 +418,65 @@ async function split(cursor = false) {
       splitTime: playhead.value,
     });
 }
-async function find() {
+function ownsSearch() {
+  return (
+    !disposed &&
+    props.active &&
+    props.projectId === transcriptProjectId &&
+    props.asset.id === transcriptAssetId
+  );
+}
+function stopSearch() {
+  // The save queue has its own lifetime. Only cancel the read-only search.
+  searchGeneration++;
   clearTimeout(searchTimer);
-  const stamp = ++searchGeneration,
+  searchRead?.abort();
+  searchRead = undefined;
+  searchBusy.value = false;
+}
+function scheduleSearch() {
+  if (!ownsSearch() || !query.value) return;
+  searchBusy.value = true;
+  searchTimer = setTimeout(() => void find(), 250);
+}
+function readMatches(
+  text: string,
+  sensitive: boolean,
+  offset: number,
+  limit: number,
+) {
+  searchRead = new AbortController();
+  return api.transcriptSearch(
+    transcriptAssetId,
+    text,
+    sensitive,
+    offset,
+    limit,
+    searchRead.signal,
+  );
+}
+function finishSearch(stamp: number) {
+  if (stamp !== searchGeneration) return;
+  searchRead = undefined;
+  searchBusy.value = false;
+}
+async function find() {
+  stopSearch();
+  if (!ownsSearch()) return;
+  const stamp = searchGeneration,
     requestedQuery = query.value,
     requestedCase = caseSensitive.value;
   if (!requestedQuery) {
     searchContext.value = undefined;
     search.value = undefined;
     matchIndex.value = 0;
-    searchBusy.value = false;
     return;
   }
-  if (!(await flushTranscript()) || stamp !== searchGeneration) return;
-  const revision = state.value?.revision;
   searchBusy.value = true;
   try {
-    const found = await api.transcriptSearch(
-      props.asset.id,
-      requestedQuery,
-      requestedCase,
-      0,
-      100,
-    );
+    if (!(await flushTranscript()) || stamp !== searchGeneration) return;
+    const revision = state.value?.revision;
+    const found = await readMatches(requestedQuery, requestedCase, 0, 100);
     if (
       disposed ||
       stamp !== searchGeneration ||
@@ -451,11 +496,16 @@ async function find() {
   } catch (cause) {
     if (stamp === searchGeneration) localError.value = cause;
   } finally {
-    if (stamp === searchGeneration) searchBusy.value = false;
+    finishSearch(stamp);
   }
 }
 async function seekMatch(direction: number) {
-  if (!searchIsCurrent.value || searchBusy.value || !searchContext.value)
+  if (
+    !ownsSearch() ||
+    !searchIsCurrent.value ||
+    searchBusy.value ||
+    !searchContext.value
+  )
     return;
   const stamp = searchGeneration,
     context = { ...searchContext.value };
@@ -476,8 +526,7 @@ async function seekMatch(direction: number) {
           : Math.floor(Math.max(0, found.totalSegments - 1) / found.limit) *
             found.limit;
       if (offset !== found.offset)
-        found = await api.transcriptSearch(
-          props.asset.id,
+        found = await readMatches(
           context.query,
           context.caseSensitive,
           offset,
@@ -492,8 +541,7 @@ async function seekMatch(direction: number) {
           ? found.offset + found.limit
           : 0;
       if (offset !== found.offset)
-        found = await api.transcriptSearch(
-          props.asset.id,
+        found = await readMatches(
           context.query,
           context.caseSensitive,
           offset,
@@ -520,11 +568,11 @@ async function seekMatch(direction: number) {
     const segment = state.value?.document?.segments.find(
       (item) => item.id === match.segmentId,
     );
-    if (segment && current()) await select(segment);
+    if (segment && current()) await select(segment, false, current);
   } catch (cause) {
     if (current()) localError.value = cause;
   } finally {
-    if (stamp === searchGeneration) searchBusy.value = false;
+    finishSearch(stamp);
   }
 }
 async function replace(all: boolean) {
@@ -811,15 +859,19 @@ function keyboard(event: KeyboardEvent) {
   }
 }
 watch(
-  [query, caseSensitive, () => state.value?.revision],
+  [
+    query,
+    caseSensitive,
+    () => state.value?.revision,
+    sourceKey,
+    () => props.projectId,
+  ],
   () => {
-    searchGeneration++;
+    stopSearch();
     searchContext.value = undefined;
     search.value = undefined;
     matchIndex.value = 0;
-    searchBusy.value = !!query.value;
-    clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => void find(), 250);
+    scheduleSearch();
   },
   { flush: "sync" },
 );
@@ -858,8 +910,12 @@ watch([jobs, status], () => void refreshCompletedTranscriptions());
 watch(
   () => props.active,
   (active) => {
-    if (!active) player.value?.pause();
+    if (!active) {
+      stopSearch();
+      player.value?.pause();
+    } else if (!searchIsCurrent.value) scheduleSearch();
   },
+  { flush: "sync" },
 );
 onMounted(() => {
   window.addEventListener("keydown", keyboard);
@@ -868,7 +924,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   disposed = true;
   clearTimeout(polling);
-  clearTimeout(searchTimer);
+  stopSearch();
   window.removeEventListener("keydown", keyboard);
   player.value?.pause();
 });

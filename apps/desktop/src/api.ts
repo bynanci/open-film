@@ -1233,9 +1233,11 @@ export const api = {
     caseSensitive = false,
     offset = 0,
     limit = 100,
+    signal?: AbortSignal,
   ) =>
     request<TranscriptSearchState>(
       `/assets/${encodeURIComponent(assetId)}/transcript/search?${new URLSearchParams({ query, caseSensitive: String(caseSensitive), offset: String(offset), limit: String(limit) })}`,
+      { signal },
     ),
   transcriptRevisions: (assetId: string, offset = 0, limit = 100) =>
     request<{

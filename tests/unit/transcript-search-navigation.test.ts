@@ -9,6 +9,7 @@ import * as core from "@openfilm/core";
 import { OpenFilmApplication } from "@openfilm/application";
 import { hashFile } from "@openfilm/media";
 import {
+  api as desktopApi,
   ApiError,
   type TranscriptEditorState,
   type TranscriptSearchState,
@@ -19,6 +20,7 @@ const requireDesktop = createRequire(
 );
 const vue = requireDesktop("vue") as Record<string, unknown> & {
   nextTick: () => Promise<void>;
+  reactive: <T extends object>(value: T) => T;
   effectScope: () => {
     run: <T>(callback: () => T) => T | undefined;
     stop: () => void;
@@ -174,6 +176,7 @@ async function fixture(count = 101, textAt?: (index: number) => string) {
         caseSensitive = false,
         offset = 0,
         limit = 100,
+        _signal?: AbortSignal,
       ) =>
         app.transcriptEditor.search(assetId, {
           query,
@@ -189,9 +192,13 @@ async function fixture(count = 101, textAt?: (index: number) => string) {
       ) => app.transcriptEditor.edit(assetId, input),
     ),
   };
+  const unmountCallbacks: (() => void)[] = [];
+  const unmount = () => {
+    for (const callback of unmountCallbacks.splice(0).reverse()) callback();
+  };
   const lifecycle = {
     onMounted: () => {},
-    onBeforeUnmount: (callback: () => void) => cleanup.push(callback),
+    onBeforeUnmount: (callback: () => void) => unmountCallbacks.push(callback),
   };
   const dependencies = {
     ...vue,
@@ -213,20 +220,22 @@ async function fixture(count = 101, textAt?: (index: number) => string) {
   };
   const scope = vue.effectScope();
   cleanup.push(() => scope.stop());
+  cleanup.push(unmount);
   const queue = queueFactory(dependencies) as {
     useTranscriptEditor: (...args: unknown[]) => Record<string, unknown>;
   };
+  const props = vue.reactive({
+    projectId: app.project.id,
+    asset,
+    active: true,
+    jobs: [],
+    clips: [],
+  });
   const editor = scope.run(() =>
     editorFactory({
       ...dependencies,
       useTranscriptEditor: queue.useTranscriptEditor,
-      defineProps: () => ({
-        projectId: app.project.id,
-        asset,
-        active: true,
-        jobs: [],
-        clips: [],
-      }),
+      defineProps: () => props,
     }),
   )!;
   await editor.load();
@@ -234,7 +243,7 @@ async function fixture(count = 101, textAt?: (index: number) => string) {
   await vue.nextTick();
   await editor.find();
   await vue.nextTick();
-  return { app, api, editor };
+  return { app, api, editor, props, unmount };
 }
 async function lastOccurrence(editor: Editor) {
   const count = editor.search.value!.totalMatches;
@@ -242,6 +251,114 @@ async function lastOccurrence(editor: Editor) {
 }
 
 describe("actual transcript component with SQLite search pages", () => {
+  it("forwards the caller's signal to the search fetch", async () => {
+    const read = vi.fn(async (_url: string, _options?: RequestInit) =>
+      Response.json({}),
+    );
+    vi.stubGlobal("fetch", read);
+    const controller = new AbortController();
+    await desktopApi.transcriptSearch(
+      "sample",
+      "hello",
+      true,
+      100,
+      50,
+      controller.signal,
+    );
+    expect(read.mock.calls[0]?.[1]?.signal).toBe(controller.signal);
+    expect(read.mock.calls[0]?.[0]).toContain("offset=100&limit=50");
+  });
+
+  it.each(["query", "hidden", "project", "asset", "unmount"] as const)(
+    "cancels a pending search on %s and ignores its late rejection",
+    async (change) => {
+      const { api, editor, props, unmount } = await fixture(2);
+      const started = deferred(),
+        gate = deferred();
+      api.transcriptSearch.mockClear();
+      api.transcriptSearch.mockImplementationOnce(async () => {
+        started.resolve();
+        await gate.promise;
+        throw new Error("discarded request");
+      });
+      editor.query.value = "first";
+      const reading = editor.find();
+      await started.promise;
+      const signal = api.transcriptSearch.mock.calls[0]?.[5];
+      if (change === "query") editor.query.value = "last";
+      if (change === "hidden") props.active = false;
+      if (change === "project") props.projectId = "another-project";
+      if (change === "asset")
+        props.asset = { ...props.asset, id: "another-source" };
+      if (change === "unmount") unmount();
+      gate.resolve();
+      await reading;
+      expect(signal?.aborted).toBe(true);
+      expect(editor.localError.value).toBeNull();
+      expect(editor.search.value).toBeUndefined();
+      if (change === "unmount" || change === "project" || change === "asset") {
+        await vi.advanceTimersByTimeAsync(500);
+        expect(api.transcriptSearch).toHaveBeenCalledOnce();
+        return;
+      }
+      if (change === "hidden") {
+        editor.query.value = "last";
+        await vi.advanceTimersByTimeAsync(500);
+        expect(api.transcriptSearch).toHaveBeenCalledOnce();
+        props.active = true;
+      }
+      await vi.advanceTimersByTimeAsync(250);
+      await api.transcriptSearch.mock.results.at(-1)!.value;
+      await vue.nextTick();
+      expect(api.transcriptSearch).toHaveBeenCalledTimes(2);
+      expect(editor.currentMatch.value?.segmentId).toBe("segment-1");
+      expect(editor.searchBusy.value).toBe(false);
+    },
+  );
+
+  it("preserves a settled occurrence across hide and return without reading it again", async () => {
+    const { editor, api, props } = await fixture(2);
+    await editor.seekMatch(1);
+    const hit = editor.currentMatch.value;
+    api.transcriptSearch.mockClear();
+    props.active = false;
+    await vue.nextTick();
+    props.active = true;
+    await vi.advanceTimersByTimeAsync(500);
+    expect(editor.currentMatch.value).toEqual(hit);
+    expect(api.transcriptSearch).not.toHaveBeenCalled();
+  });
+
+  it("does not select a superseded occurrence after the save check yields", async () => {
+    const { editor } = await fixture(2);
+    await editor.seekMatch(1);
+    expect(editor.selectedId.value).toBe("segment-0");
+    const pending = editor.seekMatch(1);
+    editor.query.value = "first";
+    await pending;
+    expect(editor.selectedId.value).toBe("segment-0");
+  });
+
+  it("releases the search indicator if saving a pending edit fails", async () => {
+    const { editor, api } = await fixture(2);
+    api.transcriptSearch.mockClear();
+    api.editTranscript.mockRejectedValueOnce(new Error("save failed"));
+    expect(
+      editor.command({
+        type: "replace-text",
+        segmentId: "segment-0",
+        text: "unsaved text",
+      }),
+    ).toBe(true);
+    editor.query.value = "last";
+    await editor.find();
+    expect(editor.searchBusy.value).toBe(false);
+    expect(editor.state.value?.document?.segments[0]?.text).toBe(
+      "unsaved text",
+    );
+    expect(api.transcriptSearch).not.toHaveBeenCalled();
+  });
+
   it("filtered transcript pages use their loaded text while retaining the global occurrence cursor", async () => {
     const { api, editor } = await fixture(200);
     editor.filter.value = true;
@@ -571,6 +688,7 @@ describe("actual transcript component with SQLite search pages", () => {
       });
       const reading = editor.seekMatch(1);
       expect(api.transcriptSearch.mock.calls.at(-1)?.[3]).toBe(0);
+      const signal = api.transcriptSearch.mock.calls.at(-1)?.[5];
       if (change === "query") editor.query.value = "first";
       else if (change === "case") editor.caseSensitive.value = true;
       else {
@@ -590,6 +708,7 @@ describe("actual transcript component with SQLite search pages", () => {
       }
       gate.resolve();
       await reading;
+      expect(signal?.aborted).toBe(true);
       expect(editor.currentMatch.value).toBeUndefined();
       expect(editor.search.value).toBeUndefined();
       expect(editor.searchIsCurrent.value).toBe(false);
