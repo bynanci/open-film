@@ -81,6 +81,7 @@ it("fences Storytelling coverage across project switches and never downloads a s
     loadComponent("apps/desktop/src/components/StorytellingCoverage.vue", {
       "vue-i18n": { useI18n: () => ({ t: (key: string) => key }) },
       "@openfilm/exporters": { reviewStorytellingCoverage },
+      "./StorytellingReading.vue": vue.defineComponent({ render: () => null }),
       "../api": { api: { storytellingSnapshot: editor, project } },
       "../i18n/format": { formatDuration },
     }),

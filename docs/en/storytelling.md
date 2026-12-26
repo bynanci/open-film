@@ -18,6 +18,21 @@ When several shots are linked, the beat stays `unresolved` until you choose a va
 
 If preparation fails, check for 1–512 beats with unique IDs and nonempty titles. Keep titles and intent short and free of paths and links. The compact JSON is limited to 1 MiB.
 
+## Rehearse a voice-over
+
+Write narration in the beat editor and save the cut. In the coverage panel choose **Rehearse narration and get a cue sheet**. Only beats with saved narration appear. Choose **Start read**, read the line aloud and choose **Finish read**. The stopwatch shows how much picture time remains or how far you ran over. It uses no microphone. Moving to another line clears the reading.
+
+For example, a three-second read against a two-second shot runs one second over. Shorten the line or adjust the edit yourself. Picture windows are estimates from contiguous clips on the primary video track. A missing, disjoint or overlapping window stays unknown. You can still time the line.
+
+Download **both** the script and cue sheet from the same review. The separate script contains the original narration, including any names you used. Check it before sharing. The cue sheet references the script and carries the estimated windows. Neither file contains footage, visual directions or rehearsal results. The video coverage JSON continues to omit narration.
+
+With the optional Storytelling CLI installed as described below, run these commands from the download directory. The second command rejects a mismatched pair. If the words or picture windows changed, download both files again.
+
+```sh
+storytelling render-narrative storytelling-script.json
+storytelling render-cue-sheet storytelling-script.json storytelling-cues.json
+```
+
 ## Run a local check
 
 From the OpenFilm repository root, substitute your project path. The CLI uses the last timeline in the project list by default. To select a particular cut, add `--composition id` and replace `id` with its saved timeline ID. Standard output contains only the compact JSON document.
