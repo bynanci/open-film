@@ -23,7 +23,10 @@ export {
   prepareGraphicScenes,
   graphicFrameRanges,
 } from "./graphic-scenes.js";
-import { photoPresentationFilters } from "./photo-filters.js";
+import {
+  photoPresentationFilters,
+  preparePhotoInput,
+} from "./photo-filters.js";
 import { primaryColorFilters } from "./primary-color-filters.js";
 export { primaryColorFilters } from "./primary-color-filters.js";
 import { preparePhotoAmbientFills } from "./photo-ambient.js";
@@ -190,7 +193,7 @@ export interface RenderOptions {
   snapshot?: RenderSnapshot;
 }
 /** Increment when rendered bytes change for the same inputs and toolchain. */
-export const RENDERER_VERSION = "1.0.1";
+export const RENDERER_VERSION = "1.0.2";
 export const RENDER_CAPTION_CUE_LIMIT = 5_000;
 const defaults: RenderSettings = { width: 1280, height: 720, frameRate: 30 };
 const number = (value: number): string => String(Number(value.toFixed(8)));
@@ -1271,9 +1274,16 @@ export class FFmpegRenderer {
             throw new Error(
               `Clip ${clip.id}: audio automation requires an audio stream.`,
             );
-          if (asset.mediaType === "image")
-            args.push("-loop", "1", "-framerate", number(settings.frameRate));
-          if (!sharedVisual)
+          const photoInput =
+            asset.mediaType === "image"
+              ? await preparePhotoInput(
+                  localPath(asset.uri),
+                  settings.frameRate,
+                  options.signal,
+                )
+              : undefined;
+          if (photoInput) args.push(...photoInput.args);
+          else if (!sharedVisual)
             args.push(
               "-threads",
               "1",
@@ -1382,13 +1392,21 @@ export class FFmpegRenderer {
                 : 0;
             const displayedDuration = duration + outgoingTail;
             let visualInput = sharedVisual?.label ?? `${input}:v`;
+            const frameFilters = photoInput?.frames(displayedDuration);
+            if (frameFilters?.length) {
+              const still = `still${suffix}`;
+              filters.push(
+                `[${visualInput}]${frameFilters.join(",")}[${still}]`,
+              );
+              visualInput = still;
+            }
             if (presentedPhoto) {
               const presentation = await photoPresentationFilters(
                 clip,
                 assetMap,
                 settings,
                 {
-                  primaryInput: input,
+                  primaryInput: visualInput,
                   nextInput: inputIndex,
                   suffix,
                   duration: displayedDuration,
