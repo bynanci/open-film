@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtemp, mkdir, rm, copyFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -1142,6 +1143,137 @@ describe("verified-manifest scoped analysis", () => {
     expect(reopened.sourceAnalysis.getRun(run.run.id)).toEqual(run);
     reopened.close();
   });
+
+  it.each(["local", "remote"] as const)(
+    "keeps legacy video receipts separate from the decoded clock for %s providers",
+    async (execution) => {
+      const received: VisionSampleInput[] = [];
+      const provider: VisionSampleProvider = {
+        id: "synthetic-video",
+        name: "Synthetic video",
+        kind: "vision-sample",
+        execution,
+        ...(execution === "remote"
+          ? { endpoint: "https://provider.example.invalid/frame" }
+          : {}),
+        dataKinds: ["images", "metadata"],
+        async analyzeSample(input) {
+          received.push(input);
+          return { labels: [] };
+        },
+      };
+      const { app, root, manifest } = await sealedSources(["04-motion.mp4"], {
+        visionSampleProviders: [provider],
+      });
+      if (execution === "remote")
+        app.sourceAnalysis.grantVisionSampleConsent({
+          providerId: provider.id,
+          dataKinds: provider.dataKinds,
+          grantedAt: new Date().toISOString(),
+        });
+      const input = {
+        projectId: app.project.id,
+        verifiedManifestId: manifest.id,
+        scopeMode: "selected-sources",
+        requestId: "capture-video",
+        visualSampling: {
+          version: 1,
+          algorithmVersion: "representative-frames-v1",
+          providerId: provider.id,
+        },
+      } as const;
+      // Reconstruct exactly the previous contract using the same sealed source.
+      const create = vi
+        .spyOn(app.catalog.multiSource, "createAnalysisRun")
+        .mockImplementationOnce(() => {
+          throw new Error("capture video identity");
+        });
+      await expect(app.sourceAnalysis.createRun(input)).rejects.toThrow(
+        "capture video identity",
+      );
+      const [prepared] = create.mock.calls[0]!;
+      create.mockRestore();
+      const digest = (value: string) =>
+        createHash("sha256").update(value).digest("hex");
+      const configHash = digest(
+        JSON.stringify({
+          algorithm: prepared.algorithmVersion,
+          taxonomy: prepared.taxonomyVersion,
+          travel: null,
+          visualSampling: input.visualSampling,
+        }),
+      );
+      const id =
+        "analysis:" +
+        digest(
+          [
+            prepared.projectId,
+            manifest.id,
+            prepared.scopeMode,
+            prepared.inputFingerprint,
+            configHash,
+          ].join("\0"),
+        );
+      expect(prepared.id).not.toBe(id);
+      app.catalog.multiSource.createAnalysisRun({
+        ...prepared,
+        id,
+        configHash,
+      });
+      const legacy = await app.sourceAnalysis.retryRun({
+        projectId: app.project.id,
+        runId: id,
+        requestId: "retry-legacy",
+      });
+      expect(legacy.run.status).toBe("completed");
+      expect(received.map((sample) => sample.sourceTimeRange)).toEqual(
+        [0.75, 1.5, 2.25].map((time) => ({
+          start: time - 0.02,
+          end: time + 0.02,
+        })),
+      );
+      const previous = received.splice(0);
+      const current = await app.sourceAnalysis.createRun({
+        ...input,
+        requestId: "open-receipts",
+      });
+      if (execution === "remote") {
+        expect(current).toEqual(legacy);
+        expect(received).toHaveLength(0);
+      } else {
+        expect(current.run.id).toBe(prepared.id);
+        expect(received.map((sample) => sample.sourceTimeRange)).toEqual(
+          [0.75, 1.5, 2.25].map((time) => ({ start: time, end: time })),
+        );
+        for (const [i, sample] of received.entries()) {
+          expect(sample.sampleId).not.toBe(previous[i]!.sampleId);
+          expect(
+            Buffer.from(sample.bytes).equals(Buffer.from(previous[i]!.bytes)),
+          ).toBe(true);
+          expect(current.results).toContainEqual(
+            expect.objectContaining({
+              evidence: expect.objectContaining({
+                sampleId: sample.sampleId,
+                sourceTimeRange: sample.sourceTimeRange,
+              }),
+            }),
+          );
+        }
+        expect(await app.sourceAnalysis.createRun(input)).toEqual(current);
+        expect(received).toHaveLength(3);
+      }
+      app.close();
+      const reopened = await OpenFilmApplication.open(
+        join(root, "film.openfilm"),
+      );
+      try {
+        expect(reopened.sourceAnalysis.getRun(id)).toEqual(legacy);
+        expect(reopened.sourceAnalysis.getRun(current.run.id)).toEqual(current);
+      } finally {
+        reopened.close();
+      }
+    },
+  );
 
   it("requires explicit remote consent and sends only a verified bounded frame sample", async () => {
     const received: VisionSampleInput[] = [];
