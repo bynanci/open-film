@@ -381,6 +381,19 @@ test("keeps 500 video clips on cached lazy thumbnails and decodes only the selec
   expect(
     Math.max(...stableHeights) - Math.min(...stableHeights),
   ).toBeLessThanOrEqual(1);
+  // A workspace measurement must not cascade into all 500 clip subtrees.
+  const heightVariable = await editor
+    .locator(".editor-workspace")
+    .evaluate((workspace) => {
+      const name = "--editor-workspace-height";
+      const clip = workspace.querySelector(".editor-clip")!;
+      return {
+        workspace: getComputedStyle(workspace).getPropertyValue(name),
+        clip: getComputedStyle(clip).getPropertyValue(name),
+      };
+    });
+  expect(parseFloat(heightVariable.workspace)).toBeGreaterThan(0);
+  expect(heightVariable.clip).toBe("");
   expect(pageErrors).toEqual([]);
 
   expect([...requestedSources]).toEqual(["asset-000"]);
