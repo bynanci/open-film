@@ -14,6 +14,7 @@ import {
   summarizeMemory,
   type BenchmarkConfig,
 } from "../../scripts/native-benchmark/run";
+import * as nativeRecord from "../../scripts/native-benchmark/record";
 import { getEventListeners } from "node:events";
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
@@ -1071,10 +1072,11 @@ describe("native benchmark asynchronous failure paths", () => {
     signal: AbortSignal,
     closeNormally: () => Promise<void>,
     beforeNormalClose?: () => Promise<void>,
+    afterSample?: typeof faults.afterSample,
   ) {
     // Model an operator: keep the native window open until collection has
     // actually ended. A sample or evidence write can outlast the native timer.
-    faults.afterSample = undefined;
+    faults.afterSample = afterSample;
     // Hashing inputs and starting a copied Node binary can precede collection
     // by several seconds. Give setup its own bound, then observe the report
     // from the actual native-owner publication rather than from API entry.
@@ -2186,38 +2188,40 @@ describe("native benchmark asynchronous failure paths", () => {
         publishDeferredEdit,
         listenersRestored,
       }) => {
+        // Observe what the runner actually parsed. The child can write welcome
+        // during a startup sample, before the runner has seen it.
+        const reads = vi.spyOn(nativeRecord, "parseNativeEvents");
         let published = false;
-        faults.afterSample = async (snapshot) => {
-          if (!published && snapshot.rootPid === (await owners()).nativePid) {
-            let priorReport: {
-              memoryByPhase?: { postReady?: { samples?: number } };
-            };
-            try {
-              priorReport = JSON.parse(
-                await readFile(
-                  join(config.outputDirectory, "report.json"),
-                  "utf8",
-                ),
-              ) as typeof priorReport;
-            } catch {
-              return;
-            }
-            // Startup snapshots are now sampled before UI readiness. Wait
-            // until a post-ready sample has been committed so this event is
-            // still published during the final awaited post-ready sample.
-            if ((priorReport.memoryByPhase?.postReady?.samples ?? 0) < 1)
-              return;
-            published = true;
-            await publishDeferredEdit();
-            // The deadline is crossed after new native evidence is already on
-            // disk, while the runner still holds its welcome-only event list.
-            await delay(150);
-            await closeNormally();
-          }
+        const publishOnSample = async (snapshot: ProcessMemorySnapshot) => {
+          const last = reads.mock.results.at(-1);
+          if (
+            published ||
+            last?.type !== "return" ||
+            !last.value.some((event) => event.kind === "welcome-ready") ||
+            snapshot.rootPid !== (await owners()).nativePid
+          )
+            return;
+          published = true;
+          await publishDeferredEdit();
+          // Cross the whole collection window while the runner still holds
+          // the welcome-only event list. Only its final reread can see Edit.
+          await delay(config.durationSeconds * 1000 + 1);
         };
-        const result = await runNativeBenchmark(config, { signal });
+        let result: Awaited<ReturnType<typeof runNativeBenchmark>>;
+        try {
+          result = await runThenCloseNormally(
+            config,
+            signal,
+            closeNormally,
+            undefined,
+            publishOnSample,
+          );
+        } finally {
+          reads.mockRestore();
+        }
         expect(published).toBe(true);
         expect(result.status).toBe("completed");
+        expect(result.memoryByPhase.postReady.samples).toBe(1);
         expect(result.scenario.matchingEditVisits).toBe(1);
         expect(result.checkpoints.editVisits).toHaveLength(1);
         expect(result.checkpoints.editVisits[0]?.clipCount).toBe(2);
