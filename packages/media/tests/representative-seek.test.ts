@@ -18,7 +18,15 @@ import {
 // leaving the secure source snapshot and any sequential fallback intact.
 const probe = vi.hoisted(() => ({
   calls: [] as string[][],
-  fault: "" as "" | "exit" | "empty" | "large" | "abort",
+  fault: "" as
+    | ""
+    | "exit"
+    | "empty"
+    | "large"
+    | "abort"
+    | "stats_enc_pre"
+    | "copyts"
+    | "noPts",
   controller: new AbortController(),
 }));
 vi.mock("node:child_process", async (original) => {
@@ -31,6 +39,25 @@ vi.mock("node:child_process", async (original) => {
         if (args.includes("-accurate_seek") && probe.fault) {
           const fault = probe.fault;
           probe.fault = "";
+          if (fault === "stats_enc_pre" || fault === "copyts")
+            return cp.spawn(
+              process.execPath,
+              [
+                "-e",
+                `console.error("Unrecognized option '${fault}'.");process.exitCode=1`,
+              ],
+              options,
+            );
+          if (fault === "noPts")
+            return cp.spawn(
+              command,
+              args.map((value, i) =>
+                args[i - 1] === "-stats_enc_pre_fmt"
+                  ? "openfilm-pts 0 9223372036854775807 0/1"
+                  : value,
+              ),
+              options,
+            );
           if (fault === "abort") probe.controller.abort();
           else
             return cp.spawn(
@@ -136,12 +163,15 @@ async function checkFrames(asset: MediaAsset, times: number[]) {
     expect(
       Buffer.from(actual[i]!.bytes).equals(Buffer.from(expected[i]!.bytes)),
     ).toBe(true);
+    expect(actual[i]!.sourceTimeSeconds).toBe(expected[i]!.sourceTimeSeconds);
   }
   expect(snapshots.size).toBe(1);
   expect(await hashFile(fileURLToPath(asset.uri))).toBe(asset.contentHash);
+  return actual;
 }
 it("matches sequential JPEGs at a fractional frame boundary with B frames and a nonzero origin", async () => {
-  await checkFrames(mp4, [1.001, 2.25, 3.303301]);
+  const frames = await checkFrames(mp4, [1.001, 2.25, 3.303301]);
+  expect(frames[1]!.sourceTimeSeconds).toBe((68 * 1001) / 30_000);
 });
 it("matches sequential JPEGs on a variable-rate VP9 WebM without cues", async () => {
   const webm = await fixture("webm", [
@@ -158,7 +188,33 @@ it("matches sequential JPEGs on a variable-rate VP9 WebM without cues", async ()
     "-live",
     "1",
   ]);
-  await checkFrames(webm, [1.0015, 2.25, 3.303299]);
+  const frames = await checkFrames(webm, [1.0015, 2.25, 3.303299]);
+  // Skipping frame 31 in a 30,000/1001 stream moves this sample more than
+  // 20ms from the target. WebM timestamps are in whole milliseconds.
+  expect(frames[0]!.sourceTimeSeconds).toBe(1.068);
+});
+it.each(["stats_enc_pre", "copyts"] as const)(
+  "keeps the original JPEG without inventing a timestamp if %s is unsupported",
+  async (option) => {
+    probe.fault = option;
+    const fallback = await extractRepresentativeFrame(mp4, 2.25);
+    expect(probe.calls).toHaveLength(2);
+    expect(probe.calls[0]).toContain("-" + option);
+    expect(probe.calls[1]).toContain("-accurate_seek");
+    expect(probe.calls[1]).not.toContain("-stats_enc_pre");
+    expect(probe.calls[1]).not.toContain("-copyts");
+    expect(fallback).not.toHaveProperty("sourceTimeSeconds");
+    const actual = await extractRepresentativeFrame(mp4, 2.25);
+    expect(Buffer.from(actual.bytes).equals(Buffer.from(fallback.bytes))).toBe(
+      true,
+    );
+  },
+);
+it("keeps the frame but rejects FFmpeg's missing input timestamp sentinel", async () => {
+  probe.fault = "noPts";
+  const frame = await extractRepresentativeFrame(mp4, 2.25);
+  expect(frame).not.toHaveProperty("sourceTimeSeconds");
+  expect(probe.calls).toHaveLength(1);
 });
 it("does not seek for the first frame or an image", async () => {
   await extractRepresentativeFrame(mp4, 0);

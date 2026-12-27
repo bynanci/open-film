@@ -747,6 +747,34 @@ export interface RepresentativeFrameBytes {
   mimeType: "image/jpeg";
   width: 640;
   height: 360;
+  /** Decoded input PTS relative to the media origin, when FFmpeg reports it. */
+  sourceTimeSeconds?: number;
+}
+
+// stats_enc_pre's pts/tb are already rounded to the encoder frame rate.
+// Only ptsi/tbi identify the decoded input frame. Never infer them from fps.
+const sampleClockLine = /^openfilm-pts 0 (-?\d+) (\d+)\/(\d+)\r?\n$/u;
+
+function decodedSampleTime(
+  line: string,
+  duration?: number,
+): number | undefined {
+  const match = sampleClockLine.exec(line);
+  if (!match) return;
+  const pts = Number(match[1]);
+  const numerator = Number(match[2]);
+  const denominator = Number(match[3]);
+  if (
+    ![pts, numerator, denominator, pts * numerator].every(
+      Number.isSafeInteger,
+    ) ||
+    pts < 0 ||
+    numerator <= 0 ||
+    denominator <= 0
+  )
+    return;
+  const seconds = (pts * numerator) / denominator;
+  return duration !== undefined && seconds > duration ? undefined : seconds;
 }
 
 /** Deterministic, bounded JPEG sample for review providers; never returns a URI. */
@@ -825,6 +853,7 @@ async function sampleVerifiedFrame(
     typeof format === "string" &&
     format.split(",").some((name) => name === "mov" || name === "matroska");
   const inputOptions = await localMediaInputOptions(path, signal);
+  let reportClock = asset.mediaType === "video";
   const args = (early: boolean) => [
     "-v",
     "error",
@@ -833,6 +862,8 @@ async function sampleVerifiedFrame(
     "1",
     "-filter_threads",
     "1",
+    // An input -ss otherwise subtracts the seek offset from the input PTS.
+    ...(reportClock && early ? ["-copyts", "-start_at_zero"] : []),
     ...inputOptions,
     ...(early ? ["-accurate_seek", ...seek] : []),
     "-i",
@@ -852,10 +883,18 @@ async function sampleVerifiedFrame(
     "image2pipe",
     "-vcodec",
     "mjpeg",
+    ...(reportClock
+      ? [
+          "-stats_enc_pre",
+          "pipe:2",
+          "-stats_enc_pre_fmt",
+          "openfilm-pts {n} {ptsi} {tbi}",
+        ]
+      : []),
     "pipe:1",
   ];
   const deadline = performance.now() + 120_000;
-  const decode = (early: boolean) => {
+  const attempt = (early: boolean) => {
     checkAbort(signal);
     const timeoutMs = Math.floor(deadline - performance.now());
     if (timeoutMs <= 0) throw new Error("ffmpeg exceeded its time limit");
@@ -864,6 +903,24 @@ async function sampleVerifiedFrame(
       timeoutMs,
       maxOutputBytes: 512 * 1024,
     });
+  };
+  const decode = async (early: boolean) => {
+    try {
+      return await attempt(early);
+    } catch (error) {
+      // Older builds can still sample normally. Retry the same seek without
+      // timing flags only for a rejected option, within the original deadline.
+      if (
+        !reportClock ||
+        !(error instanceof Error) ||
+        !/^ffmpeg exited [0-9]+: Unrecognized option '(?:stats_enc_pre(?:_fmt)?|copyts|start_at_zero)'\./u.test(
+          error.message,
+        )
+      )
+        throw error;
+      reportClock = false;
+      return attempt(early);
+    }
   };
   const valid = (bytes: Buffer) =>
     bytes.length >= 4 &&
@@ -876,7 +933,11 @@ async function sampleVerifiedFrame(
   if (seekInput) {
     try {
       const fast = await decode(true);
-      if (!fast.stderr && valid(fast.stdout)) result = fast;
+      if (
+        (!fast.stderr || (reportClock && sampleClockLine.test(fast.stderr))) &&
+        valid(fast.stdout)
+      )
+        result = fast;
     } catch (error) {
       // Some indexes cannot be sought. Only a decoder exit is recoverable,
       // never a cancellation, launch failure, timeout or output bound.
@@ -895,11 +956,15 @@ async function sampleVerifiedFrame(
     throw new Error(
       "FFmpeg did not produce a valid bounded JPEG representative frame.",
     );
+  const actualTime = reportClock
+    ? decodedSampleTime(result.stderr, asset.duration)
+    : undefined;
   return {
     bytes: new Uint8Array(result.stdout),
     mimeType: "image/jpeg",
     width: 640,
     height: 360,
+    ...(actualTime !== undefined ? { sourceTimeSeconds: actualTime } : {}),
   };
 }
 
