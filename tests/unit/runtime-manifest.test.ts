@@ -19,12 +19,34 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   };
 });
 import {
+  supportedRuntimeNode,
   validateRuntimeManifest,
   runtimePath,
   assertUpdatePolicy,
 } from "../../apps/server/src/runtime-manifest.js";
 
+import nodeVersions from "../../apps/desktop/src-tauri/tests/node-versions.json";
 describe("native runtime manifest", () => {
+  it.each(nodeVersions)(
+    "checks the LTS version %j before startup",
+    (value, valid) => {
+      expect(supportedRuntimeNode(value)).toBe(valid);
+    },
+  );
+  it("rejects coercible values and a valid version with a mismatched node component", async () => {
+    expect(supportedRuntimeNode(["26.15.1"])).toBe(false);
+    const { manifest } = await fixture();
+    manifest.nodeVersion = "26.15.1";
+    expect(() => validateRuntimeManifest(manifest)).toThrow();
+    const node = manifest.components.find(
+      (component) => component.id === "node",
+    )!;
+    node.version = manifest.nodeVersion;
+    expect(() => validateRuntimeManifest(manifest)).not.toThrow();
+    node.version = manifest.nodeVersion = "26.15.0";
+    expect(() => validateRuntimeManifest(manifest)).toThrow();
+  });
+
   it("rejects traversal, UNC, drive paths, reserved files and unknown updater feeds", () => {
     for (const path of [
       "../node",

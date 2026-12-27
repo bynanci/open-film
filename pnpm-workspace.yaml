@@ -2,9 +2,10 @@ packages:
   - apps/*
   - packages/*
   - templates/*
+  - scripts/typecheck
 allowBuilds:
   esbuild: true
   koffi: false
 verifyDepsBeforeRun: false
 overrides:
-  minimatch: 11.0.22
+  minimatch: 11.0.27

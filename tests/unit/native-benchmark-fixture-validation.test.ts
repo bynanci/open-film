@@ -29,7 +29,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
       if (
         typeof args[0] === "string" &&
         unavailableIdentities.has(args[0]) &&
-        typeof info.ino === "bigint"
+        typeof info?.ino === "bigint"
       )
         info.ino = 0n;
       return info;

@@ -36,18 +36,20 @@ jobs:
       INPUT_ARCHIVE_SHA256: ${{ inputs.input_archive_sha256 }}
       INPUT_JSON_SHA256: ${{ inputs.input_json_sha256 }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Verify selected native runner identity
         shell: bash
         env:
           NATIVE_RUNNER_LABEL: ${{ inputs.platform }}
         run: node scripts/native/capture-cargo-build.mjs runner runtime-stage "$NATIVE_RUNNER_LABEL"
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
-          version: 11.11.0
-      - uses: actions/setup-node@v4
+          version: 12.31.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24.14.0
+          node-version: 26.15.1
           cache: pnpm
       - name: Identify actual target
         id: target
@@ -62,7 +64,7 @@ jobs:
           mkdir transport
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID" > transport/run.json
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$SOURCE_ARTIFACT_ID" > transport/artifact.json
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           run-id: ${{ inputs.source_run_id }}
           artifact-ids: ${{ inputs.source_artifact_id }}
@@ -94,7 +96,7 @@ jobs:
           tar -cf runtime-review/runtime.tar -C staged-runtime .
           echo 'Runtime staged for independent manifest review; owned launch/close and installer admission remain separate.' >> "$GITHUB_STEP_SUMMARY"
           cat runtime-review/runtime-manifest.sha256 >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: runtime-review-${{ steps.target.outputs.name }}-${{ github.sha }}
           path: runtime-review/

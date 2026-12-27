@@ -140,8 +140,8 @@ async function fixture(mode = "valid") {
       captureDirectory,
       candidateSha: "a".repeat(40),
       headSha: "a".repeat(40),
-      rustcVersion: "rustc 1.99.0 fixture",
-      cargoVersion: "cargo 1.99.0 fixture",
+      rustcVersion: "rustc 1.101.0 fixture",
+      cargoVersion: "cargo 1.101.0 fixture",
       command: process.execPath,
       commandPrefix: ["--eval", fakeCargo],
       environment: {
@@ -370,8 +370,8 @@ it("captures the exact Tauri Cargo invocation, raw streams, metadata, lock and t
     arguments: args,
     cwd: f.tauriDir,
     exitCode: 0,
-    rustcVersion: "rustc 1.99.0 fixture",
-    cargoVersion: "cargo 1.99.0 fixture",
+    rustcVersion: "rustc 1.101.0 fixture",
+    cargoVersion: "cargo 1.101.0 fixture",
   });
   expect(
     JSON.parse(
@@ -394,8 +394,8 @@ it("captures the exact Tauri Cargo invocation, raw streams, metadata, lock and t
       await readFile(join(f.captureDirectory, "toolchain.json"), "utf8"),
     ),
   ).toMatchObject({
-    rustc: { version: "rustc 1.99.0 fixture" },
-    cargo: { version: "cargo 1.99.0 fixture" },
+    rustc: { version: "rustc 1.101.0 fixture" },
+    cargo: { version: "cargo 1.101.0 fixture" },
   });
   expect(
     await readFile(join(f.captureDirectory, "compiler-messages.jsonl"), "utf8"),

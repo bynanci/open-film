@@ -179,6 +179,48 @@ it("uses emitted contributions and frozen identity, excluding optional/unshipped
   );
   await verifyBuildContributions(c, f.root);
 });
+it("checks only the installed app graph and binds both pnpm 12 documents to the receipt", async () => {
+  const f = await fixture();
+  const file = join(f.root, "pnpm-lock.yaml");
+  const installed = join(f.root, "node_modules/.pnpm/lock.yaml");
+  const app = (await readFile(file, "utf8")).replace(
+    "packages:",
+    "settings:\n  autoInstallPeers: true\npackages:",
+  );
+  // A build tool with the same identifier must never supply runtime integrity.
+  const tools =
+    "---\nlockfileVersion: '9.0'\nimporters:\n  .:\n    packageManagerDependencies:\n      pnpm:\n        version: 12.31.0\npackages:\n  included@1.0.0:\n    resolution: {integrity: sha512-dG9vbA==}\nsnapshots: {}\n";
+  const combined = tools + "---\n" + app;
+  await writeFile(file, combined);
+  await writeFile(installed, app);
+  const capture = () =>
+    createBuildContributions({ repository: f.root, outputs: f.outputs });
+  const original = await capture();
+  expect(original.lockSha256).toBe(hash(combined));
+  expect(
+    original.packages.find((p) => p.name === "included")?.source.integrity,
+  ).toBe("sha512-aW5jbHVkZWQ=");
+  await writeFile(file, combined.replace("12.31.0", "12.31.1"));
+  await expect(verifyBuildContributions(original, f.root)).rejects.toThrow(
+    "Stale build lock identity",
+  );
+  for (const malformed of [
+    combined + "---\n" + app,
+    combined.replace("packageManagerDependencies:", "dependencies:"),
+  ]) {
+    await writeFile(file, malformed);
+    await expect(capture()).rejects.toThrow(/lock/);
+  }
+  await writeFile(
+    file,
+    Buffer.concat([Buffer.from(combined), Buffer.from([0xff])]),
+  );
+  await expect(capture()).rejects.toThrow("Invalid frozen lock encoding");
+  await writeFile(file, combined);
+  await writeFile(installed, app + "\n");
+  await expect(capture()).rejects.toThrow("Installed dependency lock differs");
+});
+
 it.each(["unknown", "manifest", "module", "output", "lock"])(
   "rejects %s contribution identity changes",
   async (fault) => {
@@ -474,7 +516,7 @@ it("keeps Rust sysroot code unresolved until an artifact-bound source inventory 
     identity: {
       id: "rust-std-fixture",
       name: "rust-std",
-      version: "1.99.0",
+      version: "1.101.0",
       sourceIdentity: hash("reviewed-sysroot"),
       license: "Apache-2.0 OR MIT",
       source: {
@@ -677,7 +719,7 @@ async function completeNativeFixture() {
     identity: {
       id: "sysroot",
       name: "sysroot",
-      version: "1.99.0",
+      version: "1.101.0",
       sourceIdentity: hash("sysroot"),
       license: "MIT",
       source: {

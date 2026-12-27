@@ -22,7 +22,7 @@
     "@openfilm/source-insta360": "workspace:*",
     "@openfilm/analysis": "workspace:*",
     "@openfilm/provider-whisper": "workspace:*",
-    "koffi": "3.3.3"
+    "koffi": "3.5.1"
   },
   "license": "Apache-2.0",
   "openfilmModificationNotice": "Modified by OpenFilm contributors on 2026-10-18; preexisting Apache-2.0 grants retained. See LICENSE and NOTICE."

@@ -182,7 +182,7 @@ async function loadFont(
   const requestedKey = familyKey(requested);
   const familyMatches = available.filter((font) =>
     [font.familyName, font.fullName, font.postscriptName].some(
-      (name) => familyKey(name) === requestedKey,
+      (name) => name !== null && familyKey(name) === requestedKey,
     ),
   );
   const localTc = available.filter((font) =>
@@ -204,15 +204,19 @@ async function loadFont(
   const font = selected.variationAxes.wght
     ? selected.getVariation({ wght: wantedWeight })
     : selected;
+  if (!font.familyName?.trim() || !font.postscriptName?.trim())
+    throw new Error(
+      "The selected title font has no usable family or PostScript name.",
+    );
   const warnings: string[] = [];
   if (
     !familyMatches.length &&
     ![font.familyName, font.fullName, font.postscriptName].some(
-      (name) => familyKey(name) === requestedKey,
+      (name) => name !== null && familyKey(name) === requestedKey,
     )
   )
     warnings.push(
-      `Requested font "${requested}" is unavailable; using local "${font.fullName}".`,
+      `Requested font "${requested}" is unavailable; using local "${font.fullName ?? font.familyName}".`,
     );
   const actualWeight = font["OS/2"]?.usWeightClass ?? 400;
   if (

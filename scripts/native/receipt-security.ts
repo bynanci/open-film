@@ -49,6 +49,7 @@ export async function verifySecurityClosure(
     ["metadata.json", "metadata.json"],
     ["audit/audit.json", "audit.json"],
     ["audit/actual-metadata.stdout", "actual-metadata.stdout"],
+    ["audit/pre-upgrade-metadata.stdout", "pre-upgrade-metadata.stdout"],
     [
       "audit/current-registry-metadata.stdout",
       "current-registry-metadata.stdout",

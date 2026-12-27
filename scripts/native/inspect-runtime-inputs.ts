@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import {
   runtimeHash,
   runtimePath,
+  supportedRuntimeNode,
 } from "../../apps/server/src/runtime-manifest.js";
 import { assertBinaryArchitecture, assertRegularInput } from "./input-files.js";
 import type { InputFile, RuntimeInputs } from "./stage.js";
@@ -44,10 +45,10 @@ export async function inspectRuntimeInputs(inputs: RuntimeInputs) {
   )
     throw new Error("Unsupported runtime platform/architecture");
   if (
-    !/^24\.(?:1[4-9]|[2-9]\d|\d{3,})\.\d+$/u.test(inputs.nodeVersion) ||
+    !supportedRuntimeNode(inputs.nodeVersion) ||
     inputs.tools?.node?.version !== inputs.nodeVersion
   )
-    throw new Error("Node version must match the pinned supported 24.x tool");
+    throw new Error("Node version must match the pinned supported LTS tool");
   const files: { id: string; sha256: string; size: number }[] = [];
   const inspect = async (id: string, source: string, sha256: string) => {
     if (!/^[a-f0-9]{64}$/u.test(sha256)) throw new Error(`Invalid hash: ${id}`);

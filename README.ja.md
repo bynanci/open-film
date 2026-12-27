@@ -58,8 +58,8 @@ OpenFilm は、ローカルファーストのオープンソース映像編集�
 ### 必要な環境
 
 - Git
-- Node.js **24.14.0 以降**
-- `package.json` に固定されている pnpm **11.11.0**
+- Node.js **26.15.1 LTS**
+- `package.json` に固定されている pnpm **12.31.0**
 - `PATH` から実行できる FFmpeg と FFprobe
 
 ブラウザーで動く開発ワークスペースに Rust は不要です。ネイティブシェルの開発に必要な

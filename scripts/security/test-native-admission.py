@@ -16,7 +16,7 @@ m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 
 class AdmissionTests(unittest.TestCase):
     def setUp(self):
-        self.registry=json.loads((HERE/'fixtures/observed-0.22.2-registry-baseline.stdout').read_bytes())
+        self.registry=json.loads((HERE/'fixtures/observed-0.22.2-registry-20261226.stdout').read_bytes())
         self.actual=json.loads((HERE/'fixtures/observed-0.22.2-actual-path-patched.stdout').read_bytes())
         self.historical=json.loads((HERE/'fixtures/observed-0.22.2-historical.stdout').read_bytes())
         self.original=m.parse_raw((HERE/'fixtures/observed-0.22.2-historical-20261226.stdout').read_bytes())
@@ -25,24 +25,29 @@ class AdmissionTests(unittest.TestCase):
         # Synthetic eligible protocol case. Never a checked-in successful scan.
         current=copy.deepcopy(self.registry)
         actual=copy.deepcopy(self.actual)
+        actual['warnings']={}
+        actual['lockfile']['dependency-count']=391
         reports={}
         for name,raw in [('actual',actual),('currentRegistry',current),('historical',copy.deepcopy(self.original))]:
             raw['database']=copy.deepcopy(self.original['database'])
             reports[name]=dict(dependencyCount=raw['lockfile']['dependency-count'],raw=raw,
                                returncode=1 if raw['warnings'].get('unsound',[]) else 0,
                                timeout=False,signal=None,stderr='',dbCommit='d'*40,validatedBytes=True)
-        reports['actual']['lockSHA256']='l'*64
+        reports['actual']['lockSHA256']=m.closure.REVIEWED_LOCK_SHA
         reports['historical']['lockSHA256']=m.source.LOCK_SHA
-        reports['currentRegistry']['lockSHA256']='a'*64
-        identity=dict(candidateSHA='c'*40,lockSHA256='l'*64,sourceSHA256='s'*64)
+        reports['currentRegistry']['lockSHA256']=m.closure.CONTROL_REGISTRY_SHA
+        identity=dict(candidateSHA='c'*40,lockSHA256=m.closure.REVIEWED_LOCK_SHA,sourceSHA256='s'*64)
         source=dict(schemaVersion=1,verified=True,linuxModesVerified=True,patchedTreeSHA256=m.source.PATCHED_SHA)
         closure=dict(identity,verified=True,target=m.closure.TARGET,patchedTreeSHA256=m.source.PATCHED_SHA)
+        closure['glib']=dict(source=m.REGISTRY,version=m.closure.FAMILY['glib'],checksum=m.closure.GLIB_CHECKSUM)
         regression=dict(identity,verified=True,sourceAndLockUnchanged=True,sourceSHA256='s'*64)
         audit=dict(identity,schemaVersion=2,verified=True,scannerVersion='cargo-audit-audit 0.22.2',dbCommit='d'*40,dbFresh=True,
                    dbFetchedAt=m.datetime.datetime.now(m.datetime.timezone.utc).isoformat(),originalLockSHA256=m.source.LOCK_SHA,originalLockBlob=m.source.LOCK_BLOB,currentRegistryGraphEquivalent=True,
-                   reports=reports,currentRegistryLockSHA256='a'*64,currentRegistrySeedSHA256='a'*64)
+                   reports=reports,currentRegistryLockSHA256=m.closure.CONTROL_REGISTRY_SHA,currentRegistrySeedSHA256=m.closure.CONTROL_REGISTRY_SHA)
+        audit['registryControlScope']=m.closure.control_scope()
+        regression['registryControlScope']=m.closure.control_scope()
         audit['dbSnapshot']=dict(format='git-shallow-bundle-v1',tree='a'*40,bundle=dict(path='advisory-db.bundle',size=123,sha256='b'*64),shallow=dict(path='advisory-db.shallow',size=41,sha256=m.source.sha(b'd'*40+b'\n')))
-        regression.update(nativeBuild=dict(returncode=0,timeout=False),compiler='release: 1.99.0\n',profile=copy.deepcopy(m.controls.PROFILE),expectedSourceSHA256='s'*64,targetDirectories=['/one','/two','/three'],transitiveIdentities={k:['identical'] for k in ('baseline','patched','application')})
+        regression.update(nativeBuild=dict(returncode=0,timeout=False),compiler='release: 1.101.0\n',profile=copy.deepcopy(m.controls.PROFILE),expectedSourceSHA256='s'*64,targetDirectories=['/one','/two','/three'],transitiveIdentities={'baseline':['x'],'patched':['x'],'preUpgrade':['x'],'application':['new']})
         for group,outcome in [('baseline','reproduced-null-pointer-ub'),('patched','passed'),('application','passed')]:
             regression[group]=[dict(method=method,outcome=outcome,executableSHA256='a'*64) for method in m.controls.METHODS]
         digest=m.source.sha(m.source.canonical(source))
@@ -52,15 +57,36 @@ class AdmissionTests(unittest.TestCase):
 
     def blocked(self,values):self.assertEqual(m.evaluate_native(*values)['admission'],'blocked')
 
-    def test_eligible_rule_preserves_upstream_affected_and_warnings(self):
+    def test_eligible_rule_separates_upstream_from_affected_controls(self):
         result=m.evaluate_native(*self.fixture())
-        self.assertEqual(result['admission'],'pass');self.assertTrue(result['upstreamVersionAffected'])
+        self.assertEqual(result['admission'],'pass');self.assertFalse(result['upstreamVersionAffected'])
         self.assertEqual(result['sourceRemediation'],'verified')
-        self.assertEqual(result['reports']['actual']['raw']['warnings']['unmaintained'][0]['advisory']['id'],'RUSTSEC-2024-0370')
+        self.assertEqual(result['reports']['actual']['raw']['warnings'],{})
+        control=result['reports']['currentRegistry']['raw']['warnings']
+        self.assertEqual({w['package']['name'] for w in control['unmaintained']},{'chrono','proc-macro-error'})
+        self.assertEqual(control['unsound'][0]['advisory']['id'],'RUSTSEC-2024-0429')
         raw=result['reports']['historical']['raw']
         self.assertEqual(len(raw['warnings']['unsound']),2)
         self.assertEqual(len(raw['warnings']['yanked']),4)
         self.assertEqual(raw['vulnerabilities']['count'],5)
+
+    def test_legacy_scope_is_required_for_the_v2_transport_name(self):
+        for index in (2,3):
+            v=self.fixture();del v[index]['registryControlScope'];self.blocked(v)
+            v=self.fixture();v[index]['registryControlScope']['candidateSHA']='0'*40;self.blocked(v)
+
+    def test_legacy_warning_is_fatal_on_the_current_graph(self):
+        v=self.fixture();v[3]['reports']['actual']['raw']['warnings']=self.actual['warnings'];self.blocked(v)
+
+    def test_unverified_upstream_identity_cannot_claim_unaffected(self):
+        v=self.fixture();v[1]['glib']['checksum']='0'*64
+        result=m.evaluate_native(*v)
+        self.assertEqual(result['admission'],'blocked')
+        self.assertIsNone(result['upstreamVersionAffected'])
+
+    def test_control_cannot_substitute_for_the_application(self):
+        for field,value in [('source',None),('version','0.18.5'),('checksum',m.source.ARCHIVE_SHA)]:
+            v=self.fixture();v[1]['glib'][field]=value;self.blocked(v)
 
     def test_all_graphs_are_bound_to_their_exact_scan_inputs(self):
         for name in ('actual','currentRegistry','historical'):
@@ -110,7 +136,7 @@ class AdmissionTests(unittest.TestCase):
                         audit_path.write_bytes(original)
             self.assertEqual(m.verify_admission(root,evidence),json.loads((evidence/'admission.json').read_bytes()))
 
-    def test_historical_findings_cannot_enter_either_live_graph(self):
+    def test_historical_findings_cannot_enter_other_graphs(self):
         for name in ('actual','currentRegistry'):
             for kind in ('yanked','unsound','vulnerabilities'):
                 with self.subTest(graph=name,kind=kind):

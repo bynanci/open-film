@@ -1,0 +1,12 @@
+{
+  "name": "@openfilm/typecheck",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "check": "tsc --noEmit -p ../../tsconfig.json"
+  },
+  "devDependencies": {
+    "typescript": "7.1.2"
+  }
+}

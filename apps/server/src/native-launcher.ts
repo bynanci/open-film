@@ -154,7 +154,7 @@ export async function preflightRuntime(
   const require = createRequire(runtimePath(root, manifest.entries.service));
   // Inventory verification above must finish before loading any native addon.
   // Resolve relative to the verified service, including its staged host binary.
-  if ((require("koffi") as { version?: string }).version !== "3.3.3")
+  if ((require("koffi") as { version?: string }).version !== "3.5.1")
     throw new Error("runtime.version");
   const fontkit = require("fontkit") as {
     openSync(

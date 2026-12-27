@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve, join } from "node:path";
 import test from "node:test";
@@ -76,13 +82,11 @@ test("required CI jobs check out and verify candidate head before executing code
   ]) {
     const source = readFileSync(`.github/workflows/${name}`, "utf8");
     const checkouts = source
-      .split(/ {6}- uses: actions\/checkout@v4\n/u)
+      .split(/^ {6}- uses: actions\/checkout@[^\n]+\n/mu)
       .slice(1);
     assert.ok(checkouts.length > 0, name);
     for (const checkout of checkouts) {
-      const firstSteps = checkout.split(
-        "      - uses: pnpm/action-setup@v4",
-      )[0];
+      const firstSteps = checkout.split(/^ {6}- uses:/mu)[0];
       assert.match(
         firstSteps,
         /ref: \$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}/u,
@@ -120,5 +124,42 @@ test("Windows recovery runs the real workload on every PR without path or succes
     "pnpm exec playwright test tests/e2e/export-profiles.spec.ts",
   ]) {
     assert.ok(source.includes(command), command);
+  }
+});
+
+test("workflow actions are immutable and runtime versions match the workspace", () => {
+  const workflows = ".github/workflows";
+  const node = readFileSync(".node-version", "utf8").trim();
+  const { packageManager } = JSON.parse(readFileSync("package.json", "utf8"));
+  assert.match(node, /^\d+\.\d+\.\d+$/u);
+  assert.match(packageManager, /^pnpm@\d+\.\d+\.\d+$/u);
+  for (const name of readdirSync(workflows).filter((file) =>
+    /\.ya?ml$/u.test(file),
+  )) {
+    const source = readFileSync(join(workflows, name), "utf8");
+    for (const [, step, settings] of source.matchAll(
+      /^ +(?:- )?uses: ([^\n]+)\n((?: {8,}[^\n]*\n)*)/gmu,
+    )) {
+      if (step.startsWith("./")) continue;
+      assert.match(
+        step,
+        /^[\w.-]+\/[\w.-]+@[a-f0-9]{40} # v\d+\.\d+\.\d+$/u,
+        name,
+      );
+      if (step.startsWith("actions/checkout@"))
+        assert.match(settings, /^ +persist-credentials: false$/mu, name);
+      if (step.startsWith("actions/setup-node@"))
+        assert.equal(
+          settings.match(/^ +node-version: (\S+)$/mu)?.[1],
+          node,
+          name,
+        );
+      if (step.startsWith("pnpm/action-setup@"))
+        assert.equal(
+          settings.match(/^ +version: (\S+)$/mu)?.[1],
+          packageManager.slice(5),
+          name,
+        );
+    }
   }
 });

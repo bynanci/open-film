@@ -55,8 +55,8 @@ OpenFilm 目前面向單一使用者的本機工作站。本機 API 並非多使
 ### 環境需求
 
 - Git
-- Node.js **24.14.0 或更新版本**
-- pnpm **11.11.0**，與 `package.json` 指定版本一致
+- Node.js **26.15.1 LTS**
+- pnpm **12.31.0**，與 `package.json` 指定版本一致
 - 可從 `PATH` 執行的 FFmpeg 與 FFprobe
 
 瀏覽器開發工作區不需要 Rust。原生桌面 shell 的額外平台需求，請參閱

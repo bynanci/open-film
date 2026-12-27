@@ -40,6 +40,18 @@ struct Manifest {
     optional_capabilities: Value,
     distribution: Value,
 }
+// Shared acceptance cases with the JS intake and manifest verifier.
+fn supported_node_version(version: &str) -> bool {
+    let mut parts = version
+        .split('.')
+        .map(|part| part.parse::<u16>().ok().filter(|v| v.to_string() == part));
+    match (parts.next(), parts.next(), parts.next(), parts.next()) {
+        (Some(Some(24)), Some(Some(minor)), Some(Some(_)), None) => minor >= 14,
+        (Some(Some(26)), Some(Some(minor)), Some(Some(patch)), None) => (minor, patch) >= (15, 1),
+        _ => false,
+    }
+}
+
 fn hash(path: &Path, cancelled: &impl Fn() -> bool) -> Result<String, String> {
     let mut file = fs::File::open(path).map_err(|_| "runtime.missing")?;
     let mut digest = Sha256::new();
@@ -54,7 +66,7 @@ fn hash(path: &Path, cancelled: &impl Fn() -> bool) -> Result<String, String> {
         }
         digest.update(&buffer[..count]);
     }
-    Ok(format!("{:x}", digest.finalize()))
+    Ok(crate::digest_hex::encode(digest.finalize()))
 }
 fn safe_path(root: &Path, relative: &str) -> Result<PathBuf, String> {
     if relative.is_empty()
@@ -96,7 +108,9 @@ fn verified_manifest(reader: impl Read, expected: &str) -> Result<Manifest, Stri
         .take(8 * 1024 * 1024 + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| "runtime.missing")?;
-    if bytes.len() > 8 * 1024 * 1024 || format!("{:x}", Sha256::digest(&bytes)) != expected {
+    if bytes.len() > 8 * 1024 * 1024
+        || crate::digest_hex::encode(Sha256::digest(&bytes)) != expected
+    {
         return Err("runtime.hash".into());
     }
     serde_json::from_slice(&bytes).map_err(|_| "runtime.invalid".into())
@@ -146,7 +160,7 @@ fn verified_entries(
         || manifest.app_version != env!("CARGO_PKG_VERSION")
         || manifest.platform != platform
         || manifest.architecture != architecture
-        || !manifest.node_version.starts_with("24.")
+        || !supported_node_version(&manifest.node_version)
         || manifest.files.len() > 20000
         || manifest.files.len() < 6
         || manifest.components.is_empty()
@@ -523,6 +537,16 @@ impl NativeService {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn node_version_matches_manifest_and_intake_policy() {
+        let cases: Vec<(String, bool)> =
+            serde_json::from_str(include_str!("../tests/node-versions.json")).unwrap();
+        for (version, expected) in cases {
+            assert_eq!(supported_node_version(&version), expected, "{version:?}");
+        }
+    }
+
     #[test]
     fn manifest_verification_parses_the_hashed_bytes_after_a_file_replacement() {
         struct ReplaceAtEof {
@@ -544,7 +568,7 @@ mod tests {
         let mut replacement = value.clone();
         replacement["appVersion"] = json!("99.0.0");
         let replacement = serde_json::to_vec(&replacement).unwrap();
-        let expected = format!("{:x}", Sha256::digest(&original));
+        let expected = crate::digest_hex::encode(Sha256::digest(&original));
         let path = std::env::temp_dir().join(format!(
             "openfilm-manifest-race-{}-{}.json",
             std::process::id(),
@@ -573,7 +597,7 @@ mod tests {
     #[test]
     fn manifest_reader_bounds_the_actual_bytes_even_if_the_file_grows() {
         let bytes = vec![b' '; 8 * 1024 * 1024 + 1];
-        let expected = format!("{:x}", Sha256::digest(&bytes));
+        let expected = crate::digest_hex::encode(Sha256::digest(&bytes));
         assert_eq!(
             verified_manifest(std::io::Cursor::new(bytes), &expected)
                 .err()
@@ -727,11 +751,11 @@ mod tests {
         let files: Vec<Value> = entries.as_object().unwrap().values().map(|path| {
             let name = path.as_str().unwrap();
             let bytes = fs::read(root.join(name)).unwrap();
-            json!({"path":name,"sha256":format!("{:x}",Sha256::digest(&bytes)),"size":bytes.len(),"executable":name=="node","component":"synthetic-test-only"})
+            json!({"path":name,"sha256":crate::digest_hex::encode(Sha256::digest(&bytes)),"size":bytes.len(),"executable":name=="node","component":"synthetic-test-only"})
         }).collect();
         // Only this synthetic success fixture should reach launch in release tests.
         let manifest = serde_json::to_vec(&json!({"schemaVersion":1,"appVersion":env!("CARGO_PKG_VERSION"),"nodeVersion":"24.14.0","platform":std::env::consts::OS.replace("macos","darwin"),"architecture":std::env::consts::ARCH.replace("x86_64","x64").replace("aarch64","arm64"),"projectSchema":"1.0.0","entries":entries,"files":files,"components":[{"id":"synthetic-test-only"}],"updates":{"mode":"manual","automatic":false,"signatureRequired":true},"optionalCapabilities":{"exiftool":false,"whisper":false},"distribution":{"status":"reviewed"}})).unwrap();
-        let expected = format!("{:x}", Sha256::digest(&manifest));
+        let expected = crate::digest_hex::encode(Sha256::digest(&manifest));
         fs::write(root.join("runtime-manifest.json"), manifest).unwrap();
         (root, data, expected)
     }
@@ -743,7 +767,7 @@ mod tests {
         let mut manifest: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         manifest["distribution"]["status"] = json!("test-only");
         let bytes = serde_json::to_vec(&manifest).unwrap();
-        let expected = format!("{:x}", Sha256::digest(&bytes));
+        let expected = crate::digest_hex::encode(Sha256::digest(&bytes));
         fs::write(&path, bytes).unwrap();
         let error = verified_entries(&root, &expected, || false).unwrap_err();
         fs::remove_dir_all(root).unwrap();

@@ -15,7 +15,7 @@ Small fixes can go directly to a pull request. For usage questions, see [Support
 
 ## Set up your workspace
 
-The application uses Node.js **24.14.0 or newer** and pnpm **11.11.0**. Running media workflows also needs FFmpeg and FFprobe. Perl or a system ExifTool improves metadata extraction.
+The application uses Node.js **26.15.1 LTS** and pnpm **12.31.0**. Running media workflows also needs FFmpeg and FFprobe. Perl or a system ExifTool improves metadata extraction.
 
 From the repository root:
 

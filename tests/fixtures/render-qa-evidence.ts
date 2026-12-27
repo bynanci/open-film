@@ -109,8 +109,8 @@ export function syntheticRenderQaEvidence(
     runAttempt: "1",
     platformId,
     host: { release: "synthetic", runnerImage: "synthetic-test-image" },
-    nodeVersion: "v24.14.0",
-    pnpmVersion: "11.11.0",
+    nodeVersion: "v26.15.1",
+    pnpmVersion: "12.31.0",
     policy: { version: 1, sha256: renderQaPolicySha256 },
     admission: {
       schemaVersion: 1,

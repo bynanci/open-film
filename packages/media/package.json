@@ -9,7 +9,7 @@
   "dependencies": {
     "@openfilm/core": "workspace:*",
     "@openfilm/metadata": "workspace:*",
-    "exiftool-vendored.pl": "13.59.3",
+    "exiftool-vendored.pl": "13.69.0",
     "@openfilm/plugin-sdk": "workspace:*"
   },
   "license": "Apache-2.0",

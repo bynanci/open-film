@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const native = vi.hoisted(() => ({
-  version: "3.3.3",
+  version: "3.5.1",
   load: vi.fn(),
   func: vi.fn(),
   rename: vi.fn(),
@@ -21,7 +21,7 @@ const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
 beforeEach(() => {
   vi.resetModules();
   vi.clearAllMocks();
-  native.version = "3.3.3";
+  native.version = "3.5.1";
   native.load.mockReturnValue({ func: native.func });
   native.func.mockImplementation((_convention: string, name: string) =>
     name === "GetLastError" ? native.lastError : native.rename,

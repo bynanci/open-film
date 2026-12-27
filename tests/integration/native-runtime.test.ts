@@ -189,16 +189,16 @@ it("inventories the actual loaded host Koffi addon and all upstream MIT notices"
   roots.push(root);
   const { output, manifest } = await bundle(root);
   expect(manifest.components.find((c) => c.id === "koffi")).toMatchObject({
-    version: "3.3.3",
+    version: "3.5.1",
     license: "MIT",
   });
   const nativeId = `@koromix/koffi-${process.platform}-${process.arch}`;
   expect(manifest.components.find((c) => c.id === nativeId)).toMatchObject({
-    version: "3.3.3",
+    version: "3.5.1",
     license: "MIT",
   });
   const require = createRequire(join(output, manifest.entries.service));
-  expect((require("koffi") as { version: string }).version).toBe("3.3.3");
+  expect((require("koffi") as { version: string }).version).toBe("3.5.1");
   const loaded = Object.keys(require.cache).filter(
     (path) => path.startsWith(output) && path.endsWith("koffi.node"),
   );

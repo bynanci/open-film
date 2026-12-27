@@ -6,7 +6,7 @@
 
 ## 1. 準備環境
 
-先安裝 Git、**Node.js 24.14.0 或更新版本**、**pnpm 11.11.0**，以及可從終端機呼叫的 **FFmpeg 和 FFprobe**。確認版本：
+先安裝 Git、**Node.js 26.15.1 LTS**、**pnpm 12.31.0**，以及可從終端機呼叫的 **FFmpeg 和 FFprobe**。確認版本：
 
 ```sh
 node --version

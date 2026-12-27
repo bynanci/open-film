@@ -91,13 +91,15 @@ def run_methods(executable,output,timeout=30,baseline=False,env=None):
 
 def controls_verified(record):
     try:
-        if not re.search(r'^release: 1\.99\.0$',record['compiler'],re.M):return False
+        if not re.search(r'^release: 1\.101\.0$',record['compiler'],re.M):return False
         if record['profile']!=PROFILE or record['sourceSHA256']!=record['expectedSourceSHA256']:return False
         directories=record['targetDirectories']
         if len(directories)!=3 or len({str(Path(p).resolve()) for p in directories})!=3:return False
         if record['nativeBuild']['returncode']!=0 or record['nativeBuild']['timeout']:return False
         identities=record['transitiveIdentities']
-        if not identities['baseline'] or identities['baseline']!=identities['patched'] or identities['patched']!=identities['application']:return False
+        if record['registryControlScope']!=closure.control_scope():return False
+        if not identities['baseline'] or identities['baseline']!=identities['patched'] or identities['patched']!=identities['preUpgrade']:return False
+        if not identities['application'] or identities['application']==identities['preUpgrade']:return False
         for group,want in [('baseline','reproduced-null-pointer-ub'),('patched','passed'),('application','passed')]:
             rows=record[group]
             if [row['method'] for row in rows]!=METHODS:return False
@@ -156,23 +158,30 @@ def run_controls(repository,evidence_dir):
         record['sourceSHA256']=source.sha(source.canonical(before));record['expectedSourceSHA256']=record['sourceSHA256']
         lock=(repository/closure.APP/'Cargo.lock').read_bytes();record['lockSHA256']=closure.verify_lock(lock,repository)
         test=(repository/TEST_SOURCE).read_bytes();record['harnessSHA256']=source.sha(test)
-        compiler=capture(['rustc','+1.99.0','-Vv'],repository,evidence_dir/'rustc',60)
+        compiler=capture(['rustc','+1.101.0','-Vv'],repository,evidence_dir/'rustc',60)
         source.require(compiler['returncode']==0,'compiler identity unavailable');record['compiler']=compiler['stdout'].decode()
-        source.require(re.search(r'^release: 1\.99\.0$',record['compiler'],re.M),'wrong Rust version')
+        source.require(re.search(r'^release: 1\.101\.0$',record['compiler'],re.M),'wrong Rust version')
         record['host']=dict(os=platform.platform(),kernel=platform.release(),machine=platform.machine(),
                             environment={k:v for k,v in os.environ.items() if k.startswith(('PKG_CONFIG','CARGO_PROFILE_')) or k in ('CC','CXX','LD_LIBRARY_PATH')})
         record['systemLibraries']={}
         for name,command in {'glib':['pkg-config','--modversion','glib-2.0'],'gio':['pkg-config','--modversion','gio-2.0'],'gtk':['pkg-config','--modversion','gtk+-3.0'],'webkit':['pkg-config','--modversion','webkit2gtk-4.1'],'linker':['cc','--version'],'developmentPackages':['dpkg-query','-W','libglib2.0-dev','libgtk-3-dev','libwebkit2gtk-4.1-dev']}.items():
             record['systemLibraries'][name]=serial(capture(command,repository,evidence_dir/('system-'+name),30))
-        raw=capture(['cargo','+1.99.0','metadata','--locked','--format-version','1','--filter-platform',closure.TARGET,'--manifest-path',str(repository/closure.APP/'Cargo.toml')],repository,evidence_dir/'application-metadata')
+        raw=capture(['cargo','+1.101.0','metadata','--locked','--format-version','1','--filter-platform',closure.TARGET,'--manifest-path',str(repository/closure.APP/'Cargo.toml')],repository,evidence_dir/'application-metadata')
         source.require(raw['returncode']==0,'application metadata failure')
         metadata=json.loads(raw['stdout']);admitted=closure.verify_closure(metadata,lock,repository,before)
         record['transitiveIdentities']['application']=identities(metadata)
         record['closureSHA256']=source.sha(source.canonical(admitted))
+        record['registryControlScope']=closure.control_scope()
         profile_env=dict(os.environ)
         for k,v in PROFILE.items():profile_env['CARGO_PROFILE_RELEASE_'+k.upper().replace('-','_')]=str(v).lower()
         with tempfile.TemporaryDirectory(prefix='openfilm-glib-controls-') as scratch:
             scratch=Path(scratch)
+            def read_metadata(command):
+                raw=capture(command,repository,evidence_dir/'pre-upgrade-metadata')
+                source.require(raw['returncode']==0 and not raw['timeout'],'pre-upgrade control metadata failure')
+                return raw['stdout']
+            previous,_,previous_lock=closure.control_metadata(repository,scratch/'previous',read_metadata)
+            record['transitiveIdentities']['preUpgrade']=identities(previous)
             for group,tree_hash in [('baseline',source.PRISTINE_SHA),('patched',source.PATCHED_SHA)]:
                 work=scratch/group;work.mkdir();crate=work/'glib'
                 files=source.parse_archive((repository/source.INPUTS/'glib-0.18.5.crate').read_bytes())
@@ -180,30 +189,30 @@ def run_controls(repository,evidence_dir):
                 else:shutil.copytree(repository/source.VENDOR,crate)
                 source.require(source.sha(source.canonical(source.inventory_tree(crate)))==tree_hash,'wrong control source')
                 harness=work/'harness';harness.mkdir();(harness/'tests').mkdir();(harness/'tests/glib_variant_str_iter.rs').write_bytes(test)
-                packages,glib,node=glib_packages(metadata)
+                packages,glib,node=glib_packages(previous)
                 manifest='[package]\nname="openfilm-glib-control"\nversion="0.0.0"\nedition="2021"\nresolver="2"\n[workspace]\n[dependencies]\n'
                 manifest+='glib={path="../glib",version="=0.18.5",default-features=false,features='+json.dumps(sorted(node['features']))+'}\n'
-                # Explicit aliases pin every transitive version/feature from the app,
+                # Both old controls use the same complete pre-upgrade closure,
                 # including build/proc-macro edges. Compare actual resolved metadata.
                 for i,(p,n) in enumerate(packages):
                     source.require(p['source']=='registry+https://github.com/rust-lang/crates.io-index','foreign transitive source')
                     manifest+=f'pin{i}={{package={json.dumps(p["name"])},version="={p["version"]}",default-features=false,features={json.dumps(sorted(n["features"]))}}}\n'
-                (harness/'Cargo.toml').write_text(manifest);(harness/'Cargo.lock').write_bytes(lock)
+                (harness/'Cargo.toml').write_text(manifest);(harness/'Cargo.lock').write_bytes(previous_lock)
                 group_dir=evidence_dir/group;group_dir.mkdir(exist_ok=True)
                 (group_dir/'Cargo.toml').write_text(manifest);(group_dir/'glib_variant_str_iter.rs').write_bytes(test)
                 env=dict(profile_env,CARGO_TARGET_DIR=str(work/'target'));record['targetDirectories'].append(env['CARGO_TARGET_DIR'])
                 try:
-                    raw=capture(['cargo','+1.99.0','metadata','--format-version','1','--filter-platform',closure.TARGET,'--manifest-path',str(harness/'Cargo.toml')],work,group_dir/'metadata',env=env)
+                    raw=capture(['cargo','+1.101.0','metadata','--format-version','1','--filter-platform',closure.TARGET,'--manifest-path',str(harness/'Cargo.toml')],work,group_dir/'metadata',env=env)
                     source.require(raw['returncode']==0,'control metadata failure')
                     resolved=json.loads(raw['stdout']);record['transitiveIdentities'][group]=identities(resolved)
                     resolved_glib=glib_packages(resolved)
                     source.require(resolved_glib[1]['source'] is None and Path(resolved_glib[1]['manifest_path']).resolve()==crate/'Cargo.toml','wrong control resolved source')
                     source.require(sorted(resolved_glib[2]['features'])==sorted(node['features']),'GLib feature mismatch')
-                    source.require(identities(resolved)==identities(metadata),'transitive version/feature mismatch')
+                    source.require(identities(resolved)==identities(previous),'transitive version/feature mismatch')
                     (group_dir/'Cargo.lock').write_bytes((harness/'Cargo.lock').read_bytes())
                     record[group+'LockSHA256']=source.sha((harness/'Cargo.lock').read_bytes())
                     record[group+'SourceTreeSHA256']=tree_hash
-                    raw=capture(['cargo','+1.99.0','test','--locked','--release','--manifest-path',str(harness/'Cargo.toml'),'--test','glib_variant_str_iter','--no-run','--message-format=json'],work,group_dir/'build',env=env)
+                    raw=capture(['cargo','+1.101.0','test','--locked','--release','--manifest-path',str(harness/'Cargo.toml'),'--test','glib_variant_str_iter','--no-run','--message-format=json'],work,group_dir/'build',env=env)
                     executable=executable_from_build(raw)
                     shutil.copy2(executable,group_dir/'test-executable')
                     record[group]=run_methods(executable,group_dir,baseline=group=='baseline',env=env)
@@ -212,9 +221,9 @@ def run_controls(repository,evidence_dir):
                 source.require(source.sha(source.canonical(source.inventory_tree(crate)))==tree_hash,'control source changed during build')
             target=scratch/'application-target';record['targetDirectories'].append(str(target))
             env=dict(profile_env,CARGO_TARGET_DIR=str(target))
-            native=capture(['cargo','+1.99.0','build','--locked','--release','--manifest-path',str(repository/closure.APP/'Cargo.toml')],repository,evidence_dir/'native-build',env=env)
+            native=capture(['cargo','+1.101.0','build','--locked','--release','--manifest-path',str(repository/closure.APP/'Cargo.toml')],repository,evidence_dir/'native-build',env=env)
             record['nativeBuild']=serial(native)
-            raw=capture(['cargo','+1.99.0','test','--locked','--release','--manifest-path',str(repository/closure.APP/'Cargo.toml'),'--test','glib_variant_str_iter','--no-run','--message-format=json'],repository,evidence_dir/'application-build',env=env)
+            raw=capture(['cargo','+1.101.0','test','--locked','--release','--manifest-path',str(repository/closure.APP/'Cargo.toml'),'--test','glib_variant_str_iter','--no-run','--message-format=json'],repository,evidence_dir/'application-build',env=env)
             try:record['application']=run_methods(executable_from_build(raw),evidence_dir/'application',env=env)
             except (ValueError,OSError,KeyError,TypeError) as exc:record['application']=blocked_methods(str(exc));record['errors'].append('application: '+str(exc))
         source.require(source.verify_source(repository)==before,'source changed during execution')

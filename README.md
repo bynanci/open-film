@@ -66,8 +66,8 @@ for its supported boundary.
 ### Prerequisites
 
 - Git
-- Node.js **24.14.0 or newer**
-- pnpm **11.11.0**, as pinned in `package.json`
+- Node.js **26.15.1 LTS**
+- pnpm **12.31.0**, as pinned in `package.json`
 - FFmpeg and FFprobe available on your `PATH`
 
 The browser-based development workspace does not require Rust. Native-shell

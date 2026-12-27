@@ -71,9 +71,10 @@ rdi            0x0                 0
 
     def valid(self):
         passing=[dict(method=n,outcome='passed',executableSHA256='a'*64) for n in m.METHODS]
-        return dict(nativeBuild=dict(returncode=0,timeout=False),compiler='rustc 1.99.0 (test)\nrelease: 1.99.0\nhost: x86_64-unknown-linux-gnu\n',profile=copy.deepcopy(m.PROFILE),
+        return dict(nativeBuild=dict(returncode=0,timeout=False),compiler='rustc 1.101.0 (test)\nrelease: 1.101.0\nhost: x86_64-unknown-linux-gnu\n',profile=copy.deepcopy(m.PROFILE),
                     sourceSHA256='s',expectedSourceSHA256='s',targetDirectories=['/a','/b','/c'],
-                    transitiveIdentities={'baseline':['x'],'patched':['x'],'application':['x']},
+                    registryControlScope=m.closure.control_scope(),
+                    transitiveIdentities={'baseline':['x'],'patched':['x'],'preUpgrade':['x'],'application':['new']},
                     baseline=[dict(method=n,outcome='reproduced-null-pointer-ub',executableSHA256='b'*64) for n in m.METHODS],patched=copy.deepcopy(passing),application=copy.deepcopy(passing))
 
     def refuse(self,record):
@@ -86,6 +87,10 @@ rdi            0x0                 0
         r=self.valid();r['targetDirectories'][1]='/a';self.refuse(r)
     def test_transitive_feature_mismatch(self):
         r=self.valid();r['transitiveIdentities']['patched']=['other'];self.refuse(r)
+    def test_application_cannot_reuse_historical_transitives(self):
+        r=self.valid();r['transitiveIdentities']['application']=['x'];self.refuse(r)
+    def test_prior_stack_is_bound_to_its_own_control_metadata(self):
+        r=self.valid();r['transitiveIdentities']['preUpgrade']=['new'];self.refuse(r)
     def test_wrong_rust_version(self):
         r=self.valid();r['compiler']='rustc 1.98.0';self.refuse(r)
     def test_debug_profile_rejected(self):

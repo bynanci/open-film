@@ -13,7 +13,7 @@ for (const signal of ["SIGTERM", "SIGINT"] as const)
     void close().then(
       () => {
         process.exitCode ??= 0;
-        if (process.connected) process.disconnect();
+        if (process.connected) process.disconnect?.();
       },
       (error: unknown) => {
         process.exitCode = 1;
@@ -23,7 +23,7 @@ for (const signal of ["SIGTERM", "SIGINT"] as const)
             message: error instanceof Error ? error.message : String(error),
           }),
         );
-        if (process.connected) process.disconnect();
+        if (process.connected) process.disconnect?.();
       },
     );
   });

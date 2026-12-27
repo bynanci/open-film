@@ -1,4 +1,5 @@
 // Modified by OpenFilm contributors on 2026-10-30. See LICENSE and NOTICE.
+import { isUtf8 } from "node:buffer";
 import { createHash } from "node:crypto";
 import {
   lstat,
@@ -33,8 +34,30 @@ function inside(repository, path) {
     throw new Error("Contribution outside repository");
   return value;
 }
+// pnpm 12 locks its own bootstrap separately. The virtual store contains
+// exactly the second document. Commit both to the receipt, but never use
+// build-tool packages to resolve an application's runtime dependencies.
+function dependencyDocument(source) {
+  if (!isUtf8(source)) throw new Error("Invalid frozen lock encoding");
+  const text = source.toString();
+  const delimiters = [...text.matchAll(/^---(?:\r?\n|$)/gm)];
+  if (!delimiters.length) return source;
+  if (delimiters.length !== 2 || delimiters[0].index !== 0)
+    throw new Error("Unexpected frozen lock documents");
+  const [, bootstrap, dependencies] = text.split(/^---\r?\n/m);
+  if (
+    !bootstrap?.startsWith("lockfileVersion: ") ||
+    !/^ {4}packageManagerDependencies:\r?\n {6}pnpm:\r?$/m.test(bootstrap) ||
+    !dependencies?.startsWith("lockfileVersion: ") ||
+    !/^settings:\r?$/m.test(dependencies) ||
+    /^ {4}packageManagerDependencies:/m.test(dependencies)
+  )
+    throw new Error("Invalid pnpm bootstrap or application lock");
+  return Buffer.from(dependencies);
+}
 async function frozenLock(repository) {
-  const bytes = await readFile(join(repository, "pnpm-lock.yaml"));
+  const source = await readFile(join(repository, "pnpm-lock.yaml"));
+  const bytes = dependencyDocument(source);
   try {
     const installed = await readFile(
       join(repository, "node_modules/.pnpm/lock.yaml"),
@@ -46,7 +69,7 @@ async function frozenLock(repository) {
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
   }
-  return { bytes, sha256: digest(bytes) };
+  return { bytes, sha256: digest(source) };
 }
 function registryIntegrity(lock, name, version) {
   const packages = lock

@@ -40,11 +40,14 @@ git(root, "commit", "-qm", "Synthetic source fixture")
 candidate = git(root, "rev-parse", "HEAD")
 source = policy.source.verify_source(root)
 metadata = dict(version=1, workspace_root=str(app), workspace_members=["root"], resolve=dict(root="root", nodes=[]), packages=[])
-packages = [("root", "openfilm-desktop", "1.0.0", None, str(app / "Cargo.toml")), ("glib", "glib", "0.18.5", None, str(root / policy.source.VENDOR / "Cargo.toml"))]
+packages = [("root", "openfilm-desktop", "1.0.0", None, str(app / "Cargo.toml")),
+            ("glib", "glib", policy.closure.FAMILY["glib"], policy.REGISTRY, str(policy.closure.registry_manifest()))]
 packages += [(name, name, version, policy.REGISTRY, str(root / "cache" / name / "Cargo.toml")) for name, version in policy.closure.FAMILY.items() if name != "glib"]
 for identity, name, version, origin, path in packages:
     metadata["packages"].append(dict(id=identity, name=name, version=version, source=origin, manifest_path=path))
     deps = [dict(name=n.replace("-", "_"), pkg=n, dep_kinds=[dict(kind=None, target=None)]) for n in policy.closure.FAMILY] if identity == "root" else []
+    if identity == "glib":
+        deps = [dict(name="gio_sys", pkg="gio-sys", dep_kinds=[dict(kind=None, target=None)])]
     metadata["resolve"]["nodes"].append(dict(id=identity, features=[], deps=deps, dependencies=[d["pkg"] for d in deps]))
 lock = (app / "Cargo.lock").read_bytes()
 closure = policy.closure.verify_closure(metadata, lock, root, source)
@@ -79,14 +82,31 @@ for name, report in audit["reports"].items():
     report.update(dbCommit=audit["dbCommit"], stdoutFile=name + ".stdout", stderrFile=name + ".stderr", stdoutSHA256=policy.source.sha(raw), stderrSHA256=policy.source.sha(b""), seconds=1.0)
     (ad / (name + ".stdout")).write_bytes(raw)
     (ad / (name + ".stderr")).write_bytes(b"")
-registry = copy.deepcopy(metadata)
-registry["packages"][1]["source"] = policy.REGISTRY
-registry_lock = policy.auditor.current_registry_seed(lock)
+# Exercise the actual, pre-upgrade and original graphs even in shallow test
+# checkouts. Production evidence retrieves the pre-upgrade files from Git.
+previous = copy.deepcopy(metadata)
+for package in previous["packages"]:
+    if package["name"] == "glib":
+        package.update(version="0.18.5", source=None, manifest_path=str(root / policy.source.VENDOR / "Cargo.toml"))
+    if package["name"] == "gio-sys":
+        package["version"] = "0.18.1"
+regression["transitiveIdentities"] = {
+    "application": policy.controls.identities(metadata),
+    **{name: policy.controls.identities(previous) for name in ("baseline", "patched", "preUpgrade")},
+}
+registry = copy.deepcopy(previous)
+registry["packages"][1].update(source=policy.REGISTRY, manifest_path=str(root / "cache/glib-0.18.5/Cargo.toml"))
+registry_lock = subprocess.run(
+    ["patch", "--silent", "--batch", "--fuzz=0", "--output=-", str(root / policy.source.INPUTS / "original-registry-Cargo.lock")],
+    input=(REPO / "tests/fixtures/pre-upgrade-registry.patch").read_bytes(), capture_output=True, check=True,
+).stdout
+assert policy.source.sha(registry_lock) == policy.closure.CONTROL_REGISTRY_SHA
 audit["currentRegistryLockSHA256"] = audit["currentRegistrySeedSHA256"] = policy.source.sha(registry_lock)
 audit["reports"]["actual"]["lockSHA256"] = audit["lockSHA256"]
 audit["reports"]["currentRegistry"]["lockSHA256"] = audit["currentRegistryLockSHA256"]
 (ad / "current-registry-Cargo.lock").write_bytes(registry_lock)
 (ad / "historical-Cargo.lock").write_bytes((root / policy.source.INPUTS / "original-registry-Cargo.lock").read_bytes())
+save(ad / "pre-upgrade-metadata.stdout", previous)
 for path, value in ((evidence / "source.json", source), (evidence / "closure.json", closure), (evidence / "controls/regression.json", regression), (evidence / "metadata.json", metadata), (ad / "audit.json", audit), (ad / "actual-metadata.stdout", metadata), (ad / "current-registry-metadata.stdout", registry)):
     save(path, value)
 # Expected admission is produced by the original complete CLI, not a hand-built
