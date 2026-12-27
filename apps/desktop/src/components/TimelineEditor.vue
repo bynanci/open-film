@@ -1081,6 +1081,7 @@ async function setEditMode(mode: "story" | "precision" | "transcript") {
 }
 const workspaceHeight = ref<number>();
 let layoutObserver: ResizeObserver | undefined;
+let observedWorkbench: Element | null = null;
 let layoutFrame = 0;
 const skippedClipIds = ref<string[]>([]);
 // Reviewed command plans must remain plain data: their validation clones the
@@ -3553,12 +3554,25 @@ function measureWorkspace() {
     if (!props.active || !workspace) return;
     const footer = editorElement.value?.querySelector(".editor-shortcuts");
     const footerHeight = footer?.getBoundingClientRect().height ?? 0;
-    const dock = document
+    // The desktop Story grid must refit when the pipeline drawer replaces
+    // its dock or closes without a window resize. Their grid item persists.
+    const workbench =
+      editMode.value === "story" && window.innerWidth >= 901
+        ? document.querySelector(".pipeline-workbench-root")
+        : null;
+    if (workbench !== observedWorkbench) {
+      if (observedWorkbench) layoutObserver?.unobserve(observedWorkbench);
+      if (workbench) layoutObserver?.observe(workbench);
+      observedWorkbench = workbench;
+    }
+    const dock = (workbench ?? document)
       .querySelector(".pipeline-status-bar")
       ?.getBoundingClientRect();
+    // The grid can push the dock below the viewport until the workspace
+    // shrinks. Reserve its full measured height on the first layout pass.
     const bottomEdge =
       dock && dock.height > 0 && dock.top >= 0
-        ? Math.min(window.innerHeight, dock.top)
+        ? Math.min(window.innerHeight - (workbench ? dock.height : 0), dock.top)
         : window.innerHeight;
     const measuredHeight = Math.max(
       editMode.value !== "story" ? 416 : 272,
