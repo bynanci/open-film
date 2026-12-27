@@ -3,7 +3,6 @@ import argparse
 import gc
 import importlib.metadata
 import json
-import math
 import os
 import pathlib
 import sys
@@ -34,13 +33,43 @@ def engine_version():
     return "faster-whisper/" + importlib.metadata.version("faster-whisper") + "; ctranslate2/" + importlib.metadata.version("ctranslate2")
 
 
+def pcm_chunks(stream, frame_count):
+    """Read the complete signed 16-bit stream with bounded temporary buffers."""
+    offset = 0
+    while offset < frame_count:
+        count = min(16000 * 30, frame_count - offset)
+        chunk = stream.readframes(count)
+        if len(chunk) != count * 2:
+            raise ValueError("Truncated 16kHz mono 16-bit PCM WAV.")
+        yield offset, chunk
+        offset += count
+
+
+def read_samples(audio):
+    # The provider already extracted mono 16 kHz PCM. Passing normalized
+    # samples avoids a second decode and PyAV's version-dependent open API.
+    with wave.open(str(audio), "rb") as stream:
+        if (stream.getnchannels() != 1 or stream.getframerate() != 16000 or
+                stream.getsampwidth() != 2 or stream.getcomptype() != "NONE"):
+            raise ValueError("Expected a 16kHz mono 16-bit PCM WAV.")
+        frames = stream.getnframes()
+        if frames <= 0 or frames * 2 > audio.stat().st_size:
+            raise ValueError("The extracted audio is empty or truncated.")
+        import numpy as np
+        samples = np.empty(frames, dtype=np.float32)
+        for offset, data in pcm_chunks(stream, frames):
+            pcm = np.frombuffer(data, dtype="<i2")
+            np.multiply(pcm, 1.0 / 32768.0, out=samples[offset:offset + len(pcm)])
+        return samples
+
+
 def perform(model_class, model_path, audio, language, execution, duration, prompt_hints=None):
     emit("stage", stage="loading-model", execution=execution)
     model = model_class(str(model_path), device="cuda" if execution == "gpu" else "cpu",
                         compute_type="float16" if execution == "gpu" else "int8",
                         local_files_only=True)
     emit("stage", stage="transcribing", execution=execution)
-    iterator, information = model.transcribe(str(audio), language=None if language == "auto" else language,
+    iterator, information = model.transcribe(audio, language=None if language == "auto" else language,
                                             word_timestamps=True, vad_filter=True, beam_size=5,
                                             initial_prompt="; ".join(prompt_hints) if prompt_hints else None)
     segments = []
@@ -108,19 +137,14 @@ def main():
         if not args.audio:
             raise ValueError("An extracted local WAV is required.")
         audio = pathlib.Path(args.audio).resolve()
-        with wave.open(str(audio), "rb") as stream:
-            if stream.getnchannels() != 1 or stream.getframerate() != 16000 or stream.getsampwidth() != 2:
-                raise ValueError("Expected a 16kHz mono 16-bit PCM WAV.")
-            duration = stream.getnframes() / stream.getframerate()
-        if not math.isfinite(duration) or duration <= 0:
-            raise ValueError("The extracted audio is empty.")
         hints = json.loads(args.prompt_hints)
         if (not isinstance(hints, list) or len(hints) > 50 or
             any(not isinstance(hint, str) or not hint.strip() or len(hint) > 200 or
                 any(ord(char) < 32 or ord(char) == 127 for char in hint) for hint in hints) or
             sum(len(hint) for hint in hints) > 2000):
             raise ValueError("Invalid or oversized terminology context.")
-        result = transcribe(WhisperModel, path, audio, args.language, args.execution, duration, hints)
+        samples = read_samples(audio)
+        result = transcribe(WhisperModel, path, samples, args.language, args.execution, len(samples) / 16000, hints)
         emit("result", result=result)
         return 0
     except Exception as error:

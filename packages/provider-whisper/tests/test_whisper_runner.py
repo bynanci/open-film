@@ -9,6 +9,7 @@ import sys
 import tempfile
 import types
 import unittest
+import wave
 from unittest.mock import patch
 
 sys.dont_write_bytecode = True
@@ -51,12 +52,44 @@ class RunnerTest(unittest.TestCase):
                     raise RuntimeError("simulated CPU failure")
             def transcribe(model, audio, **settings):
                 calls[-1]["transcribe"] = settings
+                calls[-1]["audio"] = audio
                 def items():
                     yield segment(" partial GPU" if model.device == "cuda" else " complete CPU")
                     if model.device == "cuda" and fail_stream:
                         raise RuntimeError("simulated CUDA execution failure")
                 return items(), types.SimpleNamespace(language=settings["language"] or "en")
         return Model, calls
+
+    def test_passing_samples_does_not_reopen_a_filename_during_gpu_fallback(self):
+        samples = object()
+        Model, calls = self.model(fail_stream=True)
+        runner.transcribe(Model, self.root, samples, "en", "auto", 1)
+        self.assertEqual(len(calls), 2)
+        for call in calls:
+            self.assertIs(call["audio"], samples)
+
+    def test_short_final_pcm_chunk_is_retained_and_truncation_fails(self):
+        data = b"\x00\x80\xff\x7f" * 240001
+        audio = self.root / "sample.wav"
+        with wave.open(str(audio), "wb") as stream:
+            stream.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+            stream.writeframes(data)
+        with wave.open(str(audio), "rb") as stream:
+            chunks = list(runner.pcm_chunks(stream, stream.getnframes()))
+        self.assertEqual([i for i, _ in chunks], [0, 480000])
+        self.assertEqual(b"".join(chunk for _, chunk in chunks), data)
+        audio.write_bytes(audio.read_bytes()[:-2])
+        with wave.open(str(audio), "rb") as stream:
+            with self.assertRaisesRegex(ValueError, "Truncated"):
+                list(runner.pcm_chunks(stream, stream.getnframes()))
+
+    def test_rejects_wrong_sample_rate_before_inference(self):
+        audio = self.root / "sample.wav"
+        with wave.open(str(audio), "wb") as stream:
+            stream.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+            stream.writeframes(b"\x00\x00")
+        with self.assertRaisesRegex(ValueError, "16kHz"):
+            runner.read_samples(audio)
 
     def test_cpu_only_uses_local_int8_and_mandatory_word_timestamps(self):
         Model, calls = self.model()
