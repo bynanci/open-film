@@ -13,6 +13,16 @@ export function formatDuration(
   return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}${fraction ? `.${fraction}` : ""}`;
 }
 
+// A cut shorter than a tenth of a second needs distinct source limits.
+export function shotTime(seconds: number) {
+  const ms = Math.round(seconds * 1000);
+  const whole = formatDuration(Math.floor(ms / 1000), { fractional: false });
+  const fraction = String(ms % 1000)
+    .padStart(3, "0")
+    .replace(/0+$/u, "");
+  return fraction ? `${whole}.${fraction}` : whole;
+}
+
 // The clip rail and the library repeat these two shapes for each card.
 // Keep custom formatting independent and the cache bounded by UI locales.
 const numbers = new Map<UiLocale, Intl.NumberFormat>();

@@ -268,6 +268,97 @@ for (const { locale, title, missing } of [
           }),
         ).toHaveValue("late-shot");
       }
+      // Compare the same shot without leaving the review or starting audio.
+      const inspect = page.getByTestId("storytelling-inspect-shot");
+      const reader = page.getByTestId("storytelling-shot-reader");
+      const picture = reader.locator("video");
+      const pictures: string[] = [];
+      page.on("request", (req) => {
+        if (new URL(req.url()).pathname === `/api/source/${sourceId}`)
+          pictures.push(req.url());
+      });
+      await expect(inspect).toHaveCount(1);
+      await expect(reader).toHaveCount(0);
+      const beforeInspect = reads.length;
+      await inspect.press("Enter");
+      await expect(reader).toHaveCount(1);
+      const checkFrame = async (target: number) => {
+        await expect(picture).toBeVisible();
+        await expect
+          .poll(() =>
+            picture.evaluate(
+              (v: HTMLVideoElement, time) =>
+                v.paused &&
+                v.muted &&
+                v.readyState >= 2 &&
+                !v.seeking &&
+                v.videoWidth > 0 &&
+                Math.abs(v.currentTime - time) < 0.005,
+              target,
+            ),
+          )
+          .toBe(true);
+      };
+      const start = montage ? 1.5 : 0.5;
+      await checkFrame(start + 0.5);
+      await expect(inspect).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(
+        reader.getByRole("button", {
+          name: uiText(locale, "storytelling.frame.first"),
+        }),
+      ).toBeFocused();
+      await reader
+        .getByRole("button", {
+          name: uiText(locale, "storytelling.frame.first"),
+        })
+        .press("Enter");
+      await checkFrame(start + 0.1);
+      await reader
+        .getByRole("button", {
+          name: uiText(locale, "storytelling.frame.last"),
+        })
+        .click();
+      await checkFrame(start + 0.9);
+      expect(reads).toHaveLength(beforeInspect + 1);
+      expect(pictures.length).toBeGreaterThan(0);
+      expect(
+        pictures.every(
+          (url) =>
+            new URL(url).searchParams.get("projectId") === state.projectId,
+        ),
+      ).toBe(true);
+      if (montage) {
+        const choose = page.getByRole("combobox", {
+          name: uiText(locale, "storytelling.pick", { title }),
+        });
+        await choose.selectOption("shot");
+        await expect(reader).toHaveCount(0);
+        await inspect.click();
+        await checkFrame(1);
+        await choose.selectOption("late-shot");
+      } else {
+        await inspect.click();
+      }
+      await expect(reader).toHaveCount(0);
+      await expect(inspect).toHaveAttribute("aria-expanded", "false");
+      if (locale === "zh-TW") {
+        const source = (url: URL) => url.pathname === `/api/source/${sourceId}`;
+        await page.route(source, (route) => route.fulfill({ status: 422 }));
+        await inspect.click();
+        await expect(reader.getByRole("alert")).toHaveText(
+          uiText(locale, "storytelling.frame.failed"),
+        );
+        await expect(picture).toHaveCount(0);
+        await expect(save).toBeEnabled();
+        await page.unroute(source);
+        await inspect.click();
+        await expect(reader).toHaveCount(0);
+        await inspect.click();
+        await checkFrame(start + 0.5);
+        await inspect.click();
+        await expect(reader).toHaveCount(0);
+      }
       // Simulate a changed revision or unreviewed story text.
       // Neither response should let the old review download again.
       await page.route(endpoint, async (route) => {
@@ -283,6 +374,26 @@ for (const { locale, title, missing } of [
         uiText(locale, "storytelling.stale"),
       );
       await expect(save).toHaveCount(0);
+      if (!montage) {
+        await page.unroute(endpoint);
+        await prepare.click();
+        await expect(inspect).toBeVisible();
+        const mediaReads = pictures.length;
+        await page.route(endpoint, async (route) => {
+          const response = await route.fetch();
+          const current = await response.json();
+          await route.fulfill({
+            response,
+            json: { ...current, revision: "outdated" },
+          });
+        });
+        await inspect.click();
+        await expect(page.getByTestId("storytelling-error")).toHaveText(
+          uiText(locale, "storytelling.stale"),
+        );
+        await expect(reader).toHaveCount(0);
+        expect(pictures).toHaveLength(mediaReads);
+      }
       expect(downloads).toEqual([
         "storytelling-coverage.json",
         ...(missing ? ["storytelling-checklist.txt"] : []),

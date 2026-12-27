@@ -17,7 +17,13 @@ import {
 } from "@openfilm/exporters";
 import WorkspaceLoading from "./WorkspaceLoading.vue";
 import { api } from "../api";
-import { formatDuration } from "../i18n/format";
+import { shotTime } from "../i18n/format";
+
+const StorytellingFrame = defineAsyncComponent({
+  loader: () => import("./StorytellingFrame.vue"),
+  loadingComponent: WorkspaceLoading,
+  delay: 150,
+});
 
 // The narration tools are only needed after a review with spoken lines.
 const StorytellingReading = defineAsyncComponent({
@@ -49,6 +55,56 @@ function inspect(snapshot: Snapshot, choices = new Map<string, string>()) {
 }
 const review = shallowRef<ReturnType<typeof inspect>>();
 const shotList = ref<HTMLOListElement>();
+type Inspection = { kind: "frames"; beatId: string; clipId: string };
+const frame = shallowRef<{
+  beatId: string;
+  assetId: string;
+  sourceIn: number;
+  sourceOut: number;
+}>();
+function toggleFrame(row: StorytellingReviewRow) {
+  if (props.busy || loading.value || !row.selectedClipId) return;
+  const close = frame.value?.beatId === row.beatId;
+  frame.value = undefined;
+  if (!close)
+    void run(true, {
+      kind: "frames",
+      beatId: row.beatId,
+      clipId: row.selectedClipId,
+    });
+}
+function inspectFrame(next: ReturnType<typeof inspect>, target: Inspection) {
+  const row = next.coverage.rows.find((item) => item.beatId === target.beatId);
+  const shot = row?.choices.find((item) => item.clipId === target.clipId);
+  if (!shot || row?.selectedClipId !== target.clipId) return false;
+  for (const track of next.snapshot.composition.tracks) {
+    if (
+      track.type !== "video" ||
+      track.visible === false ||
+      track.timing === "overlay"
+    )
+      continue;
+    const clip = track.clips.find(
+      (item) => item.beatId === target.beatId && item.id === target.clipId,
+    );
+    if (!clip) continue;
+    frame.value = {
+      beatId: target.beatId,
+      assetId: clip.assetId,
+      sourceIn: shot.sourceIn,
+      sourceOut: shot.sourceOut,
+    };
+    return true;
+  }
+  return false;
+}
+watch(
+  () => props.busy,
+  (busy) => {
+    if (busy) frame.value = undefined;
+  },
+  { flush: "sync" },
+);
 let lastGap = -1;
 const loading = ref(false);
 const error = ref<"failed" | "stale">();
@@ -88,6 +144,7 @@ function checklist({ rows, document }: ReturnType<typeof inspect>["coverage"]) {
 }
 
 function invalidate() {
+  frame.value = undefined;
   operation?.abort();
   operation = undefined;
   loading.value = false;
@@ -133,6 +190,7 @@ function download(
 
 function selectShot(row: StorytellingReviewRow, event: Event) {
   if (!review.value || props.busy || operation) return;
+  frame.value = undefined;
   const selected = (event.target as HTMLSelectElement).value;
   const choices = new Map(review.value.choices);
   if (selected) choices.set(row.beatId, selected);
@@ -143,16 +201,6 @@ function selectShot(row: StorytellingReviewRow, event: Event) {
     invalidate();
     error.value = "stale";
   }
-}
-
-// A cut shorter than a tenth of a second needs distinct source limits.
-function shotTime(seconds: number) {
-  const ms = Math.round(seconds * 1000);
-  const whole = formatDuration(Math.floor(ms / 1000), { fractional: false });
-  const fraction = String(ms % 1000)
-    .padStart(3, "0")
-    .replace(/0+$/u, "");
-  return fraction ? `${whole}.${fraction}` : whole;
 }
 
 function selectedRange(row: StorytellingReviewRow) {
@@ -180,16 +228,20 @@ function choiceLabel(
 }
 
 async function run(
-  save: boolean,
-  file?: { kind: "script" | "cues"; json: string } | { kind: "checklist" },
+  recheck: boolean,
+  action?:
+    | { kind: "script" | "cues"; json: string }
+    | { kind: "checklist" }
+    | Inspection,
 ) {
   const previous = review.value;
-  if (props.busy || operation || (save && !previous)) return;
+  if (props.busy || operation || (recheck && !previous)) return;
   const request = new AbortController();
   operation = request;
   loading.value = true;
   error.value = undefined;
-  if (!save) {
+  if (!recheck) {
+    frame.value = undefined;
     review.value = undefined;
     lastGap = -1;
   }
@@ -206,21 +258,21 @@ async function run(
       JSON.stringify(state.story) !== JSON.stringify(toRaw(props.story)) ||
       JSON.stringify(state.composition) !==
         JSON.stringify(toRaw(props.composition)) ||
-      (save && previous?.snapshot.revision !== state.revision)
+      (recheck && previous?.snapshot.revision !== state.revision)
     ) {
       review.value = undefined;
       error.value = "stale";
       return;
     }
-    const next = inspect(state, save ? previous?.choices : undefined);
-    if (save && previous) {
+    const next = inspect(state, recheck ? previous?.choices : undefined);
+    if (recheck && previous) {
       const json = JSON.stringify(next.coverage.document);
       if (
         json !== JSON.stringify(previous.coverage.document) ||
-        (file?.kind === "checklist" &&
+        (action?.kind === "checklist" &&
           (!next.coverage.unresolved ||
             checklist(next.coverage) !== checklist(previous.coverage))) ||
-        (file &&
+        (action &&
           (JSON.stringify(state.story) !==
             JSON.stringify(previous.snapshot.story) ||
             JSON.stringify(state.composition) !==
@@ -230,9 +282,14 @@ async function run(
         error.value = "stale";
         return;
       }
-      if (file?.kind === "checklist")
+      if (action?.kind === "frames") {
+        if (!inspectFrame(next, action)) {
+          review.value = undefined;
+          error.value = "stale";
+        }
+      } else if (action?.kind === "checklist")
         download(checklist(next.coverage), "checklist");
-      else if (file) download(file.json, file.kind);
+      else if (action) download(action.json, action.kind);
       else download(json);
     } else review.value = next;
   } catch {
@@ -252,6 +309,7 @@ async function run(
 <template>
   <section
     class="coverage"
+    :class="{ inspecting: frame }"
     data-testid="storytelling-coverage"
     :aria-label="t('storytelling.title')"
   >
@@ -346,6 +404,41 @@ async function run(
           <p v-else-if="row.selectedClipId && row.choices[0]" class="range">
             {{ choiceLabel(row.choices[0], 0) }}
           </p>
+          <button
+            v-if="row.selectedClipId"
+            type="button"
+            class="frame-toggle"
+            data-testid="storytelling-inspect-shot"
+            :aria-expanded="frame?.beatId === row.beatId"
+            :aria-label="
+              t(
+                frame?.beatId === row.beatId
+                  ? 'storytelling.frame.hideLabel'
+                  : 'storytelling.frame.showLabel',
+                { title: row.title },
+              )
+            "
+            :disabled="busy"
+            :aria-disabled="busy || loading"
+            @click="toggleFrame(row)"
+          >
+            {{
+              t(
+                frame?.beatId === row.beatId
+                  ? "storytelling.frame.hide"
+                  : "storytelling.frame.show",
+              )
+            }}
+          </button>
+          <StorytellingFrame
+            v-if="frame && frame.beatId === row.beatId"
+            :project-id="projectId"
+            :revision="review.snapshot.revision"
+            :asset-id="frame.assetId"
+            :source-in="frame.sourceIn"
+            :source-out="frame.sourceOut"
+            :title="row.title"
+          />
         </li>
       </ol>
       <p class="privacy">{{ t("storytelling.privacy") }}</p>
@@ -388,10 +481,11 @@ async function run(
 
 <style scoped>
 .coverage {
+  container-type: inline-size;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--of-space-3);
-  padding: var(--of-space-5);
+  padding: clamp(var(--of-space-2), 3%, var(--of-space-5));
   margin-block: var(--of-space-3);
   background: var(--of-surface-1);
   border-radius: var(--of-radius-lg);
@@ -450,6 +544,10 @@ button:hover:not(:disabled) {
   background: var(--of-accent);
   color: var(--of-accent-ink);
 }
+.frame-toggle {
+  margin-block-start: var(--of-space-1);
+  max-width: 100%;
+}
 .go {
   color: var(--of-accent);
   background: transparent;
@@ -464,6 +562,19 @@ ol {
   overflow: auto;
   padding: var(--of-space-2) var(--of-space-3) var(--of-space-2) 2rem;
   font-variant-numeric: tabular-nums;
+}
+.inspecting ol {
+  max-height: min(72vh, 42rem);
+}
+@container (max-width: 18rem) {
+  ol {
+    padding-inline: 1.4rem var(--of-space-1);
+  }
+  button,
+  select {
+    padding-inline: var(--of-space-2);
+    max-width: 100%;
+  }
 }
 li {
   padding-block: var(--of-space-2);

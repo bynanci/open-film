@@ -1,5 +1,19 @@
 export default {
   storytelling: {
+    frame: {
+      show: "Check shot",
+      hide: "Hide shot",
+      showLabel: "Check shot for “{title}”",
+      hideLabel: "Hide shot for “{title}”",
+      label: "Source frame for “{title}”",
+      first: "Start",
+      middle: "Middle",
+      last: "End",
+      loading: "Loading frame…",
+      failed:
+        "Frame unavailable. Check the media link and preview, then close and reopen this view.",
+      note: "Source time {time}. This framing check omits timeline effects.",
+    },
     voice: {
       edit: "Edit this line in the outline",
       show: "Rehearse narration and get a cue sheet",
