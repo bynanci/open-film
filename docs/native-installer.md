@@ -167,8 +167,10 @@ Intel builds compute their own minimum using their own runtime.
 
 The inspected Koffi 3.5.1 addons require macOS 11.0. The resvg-js 2.6.2
 addons declare 10.13 on Intel and 11.0 on Apple Silicon. The ARM64 Homebrew
-FFmpeg 9.1_1 render QA bottle declares 15.0 in ffmpeg, ffprobe and seven
-libraries. Its unrelocated install names include `@@HOMEBREW_CELLAR@@`.
+FFmpeg 9.1_1 Sequoia bottle declares 15.0 in ffmpeg, ffprobe and seven
+libraries. The new Tahoe CI bottle requires 26.0 for ffmpeg and ffprobe.
+These CI dependencies have no installer approval. The Sequoia package's
+unrelocated install names include `@@HOMEBREW_CELLAR@@`.
 The linkage check rejects those placeholders and developer prefix paths.
 Render QA and input hash verification provide no installer approval.
 A distributable runtime still requires a reviewed, self-contained media stack.

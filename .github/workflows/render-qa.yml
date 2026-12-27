@@ -20,9 +20,9 @@ jobs:
           - id: linux-x64
             runner: ubuntu-24.04
           - id: win32-x64
-            runner: windows-2022
+            runner: windows-2025
           - id: darwin-arm64
-            runner: macos-15
+            runner: macos-26
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     defaults:
@@ -58,6 +58,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: pnpm install --frozen-lockfile
+      - name: Exercise the native Tauri runner path on each host
+        run: pnpm exec vitest run tests/unit/native-cargo-runner.test.ts --maxWorkers=1 --passWithNoTests=false
       - name: Exercise schema and acquisition failure controls
         run: pnpm exec vitest run tests/unit/render-qa-fonts.test.ts tests/unit/render-qa-tools.test.ts tests/unit/render-qa-archive.test.ts tests/unit/render-qa-bin.test.ts tests/unit/render-qa-policy.test.ts tests/unit/render-qa-evidence.test.ts tests/unit/ci-render-qa.test.ts --maxWorkers=1
       - name: Admit fixed platform tools and licensed font bytes
@@ -70,6 +72,8 @@ jobs:
         run: pnpm test:render-qa
       - name: Run the explicit finishing selection with strict JSON accounting
         run: pnpm exec tsx scripts/ci/run-render-qa-finishing.ts "$RUNNER_TEMP/openfilm-render-qa-finishing"
+      - name: Exercise live and interrupted jobs with real child processes
+        run: pnpm exec vitest run packages/application/tests/review-owner-recovery.test.ts packages/application/tests/intelligence-owner-recovery.test.ts --maxWorkers=1 --passWithNoTests=false
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

@@ -150,6 +150,15 @@ export interface RenderQaToolReceipt {
   > | null;
   dependencies: string[];
 }
+// GitHub refreshes patch releases behind the macos-26 runner label.
+export function admitMacQaHost(platformId: string, productVersion: string) {
+  if (
+    platformId !== "darwin-arm64" ||
+    !/^26(?:\.(?:0|[1-9]\d?)){1,2}$/u.test(productVersion)
+  )
+    throw new Error("The fixed Homebrew tool recipe requires macOS 26 ARM64");
+}
+
 export async function setupRenderQa(options: {
   root: string;
   platform: NodeJS.Platform;
@@ -263,10 +272,7 @@ export async function setupRenderQa(options: {
         receipt.admittedPackageSha256 = pin.sha256;
       } else {
         const pin = pins.tools["darwin-arm64"];
-        if (!(await run("sw_vers", ["-productVersion"])).startsWith("15."))
-          throw new Error(
-            "The fixed Homebrew tool recipe requires macOS15 ARM64",
-          );
+        admitMacQaHost(platformId, await run("sw_vers", ["-productVersion"]));
         await downloadPinnedBytes(
           `https://raw.githubusercontent.com/Homebrew/homebrew-core/${pin.formulaCommit}/Formula/f/${pin.formula}.rb`,
           pin.formulaSha256,

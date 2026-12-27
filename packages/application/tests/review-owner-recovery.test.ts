@@ -16,6 +16,9 @@ import {
   reviewOwnerState,
 } from "../src/index.js";
 
+const canVerifyLocalOwner = ["linux", "win32", "darwin"].includes(
+  process.platform,
+);
 const cleanup: (() => void | Promise<unknown>)[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -214,7 +217,7 @@ describe("review recovery respects durable execution ownership", () => {
       };
       expect(ownsReviewOwner(reusedPid)).toBe(false);
       expect(reviewOwnerState(reusedPid)).not.toBe("dead");
-      if (["linux", "win32"].includes(process.platform))
+      if (canVerifyLocalOwner)
         expect(reviewOwnerState(ready.job.reviewOwner)).toBe("alive");
       const reopened = await context.open();
       expect(
@@ -244,7 +247,7 @@ describe("review recovery respects durable execution ownership", () => {
     },
   );
 
-  it.skipIf(!["linux", "win32"].includes(process.platform))(
+  it.skipIf(!canVerifyLocalOwner)(
     "recovers only unfinished work from a killed and reaped actual child owner",
     async () => {
       const context = await fixture();
@@ -296,7 +299,7 @@ describe("review recovery respects durable execution ownership", () => {
     },
   );
 
-  it.skipIf(!["linux", "win32"].includes(process.platform))(
+  it.skipIf(!canVerifyLocalOwner)(
     "a normal Open cannot overwrite a newer SQLite retry claim after observing a dead owner",
     async () => {
       const context = await fixture();

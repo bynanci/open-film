@@ -1,6 +1,7 @@
 // Tauri invokes its runner as `node build ...` from this directory. The
 // subcommand token is Node's script path, so restore it before entering Cargo.
 import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const cargoArguments = process.argv.slice(2);
 const captureEntrypoint = resolve(
@@ -13,4 +14,6 @@ process.argv = [
   "build",
   ...cargoArguments,
 ];
-await import(captureEntrypoint);
+// The module loader requires a file URL for drive letters and literal # or %.
+// Keep argv[1] in native form so the entrypoint guard can compare the paths.
+await import(pathToFileURL(captureEntrypoint).href);
