@@ -1,5 +1,34 @@
 # Runtime intake and target staging — issue 141
 
+## Component checks on 2026-12-27
+
+[Input digests and controls](https://github.com/bynanci/open-film/blob/main/docs/evidence/runtime-intake-141/2026-12-27.json)
+record a Linux inspection of the Windows and macOS x64 and ARM64 archives
+for Node 26.15.1 (module ABI 147), Koffi 3.5.1 and resvg 2.6.2. Each binary
+passed its architecture check and failed the opposite one. The source
+archive and the four Node packages have matching LICENSE contents after
+normalizing Windows line endings. Node bundles third-party software whose
+notices still require independent review.
+
+For Windows x64 and macOS ARM64 the pinned FFmpeg, FFprobe and Noto Sans
+CJK TC files also passed the eight-file intake check. Altering the Node
+version or media executable hash failed as expected. The Windows package is
+Gyan 9.0.2. The Apple Silicon package is the Homebrew 9.1_1 Tahoe bottle.
+Both are CI inputs. Intel macOS and Windows ARM64 have only the three binary
+checks. Windows ARM64 has no dispatch lane.
+
+The manual workflows accept Windows Server 2022 and 2025 on x64, macOS
+15 and 26 on Apple Silicon and both corresponding Intel labels. The installer
+also accepts Ubuntu 24.04 x64. The dispatch check compares the runner label,
+GitHub OS and architecture, Node platform and architecture before staging.
+The [installer guide](native-installer.md) describes deployment and linkage.
+
+The inventory contains no installer, signed-byte receipt, independent
+review, target launch, redistribution approval or runtime SPDX. These
+checks leave [#141](https://github.com/bynanci/open-film/issues/141) open.
+
+## Historical intake on 2026-11-11
+
 Status on 2026-11-11: **partial delivery; runtime distribution remains blocked**.
 The checked-in [upstream evidence](https://github.com/bynanci/open-film/blob/9f4abb8de6f8f20b080c59dd50f1cd64af9dc2d5/docs/evidence/runtime-intake-141/upstream-evidence.json)
 records actual bytes fetched over HTTPS and inspected without executing payloads.
@@ -25,8 +54,8 @@ A source snapshot or package license field does not approve a binary's complete
 redistribution obligations. FFmpeg 7.1.1 is a source candidate, not a promised
 shipping version or security endorsement. No all-Cargo-lock attribution was used.
 
-The installer workflow selects `ubuntu-24.04`, `windows-2022` or
-`macos-15-intel`; the runtime producer selects the latter two. The explicit Intel
+The November installer workflow selected `ubuntu-24.04`, `windows-2022` or
+`macos-15-intel`; the runtime producer selected the latter two. The explicit Intel
 label preserves the existing macOS x64 lane after GitHub retired macOS 14 on
 2026-11-02. Both workflows check the selected lane against Node's host identity
 and GitHub's runner OS/architecture before intake or build work. The producer

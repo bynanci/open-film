@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Modified by OpenFilm contributors on 2026-11-17. See LICENSE and NOTICE.
+// Modified by OpenFilm contributors on 2026-12-27. See LICENSE and NOTICE.
 import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { Transform, Writable } from "node:stream";
@@ -110,32 +110,37 @@ function tripleFor(platform, architecture) {
   return `${arch}-${os}`;
 }
 
-/** Keep manual native workflows on their existing explicit x64 host lanes. */
+// Standard hosted runners only. A runner label selects an architecture, never
+// an implicit cross-compile or a fallback to a different runtime artifact.
+const nativeRunners = new Map([
+  ["ubuntu-24.04", ["linux", "Linux", "x64"]],
+  ["windows-2022", ["win32", "Windows", "x64"]],
+  ["windows-2025", ["win32", "Windows", "x64"]],
+  ["macos-15", ["darwin", "macOS", "arm64"]],
+  ["macos-26", ["darwin", "macOS", "arm64"]],
+  ["macos-15-intel", ["darwin", "macOS", "x64"]],
+  ["macos-26-intel", ["darwin", "macOS", "x64"]],
+]);
+
 export function assertNativeDispatchRunner(
   workflow,
   label,
   runner,
   githubRunner,
 ) {
-  const labels =
-    workflow === "runtime-stage"
-      ? ["windows-2022", "macos-15-intel"]
-      : workflow === "installer"
-        ? ["ubuntu-24.04", "windows-2022", "macos-15-intel"]
-        : [];
-  if (!labels.includes(label))
+  const expected = nativeRunners.get(label);
+  if (
+    !expected ||
+    (workflow !== "installer" &&
+      (workflow !== "runtime-stage" || expected[0] === "linux"))
+  )
     fail("Unsupported native workflow/runner selection");
-  const [platform, os] =
-    label === "ubuntu-24.04"
-      ? ["linux", "Linux"]
-      : label === "windows-2022"
-        ? ["win32", "Windows"]
-        : ["darwin", "macOS"];
+  const [platform, os, architecture] = expected;
   if (
     runner?.platform !== platform ||
-    runner?.architecture !== "x64" ||
+    runner?.architecture !== architecture ||
     githubRunner?.os !== os ||
-    githubRunner?.architecture !== "X64"
+    githubRunner?.architecture !== architecture.toUpperCase()
   )
     fail("Native dispatch runner platform/architecture mismatch");
 }

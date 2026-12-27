@@ -110,22 +110,27 @@ it("keeps the full Verify/browser/native commands and adds an always-evaluated t
   const workflow = readFileSync(".github/workflows/render-qa.yml", "utf8");
   for (const token of [
     "ubuntu-24.04",
-    "windows-2022",
-    "macos-15",
-    "darwin-arm64",
+    "- id: win32-x64\n            runner: windows-2025\n",
+    "- id: darwin-arm64\n            runner: macos-26\n",
     "fail-fast: false",
     "if: always()",
     "render-qa-complete:",
     "needs: [render-qa]",
     "MATRIX_RESULT: ${{ needs.render-qa.result }}",
     "HOMEBREW_CACHE: ${{ runner.temp }}/openfilm-render-qa-homebrew",
+    "NATIVE_RUNNER_LABEL: ${{ matrix.runner }}",
+    "packages/application/tests/review-owner-recovery.test.ts",
+    "packages/application/tests/intelligence-owner-recovery.test.ts",
+    "native-cargo-runner.test.ts",
+    'runner installer "$NATIVE_RUNNER_LABEL"',
+    'runner runtime-stage "$NATIVE_RUNNER_LABEL"',
     "scripts/ci/setup-render-qa.ts hosted-tools",
     "pnpm test:render-qa",
     "scripts/ci/check-render-qa-results.ts",
   ])
     expect(workflow).toContain(token);
   expect(workflow).not.toMatch(
-    /continue-on-error|paths-ignore|\bpaths:|macos-14|macos-latest/u,
+    /continue-on-error|paths-ignore|\bpaths:|macos-1[45]|macos-latest/u,
   );
   expect(workflow).toContain("/*.json");
   expect(workflow).toContain("retention-days: 7");

@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -16,6 +16,9 @@ import {
   reviewOwnerState,
 } from "../src/index.js";
 
+const canVerifyLocalOwner = ["linux", "win32", "darwin"].includes(
+  process.platform,
+);
 const cleanup: (() => void | Promise<unknown>)[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -44,7 +47,12 @@ function provider(generate: LanguageProvider["generate"]): LanguageProvider {
   };
 }
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), "openfilm-review-owner-"));
+  // On macOS TMPDIR can start with /var, an alias of /private/var.
+  // Give the parent and child the same physical path. The application
+  // must still reject symlink ancestors in user-supplied glossary paths.
+  const root = await mkdtemp(
+    join(await realpath(tmpdir()), "openfilm-review-owner-"),
+  );
   cleanup.push(() => rm(root, { recursive: true, force: true }));
   const source = join(root, "identity.wav");
   await writeFile(source, "Identity-only audio; no ASR or performance claim.");
@@ -214,7 +222,7 @@ describe("review recovery respects durable execution ownership", () => {
       };
       expect(ownsReviewOwner(reusedPid)).toBe(false);
       expect(reviewOwnerState(reusedPid)).not.toBe("dead");
-      if (["linux", "win32"].includes(process.platform))
+      if (canVerifyLocalOwner)
         expect(reviewOwnerState(ready.job.reviewOwner)).toBe("alive");
       const reopened = await context.open();
       expect(
@@ -244,7 +252,7 @@ describe("review recovery respects durable execution ownership", () => {
     },
   );
 
-  it.skipIf(!["linux", "win32"].includes(process.platform))(
+  it.skipIf(!canVerifyLocalOwner)(
     "recovers only unfinished work from a killed and reaped actual child owner",
     async () => {
       const context = await fixture();
@@ -296,7 +304,7 @@ describe("review recovery respects durable execution ownership", () => {
     },
   );
 
-  it.skipIf(!["linux", "win32"].includes(process.platform))(
+  it.skipIf(!canVerifyLocalOwner)(
     "a normal Open cannot overwrite a newer SQLite retry claim after observing a dead owner",
     async () => {
       const context = await fixture();
