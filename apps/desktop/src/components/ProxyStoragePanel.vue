@@ -158,21 +158,30 @@ async function act(
 }
 function prepare(assetIds = missing.value) {
   return act("prepare", async (projectId, signal) => {
-    await api.proxyQueue(
+    const { jobs } = await api.proxyQueue(
       { projectId, requestId: crypto.randomUUID(), assetIds },
       signal,
     );
     if (signal.aborted) return;
-    await api.proxyRun(projectId, signal);
+    await api.proxyRunSelected(
+      projectId,
+      jobs.map((job) => job.id),
+      signal,
+    );
   });
 }
 function resume() {
   return act("resume", async (projectId, signal) => {
-    await api.proxyResume(
+    const { jobs } = await api.proxyResume(
       { projectId, requestId: crypto.randomUUID(), jobIds: retryJobs.value },
       signal,
     );
-    if (!signal.aborted) await api.proxyRun(projectId, signal);
+    if (!signal.aborted)
+      await api.proxyRunSelected(
+        projectId,
+        jobs.map((job) => job.id),
+        signal,
+      );
   });
 }
 async function cancel() {

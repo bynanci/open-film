@@ -65,6 +65,7 @@ import type {
   ReviewDecisionOperation,
   ReviewDecision,
   ProxyCacheHealth,
+  ProxySourceState,
   ProxyCachePolicy,
   ProxyCleanupPreview,
   ProxyCleanupResult,
@@ -933,6 +934,22 @@ export const api = {
     }>(
       `/proxy-cache?${new URLSearchParams({ projectId, offset: String(offset), limit: "100" })}`,
       { signal },
+    ),
+  proxySource: (projectId: string, assetId: string, signal?: AbortSignal) =>
+    request<{ source: ProxySourceState }>(
+      `/proxy-cache/source?${new URLSearchParams({ projectId, assetId })}`,
+      { signal },
+    ),
+  proxyRunSelected: (
+    projectId: string,
+    jobIds: string[],
+    signal?: AbortSignal,
+  ) => post("/proxy-cache/run", { projectId, jobIds }, signal),
+  proxyCancelOne: (projectId: string, jobId: string, signal?: AbortSignal) =>
+    post<{ jobs: Job[] }>(
+      "/proxy-cache/cancel",
+      { projectId, jobIds: [jobId] },
+      signal,
     ),
   proxyQueue: (
     body: { projectId: string; requestId: string; assetIds: string[] },

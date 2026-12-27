@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 export default {
   proxyStorage: {
+    clipHeading: "編集用プレビュー",
+    prepareClip: "このクリップのプレビューを準備",
+    reloadClip: "プレビューを再読み込み",
+    clipHint:
+      "編集用の軽量ファイルを作成します。書き出しには元の素材を使用します。",
+    clipReadyHint:
+      "再生は自動で中断されません。再読み込みするとプレビューに切り替わります。",
     heading: "プレビューの保存領域",
     usage: "{quota} 中 {used} 使用",
     loading: "保存領域を確認中…",
@@ -12,9 +19,9 @@ export default {
       "一部のキャッシュを確認できません。保存領域を検証するまで削除を停止します。",
     working: "プレビューの保存領域を更新中…",
     running: "バックグラウンドでプレビューを準備中…",
-    prepare: "不足するプレビューを準備",
+    prepare: "このページの不足するプレビューを準備",
     runQueued: "キューを実行（{count}）",
-    resume: "停止した準備を再試行",
+    resume: "このページの停止したプレビューを再試行",
     cancel: "準備をキャンセル",
     verify: "このページを検証",
     previewCleanup: "削除内容を確認",

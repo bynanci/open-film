@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  copyFile,
   link,
   lstat,
   mkdtemp,
@@ -97,7 +98,9 @@ it("publishes a single-link ready preview before scratch cleanup can change its 
   ).toBe(job.proxyCache!.output!.hash);
 });
 
-async function fixture(options: { proxyGenerator?: typeof createProxy } = {}) {
+async function fixture(
+  options: { proxyGenerator?: typeof createProxy; secondSource?: boolean } = {},
+) {
   const root = await mkdtemp(join(tmpdir(), "openfilm-proxy-http-"));
   cleanup.push(() => rm(root, { recursive: true, force: true }));
   const source = join(root, "source.mp4");
@@ -137,6 +140,16 @@ async function fixture(options: { proxyGenerator?: typeof createProxy } = {}) {
     state: {},
     metadata: {},
   });
+  if (options.secondSource) {
+    const other = join(root, "other.mp4");
+    await copyFile(source, other);
+    app.catalog.upsertAsset({
+      ...app.catalog.getAsset("video")!,
+      id: "other",
+      name: "Other clip",
+      uri: pathToFileURL(other).href,
+    });
+  }
   app.close();
   const server = await startServer({ port: 0, ...options });
   cleanup.push(() => server.close());
@@ -158,6 +171,83 @@ async function fixture(options: { proxyGenerator?: typeof createProxy } = {}) {
   };
   return { root, project, projectId, source, sourceHash, base, post, health };
 }
+
+it("prepares the selected source without draining an earlier queued task or exposing paths", async () => {
+  const f = await fixture({ secondSource: true });
+  const { projectId } = f;
+  const url = `${f.base}/proxy-cache/source?projectId=${projectId}&assetId=video`;
+  const state = async () => {
+    const response = await fetch(url);
+    expect(response.status).toBe(200);
+    return (await response.json()).source;
+  };
+  expect(await state()).toEqual({
+    assetId: "video",
+    status: "missing",
+    verification: "unchecked",
+  });
+  expect((await fetch(url + "&assetId=other")).status).toBe(400);
+  expect((await fetch(url + "&path=ignored")).status).toBe(400);
+  expect((await fetch(url.replace(projectId, "foreign"))).status).toBe(409);
+  expect((await fetch(url.replace("=video", "=absent"))).status).toBe(404);
+  const queue = await f.post("/proxy-cache/queue", {
+    projectId,
+    requestId: "order",
+    assetIds: ["other", "video"],
+  });
+  expect(queue.status).toBe(202);
+  const { jobs } = (await queue.json()) as { jobs: Job[] };
+  const first = jobs.find((job) => job.assetId === "other")!;
+  const selected = jobs.find((job) => job.assetId === "video")!;
+  expect(await state()).toMatchObject({ status: "queued", jobId: selected.id });
+  const run = (jobId: string) =>
+    f.post("/proxy-cache/run", { projectId, jobIds: [jobId] });
+  expect((await run("unknown")).status).toBe(409);
+  for (const jobIds of [
+    [],
+    [selected.id, selected.id],
+    [first.id, "unknown"],
+    null,
+    "all",
+  ]) {
+    const rejected = await f.post("/proxy-cache/run", { projectId, jobIds });
+    expect([400, 409, 422]).toContain(rejected.status);
+  }
+  expect((await f.health()).health.queued).toBe(2);
+  expect((await f.health()).worker).toBeUndefined();
+  expect((await run(selected.id)).status).toBe(202);
+  await expect
+    .poll(async () => (await state()).status, { timeout: 15000 })
+    .toBe("ready");
+  const ready = await state();
+  expect(Object.keys(ready).sort()).toEqual([
+    "assetId",
+    "bytes",
+    "jobId",
+    "status",
+    "verification",
+  ]);
+  const full = await f.health();
+  expect(
+    full.health.entries.find((entry) => entry.assetId === "video"),
+  ).toMatchObject(ready);
+  expect(
+    full.health.entries.find((entry) => entry.assetId === "other"),
+  ).toMatchObject({ status: "queued", jobId: first.id });
+  expect((await run(selected.id)).status).toBe(409);
+  expect(
+    (await f.post("/proxy-cache/cancel", { projectId, jobIds: [first.id] }))
+      .status,
+  ).toBe(200);
+  expect((await run(first.id)).status).toBe(409);
+  const media = await fetch(`${f.base}/source/video`, {
+    headers: { Range: "bytes=0-15" },
+  });
+  expect(media.status).toBe(206);
+  expect(media.headers.get("x-openfilm-preview")).toBe("managed");
+  expect((await media.arrayBuffer()).byteLength).toBe(16);
+  expect(await hashFile(f.source)).toBe(f.sourceHash);
+});
 
 it.each(["direct", "normalized-alias", "symlink-alias", "hardlink-alias"])(
   "shares queued preparation and safely rejects same-size corruption through %s paths",

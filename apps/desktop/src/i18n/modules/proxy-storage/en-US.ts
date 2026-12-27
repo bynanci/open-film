@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 export default {
   proxyStorage: {
+    clipHeading: "Editing preview",
+    prepareClip: "Prepare this clip",
+    reloadClip: "Reload preview",
+    clipHint: "Create a lighter copy for editing. Exports use the original.",
+    clipReadyHint:
+      "Playback stays uninterrupted. Reload to use the preview on this clip.",
     heading: "Preview storage",
     usage: "{used} of {quota}",
     loading: "Reading storage…",
@@ -12,9 +18,9 @@ export default {
       "Some cache entries could not be inspected. Cleanup is paused until storage can be verified.",
     working: "Updating preview storage…",
     running: "Preparing previews in the background…",
-    prepare: "Prepare missing previews",
+    prepare: "Prepare missing previews on this page",
     runQueued: "Run queued ({count})",
-    resume: "Retry stopped previews",
+    resume: "Retry stopped previews on this page",
     cancel: "Cancel preparation",
     verify: "Verify this page",
     previewCleanup: "Review cleanup",

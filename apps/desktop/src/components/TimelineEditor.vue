@@ -128,6 +128,9 @@ function deferredPanel<T extends Component>(
     delay: 150,
   });
 }
+const ClipPreviewControl = defineAsyncComponent(
+  () => import("./ClipPreviewControl.vue"),
+);
 const TranscriptEditor = deferredPanel(() => import("./TranscriptEditor.vue"));
 const GraphicSceneInspector = deferredPanel(
   () => import("./GraphicSceneInspector.vue"),
@@ -197,6 +200,7 @@ const emit = defineEmits<{
   importAssets: [];
   relink: [assetId: string];
   activity: [];
+  previewReload: [projectId: string];
   recoverAnalysis: [job: Job, input: import("../api").AnalysisRecoveryInput];
   timebaseChange: [timebase: ProjectTimebaseV1];
   captionTrack: [trackId: string | null | undefined];
@@ -6368,6 +6372,29 @@ onBeforeUnmount(() => {
                   }}
                 </button>
               </div>
+              <ClipPreviewControl
+                v-if="
+                  active &&
+                  selectedAsset.mediaType === 'video' &&
+                  selectedAsset.contentHash &&
+                  selectedAsset.duration &&
+                  selectedSourceInfo?.previewSupported &&
+                  !sourceUnavailable
+                "
+                :key="`${projectId}:${selectedAsset.id}:${selectedAsset.contentHash}`"
+                :source-version="sourceVersion"
+                :project-id="projectId"
+                :asset-id="selectedAsset.id"
+                :jobs="jobs"
+                :blocked="
+                  !!shortcutsBlocked ||
+                  historyBusy ||
+                  directionBlocked ||
+                  hasPending
+                "
+                @activity="emit('activity')"
+                @reload="emit('previewReload', $event)"
+              />
               <div
                 class="editor-presets editor-user-pins"
                 :title="t('editor.pins.hint')"

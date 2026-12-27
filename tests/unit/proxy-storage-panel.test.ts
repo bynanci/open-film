@@ -13,6 +13,7 @@ afterEach(() => {
     .splice(0)
     .reverse()
     .forEach((stop) => stop());
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 const health = (projectId = "one"): ProxyCacheHealth => ({
@@ -193,4 +194,178 @@ it("keeps cancellation usable while a verification request is pending", async ()
   expect(cancel).toHaveBeenCalled();
   finish({ result: { results: [] } });
   await pending;
+});
+
+it("runs only the jobs just queued for the visible page, preserving older work", async () => {
+  const page = health();
+  page.queued = 7;
+  page.hasNext = true;
+  page.total = 101;
+  const queue = vi.fn(async () => ({ jobs: [{ id: "fresh" }] }));
+  const batch = vi.fn(async () => ({}));
+  const selected = vi.fn(async () => ({}));
+  const f = await fixture({
+    proxyCache: async () => ({ health: page }),
+    proxyQueue: queue,
+    proxyRun: batch,
+    proxyRunSelected: selected,
+  });
+  await f.click("proxyStorage.prepare");
+  expect(queue).toHaveBeenCalledWith(
+    { projectId: "one", assetIds: ["clip"], requestId: expect.any(String) },
+    expect.any(AbortSignal),
+  );
+  expect(selected).toHaveBeenCalledWith(
+    "one",
+    ["fresh"],
+    expect.any(AbortSignal),
+  );
+  expect(batch).not.toHaveBeenCalled();
+  await f.click("proxyStorage.runQueued");
+  expect(batch).toHaveBeenCalledWith("one", expect.any(AbortSignal));
+});
+it("starts the new retry job instead of the stopped task or the full queue", async () => {
+  const page = health();
+  Object.assign(page.entries[0]!, { status: "cancelled", jobId: "old" });
+  const resume = vi.fn(async () => ({ jobs: [{ id: "retry" }] }));
+  const selected = vi.fn(async () => ({}));
+  const f = await fixture({
+    proxyCache: async () => ({ health: page }),
+    proxyResume: resume,
+    proxyRunSelected: selected,
+  });
+  await f.click("proxyStorage.resume");
+  expect(resume).toHaveBeenCalledWith(
+    { projectId: "one", jobIds: ["old"], requestId: expect.any(String) },
+    expect.any(AbortSignal),
+  );
+  expect(selected).toHaveBeenCalledWith(
+    "one",
+    ["retry"],
+    expect.any(AbortSignal),
+  );
+  expect(f.api.proxyRun).not.toHaveBeenCalled();
+});
+
+function clipInspector(overrides: Record<string, unknown> = {}) {
+  vi.useFakeTimers();
+  const api = {
+    proxySource: vi.fn(async () => ({
+      source: { assetId: "clip", status: "missing" },
+    })),
+    proxyQueue: vi.fn(async () => ({
+      jobs: [{ id: "fresh", assetId: "clip", type: "proxy" }],
+    })),
+    proxyRunSelected: vi.fn(),
+    proxyCancelOne: vi.fn(),
+    ...overrides,
+  };
+  const component = loadComponent(
+    "apps/desktop/src/components/ClipPreviewControl.vue",
+    {
+      "vue-i18n": { useI18n: () => ({ t: (key: string) => key }) },
+      "../api": { api },
+      "../i18n": { localizeError: String },
+    },
+  );
+  const props = vue.shallowReactive({
+    projectId: "one",
+    assetId: "clip",
+    blocked: false,
+    sourceVersion: 1,
+    onActivity: vi.fn(),
+    onReload: vi.fn(),
+  });
+  const mounted = mountComponent(component, props);
+  let live = true;
+  const leave = () => {
+    if (live) mounted.unmount();
+    live = false;
+  };
+  stops.push(leave);
+  const find = (name: string) => {
+    const button = flatten(mounted.root).find(
+      (node) => node.tag === "button" && text(node) === name,
+    );
+    expect(button, name).toBeDefined();
+    return button!;
+  };
+  return { api, props, leave, find };
+}
+
+it("skips reads on rapid selection and aborts an outstanding lookup on departure", async () => {
+  const rapid = clipInspector();
+  await vi.advanceTimersByTimeAsync(299);
+  rapid.leave();
+  await vi.advanceTimersByTimeAsync(20);
+  expect(rapid.api.proxySource).not.toHaveBeenCalled();
+  let signal: AbortSignal | undefined;
+  let finish!: (value: unknown) => void;
+  const f = clipInspector({
+    proxySource: (_project: string, _id: string, owner: AbortSignal) => {
+      signal = owner;
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    },
+  });
+  await vi.advanceTimersByTimeAsync(300);
+  expect(signal?.aborted).toBe(false);
+  f.leave();
+  expect(signal?.aborted).toBe(true);
+  finish({ source: { assetId: "clip", status: "ready" } });
+  await vi.runAllTimersAsync();
+  expect(f.props.onReload).not.toHaveBeenCalled();
+});
+
+it("starts only the selected queued job, then allows cancellation even while edits are blocked", async () => {
+  let status = "queued";
+  const f = clipInspector({
+    proxySource: async () => ({
+      source: { assetId: "clip", status, jobId: "chosen" },
+    }),
+  });
+  await vi.advanceTimersByTimeAsync(300);
+  status = "running";
+  await (
+    f.find("proxyStorage.prepareClip").props.onClick as () => Promise<void>
+  )();
+  expect(f.api.proxyQueue).not.toHaveBeenCalled();
+  expect(f.api.proxyRunSelected).toHaveBeenCalledWith(
+    "one",
+    ["chosen"],
+    expect.any(AbortSignal),
+  );
+  f.props.blocked = true;
+  await vue.nextTick();
+  const cancel = f.find("proxyStorage.cancel");
+  expect(cancel.props.disabled).not.toBe(true);
+  status = "cancelled";
+  await (cancel.props.onClick as () => Promise<void>)();
+  expect(f.api.proxyCancelOne).toHaveBeenCalledWith(
+    "one",
+    "chosen",
+    expect.any(AbortSignal),
+  );
+  expect(f.props.onReload).not.toHaveBeenCalled();
+  expect(f.find("proxyStorage.prepareClip").props.disabled).toBe(true);
+});
+
+it("never runs a late queue response after navigating away", async () => {
+  let finish!: (value: unknown) => void;
+  const f = clipInspector({
+    proxyQueue: () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  });
+  await vi.advanceTimersByTimeAsync(300);
+  const pending = (
+    f.find("proxyStorage.prepareClip").props.onClick as () => Promise<void>
+  )();
+  f.leave();
+  finish({ jobs: [{ id: "late", assetId: "clip", type: "proxy" }] });
+  await pending;
+  expect(f.api.proxyRunSelected).not.toHaveBeenCalled();
+  expect(f.props.onActivity).not.toHaveBeenCalled();
 });

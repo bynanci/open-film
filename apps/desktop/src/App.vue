@@ -5918,6 +5918,7 @@ onUnmounted(() => {
             @playback="toggleRenderedPlayback"
             @import-assets="importOpen = true"
             @activity="refreshJobs"
+            @preview-reload="proxyStorageChanged"
             @recover-analysis="recoverAnalysis"
             @caption-track="changeOutputCaptionTrack"
             @timebase-change="changeCutDeskTimebase"
