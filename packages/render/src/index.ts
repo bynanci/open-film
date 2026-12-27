@@ -33,7 +33,7 @@ export {
 } from "./photo-ambient.js";
 export { photoEasingExpression } from "./photo-easing.js";
 import { filmLookFilters } from "./look-filters.js";
-import { audioAutomationFilters } from "./audio-filters.js";
+import { audioAutomationFilters, audioTempoFilters } from "./audio-filters.js";
 import {
   createTitleOverlay,
   type TitleOverlay,
@@ -189,6 +189,8 @@ export interface RenderOptions {
   /** Internal snapshot binding for a reviewed preview and its delivered pixels. */
   snapshot?: RenderSnapshot;
 }
+/** Increment when rendered bytes change for the same inputs and toolchain. */
+export const RENDERER_VERSION = "1.0.1";
 export const RENDER_CAPTION_CUE_LIMIT = 5_000;
 const defaults: RenderSettings = { width: 1280, height: 720, frameRate: 30 };
 const number = (value: number): string => String(Number(value.toFixed(8)));
@@ -286,20 +288,6 @@ function finite(value: number, field: string, positive = false): void {
     throw new Error(
       `${field} must be ${positive ? "positive" : "nonnegative"} and finite`,
     );
-}
-
-function tempo(speed: number): string[] {
-  const filters: string[] = [];
-  while (speed > 2) {
-    filters.push("atempo=2");
-    speed /= 2;
-  }
-  while (speed < 0.5) {
-    filters.push("atempo=0.5");
-    speed /= 0.5;
-  }
-  filters.push(`atempo=${number(speed)}`);
-  return filters;
 }
 
 function hasAudio(asset: MediaAsset): boolean {
@@ -1477,7 +1465,7 @@ export class FFmpegRenderer {
             const audioFilters = [
               `atrim=start=${number(sourceIn)}:end=${number(sourceOut)}`,
               "asetpts=PTS-STARTPTS",
-              ...tempo(speed),
+              ...audioTempoFilters(speed),
               `volume=${number(clip.transform?.volume ?? 1)}`,
               "apad",
               `atrim=duration=${number(duration)}`,

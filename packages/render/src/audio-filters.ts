@@ -1,5 +1,24 @@
 import { validateAudioAutomation, type AudioAutomation } from "@openfilm/core";
 const n = (value: number) => String(Number(value.toFixed(8)));
+
+/** FFmpeg's atempo=1 still performs overlap-add, shifting or duplicating transients. */
+export function audioTempoFilters(speed: number): string[] {
+  if (!Number.isFinite(speed) || speed <= 0)
+    throw new Error("Audio speed must be positive and finite.");
+  const filters: string[] = [];
+  while (speed > 2) {
+    filters.push("atempo=2");
+    speed /= 2;
+  }
+  while (speed < 0.5) {
+    filters.push("atempo=0.5");
+    speed /= 0.5;
+  }
+  const factor = n(speed);
+  if (factor !== "1") filters.push(`atempo=${factor}`);
+  return filters;
+}
+
 function lerp(
   start: number,
   end: number,
