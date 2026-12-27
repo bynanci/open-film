@@ -388,11 +388,9 @@ test("shows encoding and verification on the matching clip without reloading the
   const meter = panel.getByRole("progressbar", {
     name: uiText("zh-TW", "proxyStorage.clipHeading"),
   });
-  const activity = page
-    .locator(".activity-strip")
-    .getByRole("progressbar", {
-      name: uiText("zh-TW", "proxyStorage.jobTitle"),
-    });
+  const activity = page.locator(".activity-strip").getByRole("progressbar", {
+    name: uiText("zh-TW", "proxyStorage.jobTitle"),
+  });
   await expect(meter).toHaveAttribute("value", "0.38");
   await expect(activity).toHaveAttribute("value", "38");
   await expect(panel.getByRole("status")).toHaveText(
