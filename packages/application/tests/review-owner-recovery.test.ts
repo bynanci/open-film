@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -47,7 +47,12 @@ function provider(generate: LanguageProvider["generate"]): LanguageProvider {
   };
 }
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), "openfilm-review-owner-"));
+  // On macOS TMPDIR can start with /var, an alias of /private/var.
+  // Give the parent and child the same physical path. The application
+  // must still reject symlink ancestors in user-supplied glossary paths.
+  const root = await mkdtemp(
+    join(await realpath(tmpdir()), "openfilm-review-owner-"),
+  );
   cleanup.push(() => rm(root, { recursive: true, force: true }));
   const source = join(root, "identity.wav");
   await writeFile(source, "Identity-only audio; no ASR or performance claim.");

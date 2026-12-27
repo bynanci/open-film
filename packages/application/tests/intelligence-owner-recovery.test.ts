@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -50,8 +50,11 @@ function result(text = "Actual child media analysis fixture") {
   };
 }
 async function fixture() {
+  // On macOS TMPDIR can start with /var, an alias of /private/var.
+  // Give the parent and child the same physical path. The application
+  // must still reject symlink ancestors in user-supplied glossary paths.
   const root = await mkdtemp(
-    join(tmpdir(), "openfilm-live-intelligence-audit-"),
+    join(await realpath(tmpdir()), "openfilm-live-intelligence-audit-"),
   );
   cleanups.push(() => rm(root, { recursive: true, force: true }));
   const source = join(root, "identity.wav");
