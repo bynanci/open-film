@@ -145,15 +145,37 @@ function selectShot(row: StorytellingReviewRow, event: Event) {
   }
 }
 
+// A cut shorter than a tenth of a second needs distinct source limits.
+function shotTime(seconds: number) {
+  const ms = Math.round(seconds * 1000);
+  const whole = formatDuration(Math.floor(ms / 1000), { fractional: false });
+  const fraction = String(ms % 1000)
+    .padStart(3, "0")
+    .replace(/0+$/u, "");
+  return fraction ? `${whole}.${fraction}` : whole;
+}
+
+function selectedRange(row: StorytellingReviewRow) {
+  const selected = row.choices.find(
+    (shot) => shot.clipId === row.selectedClipId,
+  );
+  if (!selected) return "";
+  return t("storytelling.selectedRange", {
+    from: shotTime(selected.sourceIn),
+    to: shotTime(selected.sourceOut),
+    duration: shotTime(selected.sourceOut - selected.sourceIn),
+  });
+}
+
 function choiceLabel(
   shot: StorytellingReviewRow["choices"][number],
   index: number,
 ) {
   return t("storytelling.shot", {
     index: index + 1,
-    at: formatDuration(shot.timelineStart),
-    from: formatDuration(shot.sourceIn),
-    to: formatDuration(shot.sourceOut),
+    at: shotTime(shot.timelineStart),
+    from: shotTime(shot.sourceIn),
+    to: shotTime(shot.sourceOut),
   });
 }
 
@@ -313,7 +335,15 @@ async function run(
               {{ choiceLabel(shot, index) }}
             </option>
           </select>
-          <p v-else-if="row.choices[0]" class="range">
+          <p
+            v-if="review.choices.has(row.beatId) && row.selectedClipId"
+            class="range"
+            data-testid="storytelling-selected-range"
+            role="status"
+          >
+            {{ selectedRange(row) }}
+          </p>
+          <p v-else-if="row.selectedClipId && row.choices[0]" class="range">
             {{ choiceLabel(row.choices[0], 0) }}
           </p>
         </li>
@@ -404,6 +434,7 @@ select {
   font: inherit;
 }
 select {
+  box-sizing: border-box;
   max-width: 100%;
   margin-block-start: var(--of-space-1);
 }
