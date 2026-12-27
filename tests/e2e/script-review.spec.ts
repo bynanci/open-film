@@ -301,6 +301,17 @@ test("flushes an authored draft, reviews a reasoned change, and persists only ac
   await expect(card.getByTestId("script-review-after")).toHaveText(
     draft + marker,
   );
+  expect(await card.getByTestId("script-review-before").textContent()).toBe(
+    draft,
+  );
+  expect(await card.getByTestId("script-review-after").textContent()).toBe(
+    draft + marker,
+  );
+  await expect(card.locator("del")).toHaveCount(0);
+  expect(await card.locator("ins").textContent()).toBe(marker);
+  await expect(
+    card.getByTestId("script-review-accept"),
+  ).toHaveAccessibleDescription(uiText(locale, "transcript.wholeScriptField"));
   await expect(card.getByTestId("script-review-reason")).toContainText(
     "TEST FIXTURE:",
   );

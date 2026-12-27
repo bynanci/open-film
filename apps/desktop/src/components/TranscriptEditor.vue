@@ -1972,14 +1972,6 @@ onBeforeUnmount(() => {
   display: block;
   color: var(--of-text-secondary);
 }
-.transcript-workspace :deep(.transcript-diff del) {
-  text-decoration: line-through;
-}
-.transcript-workspace :deep(.transcript-diff ins) {
-  text-decoration: underline;
-  background: var(--of-surface-2);
-  text-underline-offset: 3px;
-}
 .transcript-workspace :deep(hr) {
   border: 0;
   border-top: 1px solid var(--of-border-subtle);

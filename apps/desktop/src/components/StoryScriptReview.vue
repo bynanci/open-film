@@ -8,6 +8,7 @@ import {
   watch,
 } from "vue";
 import { useI18n } from "vue-i18n";
+import ReviewTextDiff from "./ReviewTextDiff.vue";
 import type { Job, SceneScriptReviewSuggestion, Story } from "@openfilm/core";
 import {
   api,
@@ -610,7 +611,7 @@ onBeforeUnmount(() => {
       {{ t("transcript.loading") }}
     </p>
     <article
-      v-for="suggestion in data.suggestions"
+      v-for="(suggestion, index) in data.suggestions"
       :key="suggestion.id"
       class="script-review-suggestion"
       data-testid="script-review-suggestion"
@@ -620,20 +621,16 @@ onBeforeUnmount(() => {
       <span class="script-review-note">{{
         t(`transcript.${suggestion.status}`)
       }}</span>
-      <div class="script-review-diff">
-        <div>
-          <small>{{ t("transcript.before") }}</small><del
-            data-testid="script-review-before"
-            >{{ suggestion.before }}</del
-          >
-        </div>
-        <div>
-          <small>{{ t("transcript.after") }}</small><ins
-            data-testid="script-review-after"
-            >{{ suggestion.after }}</ins
-          >
-        </div>
-      </div>
+      <ReviewTextDiff
+        variant="script"
+        :before="suggestion.before"
+        :after="suggestion.after"
+        :description-id="
+          suggestion.status === 'pending'
+            ? `script-replace-${index}`
+            : undefined
+        "
+      />
       <p data-testid="script-review-reason">
         <strong>{{ t("transcript.why") }}</strong> · {{ suggestion.reason }}
       </p>
@@ -643,6 +640,7 @@ onBeforeUnmount(() => {
           class="secondary"
           :disabled="blocked || loading"
           data-testid="script-review-accept"
+          :aria-describedby="`script-replace-${index}`"
           @click="accept(suggestion)"
         >
           {{ t("transcript.accept") }}

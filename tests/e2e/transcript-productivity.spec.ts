@@ -862,6 +862,12 @@ test("empty glossary replacements can be created, edited and accepted as an undo
   const proposed = (await suggestions(request, asset.id, "pending"))
     .suggestions[0]!;
   expect(proposed.before).toBe(originalText);
+  const card = page.getByTestId("review-suggestion");
+  expect(
+    await card.getByTestId("review-before").locator("del").textContent(),
+  ).toBe(originalText);
+  await expect(card.getByTestId("review-after")).toBeEmpty();
+  await expect(card.getByTestId("review-shorter")).toHaveCount(0);
   expect(proposed.after).toBe("");
   expect(proposed.target.segmentId).toBe(initial.document!.segments[0]!.id);
   await page

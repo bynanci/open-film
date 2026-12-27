@@ -8,6 +8,7 @@ import {
   watch,
 } from "vue";
 import { useI18n } from "vue-i18n";
+import ReviewTextDiff from "./ReviewTextDiff.vue";
 import type {
   Job,
   ReviewBatch,
@@ -516,28 +517,17 @@ onBeforeUnmount(() => {
       <span class="transcript-review-status">{{
         t(`transcript.${suggestion.status}`)
       }}</span>
-      <div class="transcript-diff">
-        <div>
-          <small>{{ t("transcript.before") }}</small><del>{{
-            suggestion.before
-          }}</del>
-        </div>
-        <div>
-          <small>{{ t("transcript.after") }}</small><ins>{{
-            suggestion.after
-          }}</ins>
-        </div>
-      </div>
-      <p
-        v-if="
+      <ReviewTextDiff
+        variant="transcript"
+        :before="suggestion.before"
+        :after="suggestion.after"
+        :description-id="
           suggestion.status === 'pending' &&
           suggestion.source.type === 'provider'
+            ? `review-replace-${index}`
+            : undefined
         "
-        :id="`review-replace-${index}`"
-        class="editor-note"
-      >
-        {{ t("transcript.wholeSegment") }}
-      </p>
+      />
       <p>
         <strong>{{ t("transcript.why") }}</strong> ·
         {{

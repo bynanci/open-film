@@ -1,3 +1,4 @@
+import { reviewTextDiffPanel } from "./helpers/review-text-diff";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { transform } from "esbuild";
@@ -174,6 +175,7 @@ describe("remote review consent disclosure", () => {
       const panel = scope.run(() =>
         factory({
           ...vue,
+          ReviewTextDiff: reviewTextDiffPanel(i18n.global.t),
           onBeforeUnmount: () => {},
           onMounted: () => {},
           useI18n: () => ({ t: i18n.global.t }),
@@ -201,6 +203,11 @@ describe("remote review consent disclosure", () => {
       );
       expect(html.split(messages.transcript.wholeSegment)).toHaveLength(2);
       expect(html).toContain('id="review-replace-0"');
+      expect(html).toContain("<del");
+      expect(html).toContain('data-testid="review-shorter"');
+      expect(html).toContain(
+        i18n.global.t("transcript.shorterSuggestion", { count: 17 }),
+      );
       expect(html).toContain('aria-describedby="review-replace-0"');
       expect(html).not.toContain("review-replace-1");
       expect(html).not.toContain("review-replace-2");

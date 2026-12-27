@@ -82,6 +82,11 @@ export default {
     discardDraftConfirm:
       "Discard this local draft and load the saved transcript?",
     downloadDraft: "Download local draft",
+    wholeScriptField:
+      "Accepting replaces the entire field. Check that the meaning stays the same.",
+    shorterSuggestion:
+      "The suggestion is {count} character shorter, including spaces. | The suggestion is {count} characters shorter, including spaces.",
+    diffPlain: "Both texts are shown in full without individual highlights.",
     wholeSegment:
       "Accept replaces the entire segment. Check the suggested text for missing words.",
     glossaryReason: "Matches your enabled glossary terms.",
