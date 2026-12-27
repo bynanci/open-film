@@ -26,6 +26,15 @@ Existing film/scene/clip look choices, trims, duration, title geometry and music
 tracks stay unchanged. Audio still follows the existing AAC / 48 kHz render
 pipeline; this is a video compression control, not lossless audio export.
 
+## Long film progress
+
+For a film at least one minute long, OpenFilm checks the encoder after
+30 minutes of work on a preview or MP4 export. It can continue if at least
+half the film has been encoded and its output time advanced in the last two
+minutes. During the extension, encoding stops after two minutes without
+progress or one hour of total encoding time. You can cancel the job.
+Shorter films keep their 30-minute limit.
+
 ## Headless use
 
 ```bash

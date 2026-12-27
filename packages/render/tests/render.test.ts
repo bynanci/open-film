@@ -816,39 +816,40 @@ describe("real FFmpeg preview renderer", () => {
     expect(later).toEqual(first);
   }, 30000);
 
-  it("reports monotonic render progress from FFmpeg through completion", async () => {
-    const directory = await mkdtemp(
-      join(tmpdir(), "openfilm-render-progress-"),
-    );
-    directories.push(directory);
-    const source = join(directory, "white.png");
-    await runProcess("ffmpeg", [
-      "-v",
-      "error",
-      "-f",
-      "lavfi",
-      "-i",
-      "color=white:s=8x8",
-      "-frames:v",
-      "1",
-      "-threads",
-      "1",
-      "-update",
-      "1",
-      "-y",
-      source,
-    ]);
-    const asset = await inspectMedia({
-      path: source,
-      uri: pathToFileURL(source).href,
-      name: "white.png",
-    });
-    const progress: number[] = [];
-    await new FFmpegRenderer().render(
-      {
+  it.each([0.5, 60])(
+    "reports monotonic render progress through completion for a %s-second film",
+    async (duration) => {
+      const directory = await mkdtemp(
+        join(tmpdir(), "openfilm-render-progress-"),
+      );
+      directories.push(directory);
+      const source = join(directory, "white.png");
+      await runProcess("ffmpeg", [
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=white:s=8x8",
+        "-frames:v",
+        "1",
+        "-threads",
+        "1",
+        "-update",
+        "1",
+        "-y",
+        source,
+      ]);
+      const asset = await inspectMedia({
+        path: source,
+        uri: pathToFileURL(source).href,
+        name: "white.png",
+      });
+      const progress: number[] = [];
+      const film: Composition = {
         id: "progress",
         storyId: "story",
-        duration: 0.5,
+        duration,
         tracks: [
           {
             id: "video",
@@ -858,29 +859,42 @@ describe("real FFmpeg preview renderer", () => {
                 id: "white",
                 assetId: asset.id,
                 timelineStart: 0,
-                timelineDuration: 0.5,
+                timelineDuration: duration,
               },
             ],
           },
         ],
-      },
-      [asset],
-      join(directory, "progress.mp4"),
-      { width: 64, height: 36, frameRate: 30 },
-      { onProgress: (value) => progress.push(value) },
-    );
-    expect(progress.length).toBeGreaterThan(0);
-    expect(
-      progress.every(
-        (value, index) =>
-          Number.isFinite(value) &&
-          value >= 0 &&
-          value <= 1 &&
-          (index === 0 || value >= progress[index - 1]!),
-      ),
-    ).toBe(true);
-    expect(progress.at(-1)).toBe(1);
-  }, 30000);
+      };
+      const encode = (file: string, followEncodingProgress: boolean) =>
+        new FFmpegRenderer().render(
+          film,
+          [asset],
+          join(directory, file),
+          { width: 64, height: 36, frameRate: 30 },
+          {
+            followEncodingProgress,
+            onProgress: (value) => progress.push(value),
+          },
+        );
+      const file = await encode("progress.mp4", true);
+      expect(progress.length).toBeGreaterThan(0);
+      expect(
+        progress.every(
+          (value, index) =>
+            Number.isFinite(value) &&
+            value >= 0 &&
+            value <= 1 &&
+            (index === 0 || value >= progress[index - 1]!),
+        ),
+      ).toBe(true);
+      expect(progress.at(-1)).toBe(1);
+      if (duration === 60) {
+        const fixed = await encode("reference.mp4", false);
+        expect(await hashFile(file)).toBe(await hashFile(fixed));
+      }
+    },
+    30000,
+  );
 
   it.each(["video", "audio", "music"] as const)(
     "requires a reframed export before decoding an audible 360 source on a %s track",
