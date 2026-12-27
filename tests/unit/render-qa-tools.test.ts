@@ -13,7 +13,10 @@ import {
   downloadPinnedBytes,
   verifyPinnedBytes,
 } from "../../scripts/ci/render-qa-tools.js";
-import { setupRenderQa } from "../../scripts/ci/setup-render-qa.js";
+import {
+  admitMacQaHost,
+  setupRenderQa,
+} from "../../scripts/ci/setup-render-qa.js";
 import { ffmpegExpressionValues } from "../helpers/ffmpeg-expression-log.js";
 import { syntheticRenderQaEvidence } from "../fixtures/render-qa-evidence.js";
 import { validateRenderQaEvidence } from "../helpers/render-qa-evidence.js";
@@ -411,6 +414,15 @@ it("checks both components of a major.minor FFmpeg release without assuming patc
     }
   }
 });
+it("admits only macOS 26 ARM64 for the reviewed Tahoe toolchain", () => {
+  for (const version of ["26.0", "26.7.3"])
+    expect(() => admitMacQaHost("darwin-arm64", version)).not.toThrow();
+  for (const version of ["15.8.3", "27.0", "26", "26.", "26.7.3x", "26.7.3.1"])
+    expect(() => admitMacQaHost("darwin-arm64", version)).toThrow(/macOS 26/u);
+  for (const host of ["darwin-x64", "linux-arm64"])
+    expect(() => admitMacQaHost(host, "26.7.3")).toThrow(/ARM64/u);
+});
+
 function formula() {
   return {
     formulae: [
@@ -423,9 +435,9 @@ function formula() {
         bottle: {
           stable: {
             files: {
-              arm64_sequoia: {
+              arm64_tahoe: {
                 sha256:
-                  "48297ed1575aab624a9eea842cbe1b7b9e4c20603059bd92f8b6083a6ef39301",
+                  "e07501f16094bc37fa672a178c02183528d16632f168c4ec02c2cf9aa004647d",
               },
             },
           },
@@ -452,9 +464,7 @@ it("admits the exact Homebrew formula/bottle and installed identity", () => {
       data.formulae[0]!.tap = "unreviewed/tap";
     },
     (data: ReturnType<typeof formula>) => {
-      data.formulae[0]!.bottle.stable.files.arm64_sequoia.sha256 = "0".repeat(
-        64,
-      );
+      data.formulae[0]!.bottle.stable.files.arm64_tahoe.sha256 = "0".repeat(64);
     },
     (data: ReturnType<typeof formula>) => {
       data.formulae[0]!.installed[0]!.version = "9.1";
@@ -469,12 +479,25 @@ it("admits the exact Homebrew formula/bottle and installed identity", () => {
   }
 });
 
+it("rejects the same formula revision with only the Sequoia bottle", () => {
+  const previous = formula();
+  const { files } = previous.formulae[0]!.bottle.stable;
+  const sequoia = {
+    sha256: "48297ed1575aab624a9eea842cbe1b7b9e4c20603059bd92f8b6083a6ef39301",
+  };
+  Object.assign(files, { arm64_sequoia: sequoia });
+  expect(() => admitBrewFormula(previous, true)).not.toThrow();
+  Reflect.deleteProperty(files, "arm64_tahoe");
+  expect(() => admitBrewFormula(previous, false)).toThrow(/bottle/u);
+  expect(() => admitBrewFormula(previous, true)).toThrow(/bottle/u);
+});
+
 it("rejects the historical Homebrew revision even when all its old identities agree", () => {
   const historical = formula();
   historical.formulae[0]!.versions.stable = "9.0.2";
   historical.formulae[0]!.revision = 3;
   historical.formulae[0]!.installed[0]!.version = "9.0.2_3";
-  historical.formulae[0]!.bottle.stable.files.arm64_sequoia.sha256 =
+  historical.formulae[0]!.bottle.stable.files.arm64_tahoe.sha256 =
     "64d139fb62d60e85fd92874bbc63a147db212c9db4658e08ca8ec538ef8059f5";
   expect(() => admitBrewFormula(historical, false)).toThrow(/Homebrew/u);
   expect(() => admitBrewFormula(historical, true)).toThrow(/Homebrew/u);
@@ -498,7 +521,7 @@ it("reports rejected Homebrew fields with bounded safe identity diagnostics", ()
       stable: "9.1",
       revision: 1,
       bottle:
-        "48297ed1575aab624a9eea842cbe1b7b9e4c20603059bd92f8b6083a6ef39301",
+        "e07501f16094bc37fa672a178c02183528d16632f168c4ec02c2cf9aa004647d",
     });
     expect(diagnostic.observed).toEqual({
       ...diagnostic.expected,
@@ -522,7 +545,7 @@ it("keeps malformed, oversized and control-bearing Homebrew diagnostics bounded 
           license: hostile,
           versions: { stable: hostile },
           revision: { privatePath: hostile },
-          bottle: { stable: { files: { arm64_sequoia: { sha256: hostile } } } },
+          bottle: { stable: { files: { arm64_tahoe: { sha256: hostile } } } },
           installed: [{ version: hostile, poured_from_bottle: false }],
         },
       ],
@@ -563,6 +586,17 @@ it("binds the admitted macOS tool pin to its reviewed static provenance", () => 
   );
   expect(pin.version).toBe("9.1");
   expect(pin.revision).toBe(1);
+  expect(pin.bottleTag).toBe("arm64_tahoe");
+  expect(pin.url).toBe(
+    `https://ghcr.io/v2/homebrew/core/ffmpeg-full/blobs/sha256:${pin.sha256}`,
+  );
+  expect(review.replaces).toMatchObject({
+    packageVersion: pin.packageVersion,
+    formulaSha256: pin.formulaSha256,
+    bottleTag: "arm64_sequoia",
+    bottleSha256:
+      "48297ed1575aab624a9eea842cbe1b7b9e4c20603059bd92f8b6083a6ef39301",
+  });
   expect(review.formula).toMatchObject({
     name: pin.formula,
     packageVersion: pin.packageVersion,
@@ -573,11 +607,12 @@ it("binds the admitted macOS tool pin to its reviewed static provenance", () => 
   });
   expect(review.bottle).toMatchObject({
     tag: pin.bottleTag,
+    bytes: 25_959_125,
     sha256: pin.sha256,
     manifestIndexSha256:
       "3e1cccddfd5965111bbe28342413b9f8880dc3f853f468cb18f034988a875ce5",
     manifestSha256:
-      "85be93371d2dcab59450dfbd10340ea6b6d3b6ec60567d15a2889d96f1f4269b",
+      "a8d2912830fd7355b3dca21cae06049f0863b3032e1fa8231222f5f071d150eb",
   });
   expect(review.bottle.bytes).toBeLessThanOrEqual(pin.maxBytes);
   expect(review.runtimeDependencies).toHaveLength(102);
@@ -592,7 +627,7 @@ it("binds the admitted macOS tool pin to its reviewed static provenance", () => 
       expect.objectContaining({
         name: "libavfilter.12.8.100.dylib",
         architecture: "arm64",
-        minimumMacOS: "15.0.0",
+        minimumMacOS: "26.0.0",
         zscaleNamePresent: true,
         tonemapNamePresent: true,
       }),
@@ -615,6 +650,14 @@ it("centralizes the Windows pins while preserving its complete recovery/browser 
     "utf8",
   );
   expect(workflow).toContain("scripts/ci/setup-render-qa.ts hosted-tools");
+  expect(workflow).toContain("runs-on: windows-2025");
+  const inspector = workflow.indexOf(
+    "python -I -B scripts/native/verify-windows-addons.py --output",
+  );
+  expect(inspector).toBeGreaterThan(workflow.indexOf("id: toolchain"));
+  expect(inspector).toBeLessThan(
+    workflow.indexOf("Verify source persistence and frame-rate regressions"),
+  );
   expect(workflow).not.toContain("Invoke-WebRequest");
   expect(workflow).not.toContain("60f467265b");
   expect(workflow.indexOf("pnpm install --frozen-lockfile")).toBeLessThan(

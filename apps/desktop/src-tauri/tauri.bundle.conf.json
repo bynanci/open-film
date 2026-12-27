@@ -10,6 +10,9 @@
     "resources": {
       "resources/runtime/": "runtime/"
     },
+    "macOS": {
+      "minimumSystemVersion": "13.5"
+    },
     "windows": {
       "nsis": {
         "installMode": "currentUser"

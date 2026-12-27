@@ -233,30 +233,66 @@ it("maps a verified runner/runtime identity to the exact Tauri target shell and 
   ).toThrow("Runner/runtime target mismatch");
 });
 
-it.each([
-  ["runtime-stage", "windows-2022", "win32", "Windows"],
-  ["runtime-stage", "macos-15-intel", "darwin", "macOS"],
-  ["installer", "ubuntu-24.04", "linux", "Linux"],
-  ["installer", "windows-2022", "win32", "Windows"],
-  ["installer", "macos-15-intel", "darwin", "macOS"],
-] as const)(
-  "admits only the existing x64 lane for %s/%s",
-  (workflow, label, platform, os) => {
-    expect(() =>
-      assertNativeDispatchRunner(
-        workflow,
-        label,
-        { platform, architecture: "x64" },
-        { os, architecture: "X64" },
-      ),
-    ).not.toThrow();
-  },
-);
+const hostedRunners = [
+  ["ubuntu-24.04", "linux", "Linux", "x64"],
+  ["windows-2022", "win32", "Windows", "x64"],
+  ["windows-2025", "win32", "Windows", "x64"],
+  ["macos-15-intel", "darwin", "macOS", "x64"],
+  ["macos-26-intel", "darwin", "macOS", "x64"],
+  ["macos-15", "darwin", "macOS", "arm64"],
+  ["macos-26", "darwin", "macOS", "arm64"],
+] as const;
+
+for (const workflow of ["runtime-stage", "installer"] as const) {
+  const choices = hostedRunners.filter(
+    ([, platform]) => workflow === "installer" || platform !== "linux",
+  );
+  it(`keeps the manual ${workflow} options in sync with the host checks`, async () => {
+    const workflowFile = await readFile(
+      `.github/workflows/native-${workflow}.yml`,
+      "utf8",
+    );
+    expect(workflowFile).toContain(
+      [
+        "      platform:",
+        "        type: choice",
+        "        options:",
+        ...choices.map(([label]) => `          - ${label}`),
+        "        required: true",
+      ].join("\n"),
+    );
+    expect(workflowFile).toContain(`runner ${workflow} "$NATIVE_RUNNER_LABEL"`);
+  });
+  it.each(choices)(
+    `matches the ${workflow} host and GitHub architecture for %s`,
+    (label, platform, os, architecture) => {
+      const opposite = architecture === "x64" ? "arm64" : "x64";
+      const check = (nodeArch: string, githubArch: string) =>
+        assertNativeDispatchRunner(
+          workflow,
+          label,
+          { platform, architecture: nodeArch },
+          { os, architecture: githubArch.toUpperCase() },
+        );
+      expect(() => check(architecture, architecture)).not.toThrow();
+      for (const [node, github] of [
+        [architecture, opposite],
+        [opposite, architecture],
+        [opposite, opposite],
+      ] as const)
+        expect(() => check(node, github)).toThrow(
+          "Native dispatch runner platform/architecture mismatch",
+        );
+    },
+  );
+}
 
 it.each([
   ["runtime-stage", "ubuntu-24.04"],
   ["installer", "macos-14"],
-  ["runtime-stage", "macos-15"],
+  ["runtime-stage", "macos-26-arm64"],
+  ["runtime-stage", "windows-2025-arm"],
+  ["runtime-stage", "macos-26-large"],
   ["installer", "macos-latest"],
   ["installer", "macos-15-intel "],
   ["installer", "__proto__"],

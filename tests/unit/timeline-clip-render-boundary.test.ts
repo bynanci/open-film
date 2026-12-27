@@ -1,3 +1,4 @@
+import { whenThumbnailNear } from "../../apps/desktop/src/thumbnail-viewport";
 import * as recordAudioPlayback from "../../apps/desktop/src/recordAudioPlayback";
 import { sourceColorStyle } from "../../apps/desktop/src/source-color";
 import { readFileSync } from "node:fs";
@@ -407,6 +408,7 @@ async function mountTimeline(
   const benchmarkFrame = vi.fn();
   const dependencies: Record<string, unknown> = {
     vue,
+    "../thumbnail-viewport": { whenThumbnailNear },
     "vue-i18n": { useI18n },
     "@openfilm/core": core,
     "../source-color": { sourceColorStyle },
