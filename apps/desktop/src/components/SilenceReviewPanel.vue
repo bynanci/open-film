@@ -25,6 +25,7 @@ const props = defineProps<{
   composition?: Composition;
   assets: readonly MediaAsset[];
   sourceAssetId?: string;
+  sourcePlaying: boolean;
   active: boolean;
   busy: boolean;
   waveformReady: boolean;
@@ -809,22 +810,23 @@ onBeforeUnmount(() => {
               t("precision.silence.candidateCount", {
                 count: selectedCandidates.length,
               })
-            }}</strong
-            ><span>{{ t("precision.silence.candidateCountLabel") }}</span>
+            }}</strong><span>{{
+              t("precision.silence.candidateCountLabel")
+            }}</span>
           </div>
           <div>
             <strong>{{
               t("precision.silence.duration", { time: time(estimatedDuration) })
-            }}</strong
-            ><span>{{ t("precision.silence.durationLabel") }}</span>
+            }}</strong><span>{{ t("precision.silence.durationLabel") }}</span>
           </div>
           <div>
             <strong>{{
               t("precision.silence.duration", {
                 time: time(proposal.totalDurationReduced),
               })
-            }}</strong
-            ><span>{{ t("precision.silence.savedDurationLabel") }}</span>
+            }}</strong><span>{{
+              t("precision.silence.savedDurationLabel")
+            }}</span>
           </div>
         </div>
         <p v-if="!waveformReady" class="silence-note" role="status">
@@ -910,6 +912,7 @@ onBeforeUnmount(() => {
           :review-id="reviewState!.review.reviewId"
           :proposal="proposal"
           :disabled="!canAccept"
+          :source-playing="sourcePlaying"
           :active="active"
           @audition-start="emit('auditionStart')"
         />

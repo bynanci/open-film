@@ -15,7 +15,7 @@
 
 ## 準備開發環境
 
-應用程式使用 Node.js **24.14.0 或更新版本**、pnpm **11.11.0**。執行媒體流程還需要 FFmpeg 和 FFprobe；Perl 或系統版 ExifTool 可改善 metadata 擷取。
+應用程式使用 Node.js **26.15.1 LTS**、pnpm **12.31.0**。執行媒體流程還需要 FFmpeg 和 FFprobe；Perl 或系統版 ExifTool 可改善 metadata 擷取。
 
 在 repository 根目錄執行：
 

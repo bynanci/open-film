@@ -48,9 +48,44 @@ function inspect(snapshot: Snapshot, choices = new Map<string, string>()) {
   return { snapshot, choices, coverage };
 }
 const review = shallowRef<ReturnType<typeof inspect>>();
+const shotList = ref<HTMLOListElement>();
+let lastGap = -1;
 const loading = ref(false);
 const error = ref<"failed" | "stale">();
 let operation: AbortController | undefined;
+
+// Keep the outline order, even when a shot is chosen between two jumps.
+function nextGap() {
+  const rows = review.value?.coverage.rows;
+  if (!rows || !shotList.value) return;
+  const gap = rows.findIndex((row, i) => i > lastGap && row.reason);
+  lastGap = gap < 0 ? rows.findIndex((row) => row.reason) : gap;
+  if (lastGap < 0) return;
+  const item = shotList.value.children.item(lastGap);
+  if (item instanceof HTMLElement) {
+    item.focus({ preventScroll: true });
+    item.scrollIntoView({ block: "nearest" });
+  }
+}
+
+// Only include text already previewed in this panel and the public N-10
+// unit reference. Never serialize local shot choices, paths or voice lines.
+function checklist({ rows, document }: ReturnType<typeof inspect>["coverage"]) {
+  const items = rows.flatMap((row, index) => {
+    if (!row.reason) return [];
+    const id = document.mappings[index]!.unit_ref.unit_id;
+    const title = row.title.replace(/\s+/gu, " ").trim();
+    return [
+      "[ ] " +
+        id +
+        "  " +
+        title +
+        "\n    " +
+        t(`storytelling.gap.${row.reason}`),
+    ];
+  });
+  return [t("storytelling.listTitle"), ...items].join("\n\n") + "\n";
+}
 
 function invalidate() {
   operation?.abort();
@@ -72,16 +107,22 @@ onMounted(() => {
 });
 
 function download(
-  json: string,
-  kind: "coverage" | "script" | "cues" = "coverage",
+  content: string,
+  kind: "coverage" | "script" | "cues" | "checklist" = "coverage",
 ) {
   const url = URL.createObjectURL(
-    new Blob([json], { type: "application/json" }),
+    new Blob([content], {
+      type:
+        kind === "checklist" ? "text/plain;charset=utf-8" : "application/json",
+    }),
   );
   const link = document.createElement("a");
   try {
     link.href = url;
-    link.download = `storytelling-${kind}.json`;
+    link.download =
+      kind === "checklist"
+        ? "storytelling-checklist.txt"
+        : `storytelling-${kind}.json`;
     document.body.append(link);
     link.click();
   } finally {
@@ -118,7 +159,7 @@ function choiceLabel(
 
 async function run(
   save: boolean,
-  file?: { kind: "script" | "cues"; json: string },
+  file?: { kind: "script" | "cues"; json: string } | { kind: "checklist" },
 ) {
   const previous = review.value;
   if (props.busy || operation || (save && !previous)) return;
@@ -126,7 +167,10 @@ async function run(
   operation = request;
   loading.value = true;
   error.value = undefined;
-  if (!save) review.value = undefined;
+  if (!save) {
+    review.value = undefined;
+    lastGap = -1;
+  }
   try {
     const state = await api.storytellingSnapshot(
       props.composition.id,
@@ -151,6 +195,9 @@ async function run(
       const json = JSON.stringify(next.coverage.document);
       if (
         json !== JSON.stringify(previous.coverage.document) ||
+        (file?.kind === "checklist" &&
+          (!next.coverage.unresolved ||
+            checklist(next.coverage) !== checklist(previous.coverage))) ||
         (file &&
           (JSON.stringify(state.story) !==
             JSON.stringify(previous.snapshot.story) ||
@@ -161,7 +208,9 @@ async function run(
         error.value = "stale";
         return;
       }
-      if (file) download(file.json, file.kind);
+      if (file?.kind === "checklist")
+        download(checklist(next.coverage), "checklist");
+      else if (file) download(file.json, file.kind);
       else download(json);
     } else review.value = next;
   } catch {
@@ -202,13 +251,34 @@ async function run(
           })
         }}
       </strong>
+      <div v-if="review.coverage.unresolved" class="actions">
+        <button
+          type="button"
+          data-testid="storytelling-next-gap"
+          :disabled="busy || loading"
+          @click="nextGap"
+        >
+          {{ t("storytelling.nextGap") }}
+        </button>
+        <button
+          type="button"
+          data-testid="storytelling-checklist"
+          :disabled="busy || loading"
+          @click="run(true, { kind: 'checklist' })"
+        >
+          {{ t("storytelling.listDownload") }}
+        </button>
+        <p class="privacy">{{ t("storytelling.listPrivacy") }}</p>
+      </div>
       <ol
+        ref="shotList"
         data-testid="storytelling-shots"
         :aria-label="t('storytelling.title')"
       >
         <li
           v-for="row in review.coverage.rows"
           :key="row.beatId"
+          :tabindex="row.reason ? -1 : undefined"
           :data-testid="row.reason ? 'storytelling-unresolved' : undefined"
         >
           <div class="beat">
@@ -366,6 +436,10 @@ ol {
 }
 li {
   padding-block: var(--of-space-2);
+}
+li:focus {
+  outline: 2px solid var(--of-focus);
+  outline-offset: 2px;
 }
 li + li {
   border-top: 1px solid var(--of-border-subtle);

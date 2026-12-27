@@ -870,6 +870,17 @@ label.ui-language {
   background: transparent;
   box-shadow: none;
 }
+.asset-thumbnail {
+  position: relative;
+  min-width: 0;
+}
+.asset-thumbnail-details {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: var(--of-radius-media);
+  pointer-events: none;
+}
 .asset-image-button {
   aspect-ratio: var(--asset-aspect-ratio, 1);
   border-radius: var(--of-radius-media);
@@ -908,7 +919,7 @@ label.ui-language {
   color: var(--of-on-media);
   background: var(--of-media-scrim);
 }
-.asset-image-button:has(.asset-favorite-mark) .asset-lock-mark {
+.asset-thumbnail-details:has(.asset-favorite-mark) .asset-lock-mark {
   left: 40px;
 }
 .asset-card.is-locked .asset-image-button {
@@ -948,7 +959,7 @@ label.ui-language {
   white-space: nowrap;
   pointer-events: none;
 }
-.asset-image-button:has(.choice-mark) .asset-source-status {
+.asset-thumbnail-details:has(.choice-mark) .asset-source-status {
   top: var(--of-space-10);
 }
 .asset-caption {
@@ -3223,7 +3234,12 @@ label.ui-language {
   margin: 0;
   order: 0;
 }
+.workspace-nav-item {
+  position: relative;
+  min-width: 0;
+}
 .workspace-sidebar .main-nav button {
+  width: 100%;
   display: flex;
   min-width: 0;
   min-height: 44px;
@@ -3261,7 +3277,15 @@ label.ui-language {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.workspace-nav-item:has(.nav-attention-count) button {
+  padding-inline-end: var(--of-space-12);
+}
 .nav-attention-count {
+  position: absolute;
+  pointer-events: none;
+  right: var(--of-space-2);
+  top: 50%;
+  transform: translateY(-50%);
   display: inline-flex;
   min-width: 22px;
   min-height: 22px;
@@ -3554,8 +3578,11 @@ label.ui-language {
     white-space: nowrap;
     border: 0;
   }
+  .workspace-sidebar .workspace-nav-item:has(.nav-attention-count) button {
+    padding-inline-end: var(--of-space-2);
+  }
   .workspace-sidebar .nav-attention-count {
-    position: absolute;
+    transform: none;
     top: 1px;
     right: 1px;
     min-width: 17px;

@@ -10,6 +10,12 @@ Which story beats have a clear source shot in the saved cut? OpenFilm can export
 
 **Review the text before sharing.** Each row shows the title and any intent text that will appear in the JSON alongside timing information. The document uses aliases such as `unit-1` and `video-1` that apply only to this snapshot. It omits source URIs and media. People and places you mention in the text can still be identifiable.
 
+### Take a shot list on location
+
+Choose **Next unresolved beat** to move through missing shots, selections and clips that need adjustment. The list wraps to the first unresolved beat. Choosing a representative shot removes that beat from the checklist.
+
+**Download shot checklist** saves `storytelling-checklist.txt`. For example, `[ ] unit-2  The train arrives` refers to `unit-2` in the same Storytelling review. Each unresolved beat has an ID, title and suggested action. Check names in the titles before sharing. If the edit changes, run another review and download a new copy.
+
 ## Understand a missing shot
 
 Coverage checks all visible video tracks except overlays. OpenFilm automatically maps a beat with a single eligible clip explicitly linked by `beatId` and no other visible picture links. The clip must run at 1× speed and have valid timeline and source ranges with a known source duration. A one-second clip starting 0.5 seconds into a source maps to 0.5–1.5 seconds in that source, wherever it sits on the timeline.
@@ -41,7 +47,7 @@ From the OpenFilm repository root, substitute your project path. The CLI uses th
 pnpm --silent cli storytelling coverage --project film.openfilm > storytelling-coverage.json
 ```
 
-For a report, build the optional [Storytelling CLI at the pinned revision](https://github.com/bynanci/storytelling/tree/cb2f4d2defb578831d26305d85e21438332ed999) (MIT). Run this in that checkout with Rust 1.89.0 installed.
+For a report, build the optional [Storytelling CLI at the pinned revision](https://github.com/bynanci/storytelling/tree/b01d0aa9e7cf6c2f9147733c1fe33f12ce6348be) (MIT). Run this in that checkout with Rust 1.89.0 installed.
 
 ```sh
 cargo +1.89.0 build --release --locked -p storytelling-cli

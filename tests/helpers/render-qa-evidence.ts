@@ -250,8 +250,8 @@ export function validateRenderQaEvidence(
       evidence.scope !== "hosted-pinned" ||
       evidence.workingTreeDirty ||
       evidence.runId === "local" ||
-      evidence.nodeVersion !== "v24.14.0" ||
-      evidence.pnpmVersion !== "11.11.0" ||
+      evidence.nodeVersion !== "v26.15.1" ||
+      evidence.pnpmVersion !== "12.31.0" ||
       admission.admittedPackageSha256 !== pin.sha256 ||
       !Array.isArray(admission.dependencies) ||
       admission.dependencies.some(

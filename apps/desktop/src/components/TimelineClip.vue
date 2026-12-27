@@ -24,6 +24,23 @@ const { t } = useI18n();
 const name = computed(
   () => props.assetName ?? props.clip.title ?? t("editor.media"),
 );
+const sourceNotice = computed(() =>
+  props.sourceStatus && props.sourceStatus !== "available"
+    ? t(
+        props.sourceStatus === "missing"
+          ? "editor.source.missingShort"
+          : "editor.source.inaccessibleShort",
+      )
+    : "",
+);
+const timing = computed(() => {
+  const speed = props.clip.transform?.speed;
+  return (
+    duration(props.clip.timelineDuration) +
+    (speed && speed !== 1 ? ` · ${formatNumber(speed)}×` : "") +
+    (props.clip.transition ? ` · ${t("editor.clip.fade")}` : "")
+  );
+});
 </script>
 
 <template>
@@ -36,7 +53,7 @@ const name = computed(
     }"
     :aria-label="
       t(clip.locked ? 'editor.clip.selectLocked' : 'editor.clip.select', {
-        name,
+        name: [sourceNotice, name, timing].filter(Boolean).join(' '),
       }) +
       (clip.userOverrides?.isUserPinned ? ` · ${t('editor.pins.pinned')}` : '')
     "
@@ -58,17 +75,9 @@ const name = computed(
     /><span v-else class="editor-source-empty"
       ><Icon :name="mediaType === 'audio' ? 'volume' : 'film'"
     /></span>
-    <span
-      v-if="sourceStatus && sourceStatus !== 'available'"
-      class="editor-clip-source-status"
-      >{{
-        t(
-          sourceStatus === "missing"
-            ? "editor.source.missingShort"
-            : "editor.source.inaccessibleShort",
-        )
-      }}</span
-    >
+    <span v-if="sourceNotice" class="editor-clip-source-status">{{
+      `${sourceNotice} `
+    }}</span>
     <span
       v-if="clip.userOverrides?.isUserPinned || clip.locked"
       class="editor-clip-badge"
@@ -87,15 +96,8 @@ const name = computed(
         }}</span></span
       ></span
     ><span class="editor-clip-meta"
-      ><strong>{{ name }}</strong
-      ><small
-        >{{ duration(clip.timelineDuration)
-        }}<span v-if="clip.transform?.speed && clip.transform.speed !== 1">
-          · {{ formatNumber(clip.transform.speed) }}×</span
-        ><span v-if="clip.transition">
-          · {{ t("editor.clip.fade") }}</span
-        ></small
-      ></span
-    >
+      ><strong>{{ name }}</strong>
+      <small>{{ ` ${timing}` }}</small>
+    </span>
   </button>
 </template>

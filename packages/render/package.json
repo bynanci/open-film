@@ -10,10 +10,7 @@
     "@openfilm/core": "workspace:*",
     "@openfilm/media": "workspace:*",
     "@resvg/resvg-js": "2.6.2",
-    "fontkit": "2.0.4"
-  },
-  "devDependencies": {
-    "@types/fontkit": "2.0.9"
+    "fontkit": "3.1.1"
   },
   "license": "Apache-2.0",
   "openfilmModificationNotice": "Modified by OpenFilm contributors on 2026-10-18; preexisting Apache-2.0 grants retained. See LICENSE and NOTICE."

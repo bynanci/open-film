@@ -29,14 +29,16 @@ relative to the built shell; authenticity still depends on the installer trust
 and platform code signing. A local attacker able to replace the shell is outside
 this integrity boundary.
 
-Required components are Node 24.14+ on the pinned 24.x line, the current bundled
-Node service/launcher, FFmpeg/FFprobe, a CJK font, fontkit, resvg, Koffi and their required
-runtime dependencies. Preflight executes tools, checks versions, rejects FFmpeg
+Build and CI use Node 26.15.1 LTS and pnpm 12.31.0. The runtime intake,
+native shell and manifest verifier accept stable Node 26.x from 26.15.1 and
+Node 24.x from 24.14.0. The tool, manifest and installed executable must agree
+on the exact version. Required components include the Node service and launcher,
+FFmpeg, FFprobe, a CJK font, fontkit, resvg, Koffi and their runtime dependencies. Preflight executes tools, checks versions, rejects FFmpeg
 `--enable-nonfree`, requires a GPL receipt for GPL builds, checks libx264/AAC and
 loads/rasterizes CJK text with the bundled font. Identifiers and checks do not
 replace a distribution license review or a FFmpeg source-offer obligation.
 
-Koffi `3.3.3` and its exact host native addon are part of the verified inventory.
+Koffi `3.5.1` and its exact host native addon are part of the verified inventory.
 Its npm lifecycle script remains disabled (`allowBuilds.koffi: false`); frozen
 installation uses the pinned prebuilt package. Staging requires the host addon
 actually selected by the loader, retains the core and two Node API MIT notices,
@@ -52,6 +54,15 @@ libraries remain platform prerequisites. In particular, dynamically linked
 FFmpeg binaries from a developer machine are not evidence of portable closure.
 
 ## Build an audited runtime
+
+The locked desktop uses Rust 1.101.0, Tauri 2.13.1 and upstream GLib 0.22.11.
+The GLib 0.18.5 source under `vendor/` remains a historical regression control.
+For the security workflow, clone with full history to retain the pre-upgrade
+comparison at `586f6b4e3c511997a12f0679337dbc8877912524`. The application
+scan rejects new warnings and vulnerabilities. The two older comparisons
+must still reproduce their recorded findings. See the
+[scanner fixtures](https://github.com/bynanci/open-film/tree/main/scripts/security/fixtures)
+for the scope of each scan.
 
 Run `pnpm install --frozen-lockfile` and `pnpm build`. Prepare a local ignored
 `runtime-inputs.local.json` containing:
@@ -175,7 +186,7 @@ See [validation](validation-native-installer.md) and
 
 ### Reviewed artifact transport
 
-Upload the staged runtime as `runtime.tar` (archive its contents, preserving executable modes), inside an Actions artifact. Dispatch with both its source workflow run ID and artifact ID. The workflow validates archive paths and rejects links before extraction, then checks the independent manifest digest, complete file hashes, shell version and checkout build bytes. Rust is selected through `RUSTUP_TOOLCHAIN=1.99.0`.
+Upload the staged runtime as `runtime.tar` (archive its contents, preserving executable modes), inside an Actions artifact. Dispatch with both its source workflow run ID and artifact ID. The workflow validates archive paths and rejects links before extraction, then checks the independent manifest digest, complete file hashes, shell version and checkout build bytes. Rust is selected through `RUSTUP_TOOLCHAIN=1.101.0`.
 
 Installer outputs are uploaded inside `installers.tar`, with an adjacent SHA-256
 receipt and a separately readable `candidate.json`. Verify the archive digest,

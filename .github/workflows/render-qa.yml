@@ -33,20 +33,20 @@ jobs:
       HOMEBREW_NO_AUTO_UPDATE: "1"
       HOMEBREW_NO_INSTALL_CLEANUP: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - name: Verify declared source head
         run: node scripts/ci/check-source-head.mjs
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
-          version: 11.11.0
-      - uses: actions/setup-node@v4
+          version: 12.31.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24.14.0
+          node-version: 26.15.1
           cache: pnpm
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - run: pnpm install --frozen-lockfile
@@ -62,14 +62,14 @@ jobs:
         run: pnpm test:render-qa
       - name: Run the explicit finishing selection with strict JSON accounting
         run: pnpm exec tsx scripts/ci/run-render-qa-finishing.ts "$RUNNER_TEMP/openfilm-render-qa-finishing"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: finishing-qa-${{ matrix.id }}-${{ env.OPENFILM_SOURCE_CANDIDATE }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/openfilm-render-qa-finishing/*.summary.json
           if-no-files-found: error
           retention-days: 7
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: render-qa-${{ matrix.id }}-${{ env.OPENFILM_SOURCE_CANDIDATE }}-${{ github.run_attempt }}
@@ -85,21 +85,21 @@ jobs:
       OPENFILM_SOURCE_CANDIDATE: ${{ github.event.pull_request.head.sha || github.sha }}
       MATRIX_RESULT: ${{ needs.render-qa.result }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - name: Verify declared source head
         run: node scripts/ci/check-source-head.mjs
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
-          version: 11.11.0
-      - uses: actions/setup-node@v4
+          version: 12.31.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24.14.0
+          node-version: 26.15.1
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: render-qa-*-${{ env.OPENFILM_SOURCE_CANDIDATE }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/render-qa-reports

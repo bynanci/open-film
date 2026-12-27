@@ -49,7 +49,7 @@ import {
 } from "./inspect-runtime-inputs.js";
 import { getExclusiveDirectoryRenamer } from "../../packages/application/src/exclusive-directory-rename.js";
 
-// Full upstream notices reviewed from the integrity-pinned Koffi3.3.3 tarball.
+// Full upstream notices reviewed from the integrity-pinned Koffi3.5.1 tarball.
 // The host binary package omits these texts; ship its matching MIT receipt and
 // both Node API header notices from the complete core package.
 const koffiNotices = [
@@ -329,7 +329,7 @@ export async function stageRuntime(
       const names = await readdir(root);
       const koffiNativeId = `@koromix/koffi-${inputs.platform}-${inputs.architecture}`;
       if (id === "koffi" || id === koffiNativeId) {
-        if (data.version !== "3.3.3" || data.license !== "MIT")
+        if (data.version !== "3.5.1" || data.license !== "MIT")
           throw new Error("Unreviewed Koffi runtime version or license");
       }
       if (id === "koffi")
@@ -402,8 +402,8 @@ export async function stageRuntime(
           );
         });
         if (
-          data.optionalDependencies?.[koffiNativeId] !== "3.3.3" ||
-          koffi.version !== "3.3.3" ||
+          data.optionalDependencies?.[koffiNativeId] !== "3.5.1" ||
+          koffi.version !== "3.5.1" ||
           loaded.length !== 1
         )
           throw new Error("Compatible Koffi host native dependency missing");

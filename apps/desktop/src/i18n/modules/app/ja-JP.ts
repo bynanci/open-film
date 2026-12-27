@@ -55,7 +55,7 @@ export default {
     },
     navigation: {
       skip: "ワークスペースへ移動",
-      home: "OpenFilm ホーム",
+      home: "{brand} ホーム",
       label: "フィルムワークスペース",
       library: "ライブラリ",
       story: "ストーリー",

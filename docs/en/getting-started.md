@@ -6,7 +6,7 @@ The latest stable release is **v0.4.0**. The commands below target current `main
 
 ## 1. Prepare your environment
 
-Install Git, **Node.js 24.14.0 or newer**, **pnpm 11.11.0**, and **FFmpeg and FFprobe** available in your terminal. Check the versions:
+Install Git, **Node.js 26.15.1 LTS**, **pnpm 12.31.0**, and **FFmpeg and FFprobe** available in your terminal. Check the versions:
 
 ```sh
 node --version

@@ -45,6 +45,7 @@ interface Probe {
   instrumentedComponents: string[];
   longTasks: number[];
   clipClickToFrameMs: number[];
+  waveformFrames: { time: string; delayMs: number }[];
   mutations: Record<string, number>;
   observers: MutationObserver[];
   mountedComponents: Record<string, number>;
@@ -76,6 +77,7 @@ async function installRenderProbe(page: Page) {
       "TimelineEditor",
       "TimelineClip",
       "PrecisionEditor",
+      "PrecisionHover",
       "PrecisionTranscript",
       "TranscriptEditor",
     ];
@@ -178,6 +180,7 @@ test("measures bounded synthetic Library, Story, Timeline, Precision and Transcr
       instrumentedComponents: [],
       longTasks: [],
       clipClickToFrameMs: [],
+      waveformFrames: [],
       mutations: {},
       observers: [],
       mountedComponents: {},
@@ -198,6 +201,25 @@ test("measures bounded synthetic Library, Story, Timeline, Precision and Transcr
         const times = window.__interactionProbe.clipClickToFrameMs;
         const start = event.timeStamp;
         requestAnimationFrame(() => times.push(performance.now() - start));
+      },
+      true,
+    );
+    // Confirm the visible readout changes by the next frame, independently
+    // of which component renders it. Exclude the driver's two-frame wait.
+    document.addEventListener(
+      "pointermove",
+      (event) => {
+        if (!(event.target instanceof Element)) return;
+        const surface = event.target.closest(".precision-waveform");
+        if (!surface) return;
+        const frames = window.__interactionProbe.waveformFrames;
+        const start = event.timeStamp;
+        requestAnimationFrame(() => {
+          const time = surface.querySelector(
+            ".precision-hover-time",
+          )?.textContent;
+          if (time) frames.push({ time, delayMs: performance.now() - start });
+        });
       },
       true,
     );
@@ -261,6 +283,7 @@ test("measures bounded synthetic Library, Story, Timeline, Precision and Transcr
         window.__interactionProbe.renders = {};
         window.__interactionProbe.longTasks = [];
         window.__interactionProbe.clipClickToFrameMs = [];
+        window.__interactionProbe.waveformFrames = [];
         window.__interactionProbe.mutations = {};
       });
     const start = performance.now();
@@ -681,6 +704,28 @@ test("measures bounded synthetic Library, Story, Timeline, Precision and Transcr
       await expect(
         page.locator(".precision-waveform svg path").first(),
       ).toBeAttached();
+      // Waveform and transcript data can precede the video decoder. Count
+      // initial media ranges in open, then measure pointer work at rest.
+      const source = page.locator(".precision-player-region video");
+      await expect
+        .poll(() =>
+          source.evaluate((video: HTMLVideoElement) => ({
+            ready: video.readyState === video.HAVE_ENOUGH_DATA,
+            idle: video.networkState === video.NETWORK_IDLE,
+            paused: video.paused,
+            seeking: video.seeking,
+            position: video.currentTime,
+            error: video.error?.code ?? null,
+          })),
+        )
+        .toEqual({
+          ready: true,
+          idle: true,
+          paused: true,
+          seeking: false,
+          position: 0,
+          error: null,
+        });
     });
     await measure("precision-hover-sixty-frames", async () => {
       const waveform = page.locator(".precision-waveform");
@@ -747,14 +792,23 @@ test("measures bounded synthetic Library, Story, Timeline, Precision and Transcr
       (sample) => sample.name === "precision-hover-sixty-frames",
     )!;
     expect(hover.instrumentedComponents).toContain("PrecisionTranscript");
-    // Prove pointer events reached the active waveform before accepting the
-    // zero-child-render budget; an inert surface must not count as a speedup.
+    expect(hover.instrumentedComponents).toContain("PrecisionEditor");
+    const frames = hover.waveformFrames as Probe["waveformFrames"];
     expect(
-      (hover.renders as RenderCounts).PrecisionEditor?.calls ?? 0,
-    ).toBeGreaterThan(0);
-    expect(
-      (hover.renders as RenderCounts).PrecisionTranscript?.calls ?? 0,
-    ).toBe(0);
+      new Set(frames.map((frame) => frame.time)).size,
+    ).toBeGreaterThanOrEqual(60);
+    const hoverRenders = hover.renders as RenderCounts;
+    if (process.env.OPENFILM_RAIL_BASELINE === "1") {
+      // The historical editor drew both indicators itself.
+      expect(hoverRenders.PrecisionEditor?.calls ?? 0).toBeGreaterThan(0);
+    } else {
+      expect(hover.instrumentedComponents).toContain("PrecisionHover");
+      expect(hoverRenders.PrecisionHover?.calls ?? 0).toBeGreaterThanOrEqual(
+        120,
+      );
+      expect(hoverRenders.PrecisionEditor?.calls ?? 0).toBe(0);
+    }
+    expect(hoverRenders.PrecisionTranscript?.calls ?? 0).toBe(0);
     expect(
       (hover.requests as string[]).every((path) => path === "GET /api/jobs"),
     ).toBe(true);
@@ -771,6 +825,7 @@ test("measures bounded synthetic Library, Story, Timeline, Precision and Transcr
       (sample) => sample.name === "precision-three-idle-polls",
     )!;
     expect((idle.renders as RenderCounts).PrecisionEditor?.calls ?? 0).toBe(0);
+    expect((idle.renders as RenderCounts).PrecisionHover?.calls ?? 0).toBe(0);
     if (process.env.OPENFILM_RAIL_BASELINE !== "1")
       expect((idle.renders as RenderCounts).TimelineClip?.calls ?? 0).toBe(0);
     expect((idle.renders as RenderCounts).PrecisionTranscript?.calls ?? 0).toBe(

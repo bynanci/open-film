@@ -1012,8 +1012,9 @@ onUnmounted(() => {
             v-for="feature in resolveCompatibility.features"
             :key="feature.id"
           >
-            <span>{{ t(`media.compatibility.feature.${feature.id}`) }}</span
-            ><span :data-status="feature.implementation">{{
+            <span>{{
+              t(`media.compatibility.feature.${feature.id}`)
+            }}</span><span :data-status="feature.implementation">{{
               t(
                 feature.manualRecreation
                   ? "media.compatibility.manual"
@@ -1129,8 +1130,9 @@ onUnmounted(() => {
     <div v-if="path" class="export-result" role="status">
       <Icon name="check" :size="18" />
       <div>
-        <strong>{{ t("app.export.saved") }}</strong
-        ><code :title="path">{{ path }}</code
+        <strong>{{ t("app.export.saved") }}</strong><code :title="path">{{
+          path
+        }}</code
         ><LocalDownload
           v-if="filename"
           class="secondary"

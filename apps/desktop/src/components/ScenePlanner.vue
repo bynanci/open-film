@@ -435,8 +435,7 @@ function discard() {
         :data-beat-id="beat.id"
       >
         <div class="scene-plan-scene-heading">
-          <span>{{ String(index + 1).padStart(2, "0") }}</span
-          ><strong>{{
+          <span>{{ String(index + 1).padStart(2, "0") }}</span><strong>{{
             t("scenePlan.sceneTiming", {
               actual: formatDuration(beatDuration(beat.id)),
               target: formatDuration(beat.targetDuration),

@@ -181,9 +181,35 @@ test("defers an untouched editor, then retains selection and history across work
   await expect(page.locator(".timeline-editor")).toHaveCount(0);
   expect(reads).toHaveLength(0);
 
+  const edit = page.locator(".main-nav").getByRole("button", {
+    name: "Edit",
+    exact: true,
+  });
+  const scriptRequests: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.endsWith("/TimelineEditor.vue"))
+      scriptRequests.push(request.url());
+  });
+  await edit.focus();
+  await expect.poll(() => scriptRequests.length).toBe(1);
+  await edit.hover();
+  await expect(page.locator(".timeline-editor")).toHaveCount(0);
+  expect(reads).toHaveLength(0);
+
+  const card = page.locator(".contact-sheet .asset-card").first();
+  await card.evaluate((element) =>
+    element.setAttribute("data-page", "original"),
+  );
+  await page
+    .locator(".proxy-storage")
+    .evaluate((element) =>
+      element.setAttribute("data-disposal", "before-edit"),
+    );
   await navigate(page, "edit");
   await expect(page.locator(".editor-save-state")).toHaveText("Saved");
+  await expect(page.locator(".library-workspace")).toHaveCount(0);
   expect(reads).toHaveLength(1);
+  expect(scriptRequests).toHaveLength(1);
   const second = page.locator("#clip-clip-1");
   await second.click();
   await expect(second).toHaveAttribute("aria-pressed", "true");
@@ -205,6 +231,14 @@ test("defers an untouched editor, then retains selection and history across work
   for (let round = 0; round < 3; round++) {
     await navigate(page, "library");
     await libraryReady(page);
+    await expect(card).toHaveAttribute("data-page", "original");
+    // The proxy panel owns a polling timer and a cleanup confirmation. Both
+    // must be retired while the detached contact sheet remains reusable.
+    await expect(page.locator(".proxy-storage")).toHaveCount(1);
+    await expect(page.locator(".proxy-storage")).not.toHaveAttribute(
+      "data-disposal",
+      "before-edit",
+    );
     await expect(page.locator(".timeline-editor")).toHaveCount(1);
     await expect(page.locator(".editor-clip")).toHaveCount(2);
     await expect(second).toHaveAttribute("data-instance-proof", "retained");
@@ -301,6 +335,10 @@ test("a project switch does not transfer an activated editor to another project 
   const reads = editorRequests(page);
   await page.goto("/");
   await libraryReady(page);
+  const card = page.locator(".contact-sheet .asset-card").first();
+  await card.evaluate((element) =>
+    element.setAttribute("data-old-project", "first"),
+  );
   await navigate(page, "edit");
   await expect(page.locator(".editor-save-state")).toHaveText("Saved");
   const readsBeforeSwitch = reads.length;
@@ -315,6 +353,8 @@ test("a project switch does not transfer an activated editor to another project 
   );
   await openFilm(page, second.path);
   await libraryReady(page);
+  await expect(card).not.toHaveAttribute("data-old-project", "first");
+  await expect(card).toContainText("Second project");
   await expect(page.locator(".timeline-editor")).toHaveCount(0);
   expect(reads).toHaveLength(readsBeforeSwitch);
   await navigate(page, "edit");
@@ -611,3 +651,58 @@ for (const storage of ["malformed", "empty", "unavailable"] as const) {
     expect(reads).toHaveLength(1);
   });
 }
+
+test("a late Transcript import preserves newer clip selection and releases the mode switch", async ({
+  page,
+  request,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const project = await prepareProject("Deferred transcript");
+  await open(request, project.path);
+  const panel = /\/components\/TranscriptEditor\.vue(?:\?t=\d+)?$/;
+  let loads = 0;
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(panel, async (route) => {
+    loads++;
+    await hold;
+    await route.continue();
+  });
+  const mode = (name: string) =>
+    page
+      .locator(".editor-mode-switch")
+      .getByRole("button", { name, exact: true });
+  const picker = page.getByTestId("transcript-source-picker");
+  const first = page.locator("#clip-clip-0");
+  const second = page.locator("#clip-clip-1");
+  try {
+    await page.goto("/");
+    await libraryReady(page);
+    await navigate(page, "edit");
+    await expect(first).toHaveAttribute("aria-pressed", "true");
+    expect(loads).toBe(0);
+    await mode("Transcript").click();
+    await expect.poll(() => loads).toBe(1);
+    await expect(
+      page.locator(".timeline-editor .workspace-loading"),
+    ).toBeVisible();
+    await mode("Story").click();
+    await expect(mode("Story")).toHaveAttribute("aria-pressed", "true");
+    await second.click();
+    await expect(second).toHaveAttribute("aria-pressed", "true");
+  } finally {
+    release();
+  }
+  await mode("Transcript").click();
+  await expect(picker).toHaveValue("clip-1");
+  await picker.selectOption("clip-0");
+  await expect(picker).toHaveValue("clip-0");
+  await mode("Story").click();
+  await expect(first).toHaveAttribute("aria-pressed", "true");
+  await expect(picker).toHaveCount(0);
+  expect(loads).toBe(1);
+  expect(errors).toEqual([]);
+});

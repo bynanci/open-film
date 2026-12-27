@@ -4,6 +4,23 @@ import { createReadStream, constants } from "node:fs";
 import { access, lstat, readFile, readdir, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
 
+/** Keep the two LTS lines in sync with native_runtime.rs before starting Node. */
+export function supportedRuntimeNode(value: unknown): value is string {
+  if (typeof value !== "string" || value.length > 14) return false;
+  const parts = value.split(".").map(Number);
+  if (
+    parts.length !== 3 ||
+    parts.join(".") !== value ||
+    !parts.every((part) => Number.isInteger(part) && part >= 0 && part <= 65535)
+  )
+    return false;
+  const [major, minor = 0, patch = 0] = parts;
+  return (
+    (major === 24 && minor >= 14) ||
+    (major === 26 && (minor > 15 || (minor === 15 && patch >= 1)))
+  );
+}
+
 export const RUNTIME_ENTRIES = [
   "node",
   "launcher",
@@ -117,7 +134,7 @@ export function validateRuntimeManifest(input: unknown): RuntimeManifest {
     value.schemaVersion !== 1 ||
     value.projectSchema !== "1.0.0" ||
     !/^\d+\.\d+\.\d+$/u.test(String(value.appVersion)) ||
-    !/^24\.(?:1[4-9]|[2-9]\d)\.\d+$/u.test(String(value.nodeVersion)) ||
+    !supportedRuntimeNode(value.nodeVersion) ||
     !["linux", "darwin", "win32"].includes(String(value.platform)) ||
     !["x64", "arm64"].includes(String(value.architecture))
   )

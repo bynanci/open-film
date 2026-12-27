@@ -304,7 +304,7 @@ HISTORICAL_BASE = '73f9df9810770d52cab0cc2978e55ef8301f884e'
 HISTORICAL_LOCK = 'b4b8b94363f731001e2b42bf74778d79f725a1e4'
 ORIGINAL_ROOT = Path('/home/runner/work/open-film/open-film')
 FIXED_FILES = ('source.json', 'closure.json', 'controls/regression.json', 'metadata.json', 'audit/audit.json',
-               'audit/actual-metadata.stdout', 'audit/current-registry-metadata.stdout',
+               'audit/actual-metadata.stdout', 'audit/pre-upgrade-metadata.stdout', 'audit/current-registry-metadata.stdout',
                'audit/current-registry-Cargo.lock', 'audit/historical-Cargo.lock', 'audit/advisory-db.bundle', 'audit/advisory-db.shallow')
 
 
@@ -431,9 +431,12 @@ def preflight_metadata(evidence, root):
     packages = metadata['packages']
     roots = [p for p in packages if p['id'] == metadata['resolve']['root']]
     glib = [p for p in packages if p['name'] == 'glib']
+    cargo_home = Path(os.environ.get('CARGO_HOME', Path.home() / '.cargo'))
+    manifest = cargo_home / 'registry/src/index.crates.io-1949cf8c6b5b557f/glib-0.22.11/Cargo.toml'
     require(metadata['workspace_root'] == str(app) and len(roots) == len(glib) == 1 and
             roots[0]['manifest_path'] == str(app/'Cargo.toml') and
-            glib[0]['manifest_path'] == str(root/'vendor/glib-0.18.5/Cargo.toml'),
+            glib[0]['manifest_path'] == str(manifest) and glib[0]['version'] == '0.22.11' and
+            glib[0]['source'] == 'registry+https://github.com/rust-lang/crates.io-index',
             'Original source paths do not match allowlisted fresh workspace')
 
 

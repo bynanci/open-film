@@ -4,12 +4,13 @@ import { resolve } from "node:path";
 import { transformSync } from "esbuild";
 import { describe, expect, it, vi } from "vitest";
 import type { MediaAsset } from "@openfilm/core";
+import type { MediaStatus, SourceStatus } from "../../apps/desktop/src/api";
 
 const vue = createRequire(resolve("apps/desktop/package.json"))("vue");
 const source = readFileSync("apps/desktop/src/App.vue", "utf8");
 const declarations = source.slice(
   source.indexOf("const assetCache ="),
-  source.indexOf("const mediaStatus ="),
+  source.indexOf("const total ="),
 );
 const updates = source.slice(
   source.indexOf("function cacheAssets("),
@@ -21,10 +22,11 @@ function host() {
   return new Function(
     "vue",
     `
-    const { computed, ref } = vue;
-    const assetMutations = new Map();
+    const { computed, ref, shallowRef } = vue;
     ${code}
-    return { assetCache, cacheAssets, cacheFetchedAssets, assetMutations, list: () => cachedAssets.value };
+    return { assetCache, cacheAssets, cacheFetchedAssets, assetMutations,
+      list: () => cachedAssets.value, mediaStatus, sourceStatuses,
+      missingCount, inaccessibleCount, offlineLibraries };
   `,
   )(vue) as {
     assetCache: { value: Record<string, MediaAsset> };
@@ -35,6 +37,11 @@ function host() {
     ) => MediaAsset[];
     assetMutations: Map<string, number>;
     list: () => MediaAsset[];
+    mediaStatus: { value: MediaStatus | null };
+    sourceStatuses: { value: Record<string, SourceStatus> };
+    missingCount: { value: number };
+    inaccessibleCount: { value: number };
+    offlineLibraries: { value: MediaStatus["libraries"] };
   };
 }
 
@@ -97,5 +104,69 @@ describe("Library and Story asset cache", () => {
       "__proto__",
     ]);
     expect(Object.getPrototypeOf(app.assetCache.value)).toBeNull();
+  });
+});
+
+describe("availability snapshots across workspace changes", () => {
+  it("keeps the source map stable across identical responses without missing an offline drive", () => {
+    const view = host();
+    const assets: SourceStatus[] = Array.from({ length: 2000 }, (_, i) => ({
+      assetId: "asset-" + i,
+      status: "available",
+    }));
+    view.mediaStatus.value = { assets, libraries: [] };
+    const initial = view.sourceStatuses.value;
+    const updates = vi.fn();
+    const effect = vue.effect(() => updates(view.sourceStatuses.value));
+    try {
+      const offline = {
+        id: "drive",
+        name: "Drive",
+        status: "offline" as const,
+        roots: ["file:///drive"],
+      };
+      view.mediaStatus.value = {
+        assets: structuredClone(assets),
+        libraries: [offline],
+      };
+      expect(view.sourceStatuses.value).toBe(initial);
+      expect(view.offlineLibraries.value).toEqual([offline]);
+      expect(updates).toHaveBeenCalledTimes(1);
+      view.mediaStatus.value = {
+        assets: assets.with(-1, { assetId: "asset-1999", status: "missing" }),
+        libraries: [offline],
+      };
+      expect(updates).toHaveBeenCalledTimes(2);
+      expect(view.sourceStatuses.value["asset-1999"]?.status).toBe("missing");
+      expect(view.missingCount.value).toBe(1);
+      expect(initial["asset-1999"]?.status).toBe("available");
+    } finally {
+      vue.stop(effect);
+    }
+  });
+
+  it("refreshes diagnostic text, source ordering and removals even for identical counts", () => {
+    const view = host();
+    const missing = { assetId: "b", status: "missing" as const };
+    const denied = {
+      assetId: "a",
+      status: "inaccessible" as const,
+      message: "locked",
+    };
+    view.mediaStatus.value = { assets: [missing, denied], libraries: [] };
+    expect(view.sourceStatuses.value.a?.message).toBe("locked");
+    view.mediaStatus.value = {
+      assets: [missing, { ...denied, message: "unreadable" }],
+      libraries: [],
+    };
+    expect(view.sourceStatuses.value.a?.message).toBe("unreadable");
+    view.mediaStatus.value = { assets: [denied, missing], libraries: [] };
+    expect(Object.keys(view.sourceStatuses.value)).toEqual(["a", "b"]);
+    expect(view.inaccessibleCount.value).toBe(1);
+    view.mediaStatus.value = { assets: [denied], libraries: [] };
+    expect(view.sourceStatuses.value.b).toBeUndefined();
+    view.mediaStatus.value = null;
+    expect(view.sourceStatuses.value).toEqual({});
+    expect(view.inaccessibleCount.value).toBe(0);
   });
 });

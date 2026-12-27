@@ -55,7 +55,7 @@ export default {
     },
     navigation: {
       skip: "Skip to workspace",
-      home: "OpenFilm home",
+      home: "{brand} home",
       label: "Film workspace",
       library: "Library",
       story: "Story",

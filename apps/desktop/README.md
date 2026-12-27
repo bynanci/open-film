@@ -110,7 +110,7 @@ toolchain, GTK 3, WebKitGTK 4.1, and related Tauri system libraries. Consult
 [Tauri's platform prerequisites](https://v2.tauri.app/start/prerequisites/).
 
 For a compiled shell, start the bundled Node application service separately, or
-set `OPENFILM_NODE_PATH` to an absolute Node 24.14+ executable and
+set `OPENFILM_NODE_PATH` to an absolute Node 26.15.1 LTS executable (or Node 24.x from 24.14.0) and
 `OPENFILM_SERVER_PATH` to the absolute `dist/server/index.mjs` path before
 launching. The shell starts that executable with the server path as a separate
 argument and stops only its own child on exit. It never executes a shell string.

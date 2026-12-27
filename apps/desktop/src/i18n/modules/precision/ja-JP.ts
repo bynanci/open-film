@@ -7,9 +7,9 @@ export default {
       "イン点はアウト点より前で、両方ともソースの長さ以内である必要があります。",
     marksStale:
       "編集内容が変わりました。保存済み範囲を確認し、マークをリセットしてから適用してください。",
-    shuttleBack: "ソースを逆方向にシャトル再生",
-    shuttleForward: "ソースを順方向にシャトル再生",
-    stop: "ソースを停止",
+    shuttleBack: "J ソースを逆方向にシャトル再生",
+    shuttleForward: "L ソースを順方向にシャトル再生",
+    stop: "K ソースを停止",
     shuttleSpeed: "ソース速度 {speed}×",
     sourceElapsed: "ソースの経過タイムコード",
     projectRateElapsed:
@@ -42,8 +42,8 @@ export default {
     outsideClip: "選択中のクリップ範囲外",
     play: "素材を再生",
     pause: "素材を一時停止",
-    frameBack: "前のフレーム",
-    frameForward: "次のフレーム",
+    frameBack: "−1 前のフレーム",
+    frameForward: "+1 次のフレーム",
     waveform: "素材の波形とトリム範囲",
     waveformMissing:
       "音声を解析すると波形を表示できます。素材内の移動とトリム操作は、すでに利用できます。",

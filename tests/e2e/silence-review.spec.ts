@@ -349,6 +349,35 @@ test("analyzes, revises an immutable Review, applies through the editor history,
       .getByRole("button", { name: "Stop audition", exact: true })
       .click();
   }
+  // Switching back to the native source controls must retire a buffered
+  // comparison even when its first block has not arrived yet.
+  const originalMix = audition.getByRole("button", {
+    name: "Play original mix",
+    exact: true,
+  });
+  const pcmUrl = /\/record-audio-preview\/[^/]+\/pcm\?/;
+  // Leave PCM pending until the player itself aborts the request.
+  await page.route(pcmUrl, () => undefined);
+  try {
+    const started = page.waitForRequest(pcmUrl);
+    await originalMix.click();
+    const pending = await started;
+    await expect(originalMix).toHaveAttribute("aria-pressed", "true");
+    const aborted = page.waitForEvent("requestfailed", {
+      predicate: (req) => req === pending,
+      timeout: 5000,
+    });
+    await audio.evaluate((node: HTMLAudioElement) => node.play());
+    await aborted;
+    await expect(originalMix).toHaveAttribute("aria-pressed", "false");
+    expect(await audio.evaluate((node: HTMLAudioElement) => node.paused)).toBe(
+      false,
+    );
+  } finally {
+    await page.unroute(pcmUrl);
+    await audio.evaluate((node: HTMLAudioElement) => node.pause());
+  }
+  await expect(originalMix).toBeEnabled();
   expect(await composition(request)).toEqual(beforeAudition);
   for (const viewport of [
     { width: 1024, height: 768 },

@@ -24,7 +24,8 @@ def preflight_source_path(repository, metadata):
     policy.require(
         metadata["workspace_root"] == str(app)
         and len(root) == 1 and root[0]["manifest_path"] == str(app / "Cargo.toml")
-        and len(glib) == 1 and glib[0]["manifest_path"] == str(repository / policy.source.VENDOR / "Cargo.toml"),
+        and len(glib) == 1 and glib[0]["manifest_path"] == str(policy.closure.registry_manifest())
+        and glib[0]["source"] == policy.REGISTRY and glib[0]["version"] == policy.closure.FAMILY["glib"],
         "Source admission requires its original absolute checkout path: workspace_root and root/GLib manifest paths must match this Linux checkout. Use a fresh isolated runner at the reviewed original path; do not rewrite pinned metadata or overwrite an existing checkout.",
     )
 

@@ -19,20 +19,20 @@ jobs:
     env:
       OPENFILM_SOURCE_CANDIDATE: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - name: Verify declared source head
         run: node scripts/ci/check-source-head.mjs
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
-          version: 11.11.0
-      - uses: actions/setup-node@v4
+          version: 12.31.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24.14.0
+          node-version: 26.15.1
           cache: pnpm
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - name: Install frozen workspace
@@ -80,7 +80,7 @@ jobs:
         run: |
           pnpm exec playwright test tests/e2e/export-profiles.spec.ts tests/e2e/export-review-followup.spec.ts tests/e2e/multi-source-review.spec.ts tests/e2e/interaction-performance.spec.ts --workers=1 2>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP "openfilm-windows-evidence\browser.log")
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: windows-ffmpeg9-${{ github.event.pull_request.head.sha || github.sha }}

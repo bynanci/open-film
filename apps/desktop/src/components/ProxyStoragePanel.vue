@@ -320,15 +320,17 @@ onBeforeUnmount(() => {
 <template>
   <details class="proxy-storage" @toggle="toggle">
     <summary>
-      <span>{{ t("proxyStorage.heading") }}</span
-      ><span class="proxy-storage-usage">{{
-        health
-          ? t("proxyStorage.usage", {
-              used: bytes(health.managedBytes),
-              quota: bytes(health.policy.quotaBytes),
-            })
-          : t("proxyStorage.loading")
-      }}</span>
+      <span>{{ t("proxyStorage.heading") }}</span><span
+        class="proxy-storage-usage"
+        >{{
+          health
+            ? t("proxyStorage.usage", {
+                used: bytes(health.managedBytes),
+                quota: bytes(health.policy.quotaBytes),
+              })
+            : t("proxyStorage.loading")
+        }}</span
+      >
     </summary>
     <div class="proxy-storage-body">
       <p>{{ t("proxyStorage.description") }}</p>
@@ -447,8 +449,7 @@ onBeforeUnmount(() => {
         :aria-label="t('proxyStorage.pages')"
       >
         <button class="secondary" :disabled="!offset || busy" @click="page(-1)">
-          {{ t("proxyStorage.previous") }}</button
-        ><span>{{
+          {{ t("proxyStorage.previous") }}</button><span>{{
           t("proxyStorage.pageCount", {
             first: offset + 1,
             last: offset + health.entries.length,

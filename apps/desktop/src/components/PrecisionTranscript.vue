@@ -1,72 +1,38 @@
 <script setup lang="ts">
 import type { TranscriptSegment } from "@openfilm/core";
-import { useI18n } from "vue-i18n";
+import { computed } from "vue";
+import PrecisionTranscriptSegment from "./PrecisionTranscriptSegment.vue";
 
-// Waveform hover and trim controls update independently of this read-only page.
-// Keep source-time comparisons intact, including overlapping provider words.
-defineProps<{
+const props = defineProps<{
   segments: readonly TranscriptSegment[];
   playhead: number;
   formatTime: (value: number) => string;
 }>();
 defineEmits<{ seek: [time: number] }>();
-const { t } = useI18n();
+
+// Provider words may overlap or extend beyond their segment. Bound each
+// row by all of its visible evidence, then keep inactive row props stable.
+const rows = computed(() =>
+  props.segments.map((segment) => {
+    let { start, end } = segment;
+    if (segment.alignmentState !== "text-edited") {
+      for (const word of segment.words ?? []) {
+        start = Math.min(start, word.start);
+        end = Math.max(end, word.end);
+      }
+    }
+    return { segment, start, end };
+  }),
+);
 </script>
 
 <template>
-  <div
-    v-for="segment in segments"
+  <PrecisionTranscriptSegment
+    v-for="{ segment, start, end } in rows"
     :key="segment.id"
-    class="precision-segment"
-    :class="{
-      current: playhead >= segment.start && playhead < segment.end,
-    }"
-  >
-    <button
-      class="precision-segment-seek"
-      :aria-label="
-        t('precision.segment', {
-          time: formatTime(segment.start),
-          text: segment.text,
-        })
-      "
-      @click="$emit('seek', segment.start)"
-    >
-      <time>{{ formatTime(segment.start) }}</time
-      ><span
-        v-if="
-          !segment.words?.length || segment.alignmentState === 'text-edited'
-        "
-        >{{ segment.text }}</span
-      >
-    </button>
-    <p
-      v-if="segment.alignmentState === 'text-edited'"
-      class="editor-note"
-      data-testid="stale-alignment"
-    >
-      {{ t("transcript.alignmentNotice") }}
-    </p>
-    <div
-      v-if="segment.words?.length && segment.alignmentState !== 'text-edited'"
-      class="precision-words"
-    >
-      <button
-        v-for="(word, index) in segment.words"
-        :key="index"
-        :aria-label="
-          t('precision.word', {
-            time: formatTime(word.start),
-            text: word.text,
-          })
-        "
-        :class="{
-          current: playhead >= word.start && playhead < word.end,
-        }"
-        @click="$emit('seek', word.start)"
-      >
-        {{ word.text }}
-      </button>
-    </div>
-  </div>
+    :segment="segment"
+    :playhead="playhead >= start && playhead < end ? playhead : undefined"
+    :format-time="formatTime"
+    @seek="$emit('seek', $event)"
+  />
 </template>

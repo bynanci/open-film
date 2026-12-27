@@ -618,14 +618,14 @@ async function captureCargoBuild(options) {
   const cargoVersion = cargoResult.stdout?.trim();
   if (
     rustcResult.status !== 0 ||
-    !/^rustc 1\.99\.0(?: |$)/u.test(rustcVersion ?? "")
+    !/^rustc 1\.101\.0(?: |$)/u.test(rustcVersion ?? "")
   )
-    fail("Cargo capture requires the pinned rustc 1.99.0 toolchain");
+    fail("Cargo capture requires the pinned rustc 1.101.0 toolchain");
   if (
     cargoResult.status !== 0 ||
-    !/^cargo 1\.99\.0(?: |$)/u.test(cargoVersion ?? "")
+    !/^cargo 1\.101\.0(?: |$)/u.test(cargoVersion ?? "")
   )
-    fail("Cargo capture requires the pinned cargo 1.99.0 toolchain");
+    fail("Cargo capture requires the pinned cargo 1.101.0 toolchain");
   await writeExclusive(
     resolve(captureDirectory, "toolchain.json"),
     jsonBytes({

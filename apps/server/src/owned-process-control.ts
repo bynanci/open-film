@@ -75,7 +75,7 @@ export function registerOwnedProcessControl(
     } finally {
       process.removeListener("message", onMessage);
       process.removeListener("disconnect", onDisconnect);
-      if (process.connected) process.disconnect();
+      if (process.connected) process.disconnect?.();
     }
   };
   const onMessage = (message: unknown) => {

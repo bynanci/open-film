@@ -45,7 +45,7 @@ class CurrentRegistryTests(unittest.TestCase):
 
     def test_registry_seed_changes_only_the_current_glib_source_and_checksum(self):
         root=HERE.parents[1]
-        lock=(root/m.closure.APP/'Cargo.lock').read_bytes()
+        lock=self.actual_lock.replace(b"=",b" = ")
         original=(root/m.source.INPUTS/'original-registry-Cargo.lock').read_bytes()
         seed=m.current_registry_seed(lock)
         fields=('source = "'+m.REGISTRY+'"\nchecksum = "'+m.source.ARCHIVE_SHA+'"\n').encode()
@@ -54,7 +54,10 @@ class CurrentRegistryTests(unittest.TestCase):
         self.assertEqual(m.lock_identity(seed,True),m.lock_identity(lock,False))
         self.assertNotEqual(seed,original)
         self.assertEqual(m.source.sha(original),m.source.LOCK_SHA)
-        self.assertEqual((root/m.closure.APP/'Cargo.lock').read_bytes(),lock)
+        modern=(root/m.closure.APP/'Cargo.lock').read_bytes()
+        self.assertEqual(m.source.sha(modern),m.closure.REVIEWED_LOCK_SHA)
+        with self.assertRaises(ValueError):
+            m.current_registry_seed(modern)
 
     def test_registry_seed_rejects_missing_duplicate_foreign_or_already_registry_glib(self):
         glib=b'[[package]]\nname = "glib"\nversion = "0.18.5"\n'

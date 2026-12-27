@@ -868,12 +868,14 @@ defineExpose({ stopPreview });
             <code>{{ entry.key }}</code>
             <div class="diff-values">
               <p v-if="entry.before !== undefined">
-                <strong>{{ t("app.versions.before") }}</strong
-                >{{ formatValue(entry.before) }}
+                <strong>{{ t("app.versions.before") }}</strong>{{
+                  formatValue(entry.before)
+                }}
               </p>
               <p v-if="entry.after !== undefined">
-                <strong>{{ t("app.versions.after") }}</strong
-                >{{ formatValue(entry.after) }}
+                <strong>{{ t("app.versions.after") }}</strong>{{
+                  formatValue(entry.after)
+                }}
               </p>
             </div>
           </li>

@@ -134,6 +134,24 @@ function extension(asset: MediaAsset): string {
   );
 }
 
+/** Contact sheets only need the preview decision, not the inspector metadata. */
+export function sourcePreview(asset: MediaAsset) {
+  const metadata = record(asset.metadata);
+  const insta = record(metadata["openfilm.insta360"]);
+  const preview = record(metadata["openfilm.preview"]);
+  const rawExtension = ["insv", "insp"].includes(extension(asset));
+  const requiresReframedExport =
+    insta.requiresReframedExport === true ||
+    insta.level === 2 ||
+    asset.mediaType === "360-video" ||
+    rawExtension;
+  return {
+    rawExtension,
+    requiresReframedExport,
+    previewSupported: !requiresReframedExport && preview.supported !== false,
+  };
+}
+
 /** Present recorded source evidence without promoting uncertain camera guesses. */
 export function sourcePresentation(
   asset: MediaAsset,
@@ -164,12 +182,8 @@ export function sourcePresentation(
     {};
   const streamTags = record(stream.tags);
   const formatTags = record(record(probe.format).tags);
-  const rawExtension = ["insv", "insp"].includes(extension(asset));
-  const requiresReframedExport =
-    insta.requiresReframedExport === true ||
-    insta.level === 2 ||
-    asset.mediaType === "360-video" ||
-    rawExtension;
+  const { rawExtension, requiresReframedExport, previewSupported } =
+    sourcePreview(asset);
   const recognizedPixel = pixel.recognized === true;
   const recognizedInsta =
     insta.level === 1 || insta.level === 2 || rawExtension;
@@ -256,8 +270,6 @@ export function sourcePresentation(
       ? [t("media.source.bitDepthValue", { depth: number(bitDepth) })]
       : []),
   ];
-  const previewSupported =
-    !requiresReframedExport && preview.supported !== false;
   const previewReason = requiresReframedExport
     ? t("media.source.reframeHelp")
     : !previewSupported

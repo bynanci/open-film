@@ -253,8 +253,10 @@ onBeforeUnmount(() => scope.cancel());
           :disabled="!acknowledged || working || busy"
           @click="install"
         >
-          {{ t("presets.install") }}</button
-        ><button type="button" @click="cancel">
+          {{ t("presets.install") }}</button><button
+          type="button"
+          @click="cancel"
+        >
           {{ t("presets.cancel") }}
         </button>
       </div>
@@ -306,16 +308,17 @@ onBeforeUnmount(() => scope.cancel());
       <p>{{ t("presets.removeHint") }}</p>
       <div class="preset-actions">
         <button type="button" :disabled="working || busy" @click="remove">
-          {{ t("presets.confirmRemove") }}</button
-        ><button type="button" @click="removeCandidate = undefined">
+          {{ t("presets.confirmRemove") }}</button><button
+          type="button"
+          @click="removeCandidate = undefined"
+        >
           {{ t("presets.cancel") }}
         </button>
       </div>
     </section>
     <div class="preset-actions">
       <button type="button" :disabled="working" @click="load">
-        {{ t("presets.refresh") }}</button
-      ><button
+        {{ t("presets.refresh") }}</button><button
         type="button"
         :disabled="working || busy"
         @click="reviewRecovery"
@@ -332,8 +335,10 @@ onBeforeUnmount(() => scope.cancel());
     >
       <p>{{ t("presets.recoveryHint", { count: recovery.packages }) }}</p>
       <button type="button" :disabled="working || busy" @click="restore">
-        {{ t("presets.restore") }}</button
-      ><button type="button" @click="recovery = undefined">
+        {{ t("presets.restore") }}</button><button
+        type="button"
+        @click="recovery = undefined"
+      >
         {{ t("presets.cancel") }}
       </button>
     </section>

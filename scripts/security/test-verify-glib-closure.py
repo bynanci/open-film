@@ -25,7 +25,7 @@ class ClosureTests(unittest.TestCase):
         (self.app/'Cargo.lock').write_bytes(self.lock)
         self.source=m.source.verify_source(self.root)
         self.metadata={'version':1,'workspace_root':str(self.app),'workspace_members':['root'],'resolve':{'root':'root','nodes':[]},'packages':[]}
-        packages=[('root','openfilm-desktop','1.0.0',None,str(self.app/'Cargo.toml')),('glib','glib','0.18.5',None,str(self.root/'vendor/glib-0.18.5/Cargo.toml'))]
+        packages=[('root','openfilm-desktop','1.0.0',None,str(self.app/'Cargo.toml')),('glib','glib',m.FAMILY['glib'],m.REGISTRY,str(m.registry_manifest()))]
         packages += [(n,n,v,'registry+https://github.com/rust-lang/crates.io-index',str(self.root/'cache'/n/'Cargo.toml')) for n,v in m.FAMILY.items() if n!='glib']
         for identity,name,version,origin,path in packages:
             self.metadata['packages'].append(dict(id=identity,name=name,version=version,source=origin,manifest_path=path))
@@ -41,7 +41,7 @@ class ClosureTests(unittest.TestCase):
 
     def test_expected_closure(self):
         evidence=self.verify()
-        self.assertTrue(evidence['verified']);self.assertEqual(evidence['glib']['version'],'0.18.5')
+        self.assertTrue(evidence['verified']);self.assertEqual(evidence['glib']['version'],'0.22.11')
 
     def test_two_glib_versions(self):
         p=copy.deepcopy(self.metadata['packages'][1]);p.update(id='second',version='0.20.0');self.metadata['packages'].append(p);self.refuse()
@@ -49,8 +49,17 @@ class ClosureTests(unittest.TestCase):
     def test_duplicate_same_version_sources(self):
         p=copy.deepcopy(self.metadata['packages'][1]);p.update(id='second',source='registry+https://github.com/rust-lang/crates.io-index');self.metadata['packages'].append(p);self.refuse()
 
-    def test_registry_source(self):
-        self.metadata['packages'][1]['source']='registry+https://github.com/rust-lang/crates.io-index';self.refuse()
+    def test_former_path_patch_cannot_reenter_the_application(self):
+        self.metadata['packages'][1].update(source=None,version='0.18.5',manifest_path=str(self.root/m.source.VENDOR/'Cargo.toml'))
+        self.refuse()
+
+    def test_upstream_version_from_foreign_registry(self):
+        self.metadata['packages'][1]['source']='registry+https://example.invalid/index';self.refuse()
+
+    def test_manifest_must_match_the_reviewed_upstream_lock(self):
+        path=self.app/'Cargo.toml'
+        path.write_text(path.read_text()+'\n[patch.crates-io]\n')
+        self.refuse()
 
     def test_path_escape(self):
         self.metadata['packages'][1]['manifest_path']=str(self.root/'other/Cargo.toml');self.refuse()
@@ -68,6 +77,16 @@ class ClosureTests(unittest.TestCase):
     def test_missing_resolve_node(self):
         self.metadata['resolve']['nodes'].pop();self.refuse()
 
+    def test_unlocked_non_family_dependency(self):
+        self.metadata['packages'].append(dict(id='other',name='other',version='1',source=m.REGISTRY))
+        self.metadata['resolve']['nodes'].append(dict(id='other',features=[],deps=[]))
+        self.metadata['resolve']['nodes'][0]['deps'].append(dict(pkg='other',dep_kinds=[]))
+        self.refuse()
+
+    def test_detached_node(self):
+        self.metadata['resolve']['nodes'].append(dict(id='other',features=[],deps=[]))
+        self.refuse()
+
     def test_foreign_family(self):
         self.metadata['packages'][2]['version']='0.99.0';self.refuse()
 
@@ -75,7 +94,7 @@ class ClosureTests(unittest.TestCase):
         self.lock += b'\n';self.refuse()
 
     def test_rejects_a_changed_registry_package_even_when_the_checkout_matches(self):
-        for before,after in ((b'1.0.157',b'1.0.151'), (b'0.37.2',b'0.37.1'),
+        for before,after in ((b'1.0.157',b'1.0.151'), (b'0.38.0',b'0.37.2'),
                              (b'windows-sys 0.61.2',b'windows-sys 0.60.2')):
             with self.subTest(before=before):
                 changed=self.lock.replace(before,after,1)

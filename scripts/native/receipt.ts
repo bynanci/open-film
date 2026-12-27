@@ -256,9 +256,9 @@ async function verifyBuildEvidence(
       capture.candidateSha === identity.candidateSha &&
       capture.target === identity.target.triple &&
       typeof capture.rustcVersion === "string" &&
-      capture.rustcVersion.startsWith("rustc 1.99.0") &&
+      /^rustc 1\.101\.0(?: |$)/u.test(capture.rustcVersion) &&
       typeof capture.cargoVersion === "string" &&
-      capture.cargoVersion.startsWith("cargo 1.99.0") &&
+      /^cargo 1\.101\.0(?: |$)/u.test(capture.cargoVersion) &&
       capture.metadata?.path === "metadata.json" &&
       /^[a-f0-9]{64}$/u.test(capture.metadata.sha256) &&
       capture.metadata.targetDirectory === "apps/desktop/src-tauri/target" &&

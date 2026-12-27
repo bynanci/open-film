@@ -122,7 +122,7 @@ export async function collectCargoEvidence(options: {
     index < 0 ||
     args[index + 1] !== options.target ||
     !args.includes("--message-format=json") ||
-    !/^rustc 1\.99\.0(?: |$)/u.test(invocation.rustcVersion)
+    !/^rustc 1\.101\.0(?: |$)/u.test(invocation.rustcVersion)
   )
     throw new Error(
       "Successful locked explicit target/compiler build invocation required",

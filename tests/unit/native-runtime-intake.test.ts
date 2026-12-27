@@ -86,6 +86,21 @@ it.each(["win32", "darwin"] as const)(
     expect(await readFile(f.source)).toEqual(before);
   },
 );
+it.each(["win32", "darwin"] as const)(
+  "requires the same supported Node 26 pin in both %s records",
+  async (platform) => {
+    const { inputs } = await fixture(platform);
+    inputs.nodeVersion = "26.15.1";
+    await expect(inspectRuntimeInputs(inputs)).rejects.toThrow(/Node version/);
+    inputs.tools.node.version = inputs.nodeVersion;
+    await expect(inspectRuntimeInputs(inputs)).resolves.toMatchObject({
+      executed: false,
+      distributionApproved: false,
+    });
+    inputs.tools.node.version = inputs.nodeVersion = "26.15.0";
+    await expect(inspectRuntimeInputs(inputs)).rejects.toThrow(/Node version/);
+  },
+);
 it.each([
   "os",
   "architecture",

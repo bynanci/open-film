@@ -200,8 +200,7 @@ function submit() {
           >
           <span class="recent-project-status" :data-status="item.status">{{
             t(`app.welcome.status.${item.status}`)
-          }}</span
-          ><Icon name="chevron" :size="14" />
+          }}</span><Icon name="chevron" :size="14" />
         </button>
         <p class="project-footnote">{{ t("app.welcome.privacy") }}</p>
       </section>

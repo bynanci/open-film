@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Capture unedited, same-DB audits of actual, current registry and historical locks."""
+"""Capture unedited, same-DB audits of upstream, pre-upgrade registry and historical locks."""
 import argparse
 import datetime
 import hashlib
@@ -23,11 +23,15 @@ DB_URL='https://github.com/RustSec/advisory-db.git'
 PATCH_SECTION='[patch.crates-io]\nglib = { path = "../../../vendor/glib-0.18.5" }\n'
 
 
-def graph_identity(metadata,registry):
+def graph_identity(metadata,registry,*,application=False):
     packages=metadata['packages'];by_id={p['id']:p for p in packages}
     require(len(by_id)==len(packages),'duplicate package ID')
     glib=[p for p in packages if p['name']=='glib'];require(len(glib)==1,'duplicate/missing GLib')
-    require(glib[0]['version']=='0.18.5' and glib[0]['source']==(REGISTRY if registry else None),'control GLib source/version mismatch')
+    if application:
+        require(glib[0]['version']==closure.FAMILY['glib'] and glib[0]['source']==REGISTRY and
+                glib[0]['manifest_path']==str(closure.registry_manifest()),'application GLib source/version mismatch')
+    else:
+        require(glib[0]['version']=='0.18.5' and glib[0]['source']==(REGISTRY if registry else None),'control GLib source/version mismatch')
     def identity(p):return (p['name'],p['version'],None if p['name']=='glib' else p['source'])
     nodes=[]
     for node in metadata['resolve']['nodes']:
@@ -57,7 +61,7 @@ def compare_graphs(actual,registry,actual_lock,registry_lock):
 
 
 def current_registry_seed(actual_lock):
-    """Keep every current pin and edge, restoring only the reviewed registry GLib."""
+    """Keep all pre-upgrade pins and edges, restoring only registry GLib."""
     actual=lock_identity(actual_lock,False)
     header=b'[[package]]\nname = "glib"\nversion = "0.18.5"\n'
     require(actual_lock.count(header)==1,'unexpected GLib lock entry')
@@ -71,7 +75,7 @@ def capture_current_registry_control(control,output,manifest_text,registry_seed,
     parsed=tomllib.loads(manifest_text);require('patch' not in parsed,'registry control retains a Cargo patch')
     (control/'Cargo.toml').write_text(manifest_text)
     (control/'Cargo.lock').write_bytes(registry_seed)
-    command=['cargo','+1.99.0','metadata','--locked','--format-version','1','--filter-platform',closure.TARGET,
+    command=['cargo','+1.101.0','metadata','--locked','--format-version','1','--filter-platform',closure.TARGET,
              '--manifest-path',str(control/'Cargo.toml')]
     raw=must(command,'current-registry-metadata',control.parent)
     current=json.loads(raw);current_lock=(control/'Cargo.lock').read_bytes()
@@ -235,9 +239,9 @@ def capture_audits(repository,output):
         git_original=subprocess.check_output(['git','show',source.BASE+':'+closure.APP+'/Cargo.lock'],cwd=repository)
         require(git_original==original,'original lock commit differs')
         record.update(originalLockSHA256=source.LOCK_SHA,originalLockBlob=blob)
-        version=must(['cargo','+1.99.0','audit','--version'],'scanner-version',timeout=60).decode().strip()
+        version=must(['cargo','+1.101.0','audit','--version'],'scanner-version',timeout=60).decode().strip()
         record['scannerVersion']=version;require(version=='cargo-audit-audit 0.22.2','unreviewed cargo-audit version')
-        help_text=must(['cargo','+1.99.0','audit','--help'],'scanner-help',timeout=60).decode()
+        help_text=must(['cargo','+1.101.0','audit','--help'],'scanner-help',timeout=60).decode()
         require(all(flag in help_text for flag in ('--db','--no-fetch','--file','--json','--deny')),'required scanner arguments unsupported')
         db=output/'advisory-db';require(not db.exists(),'fresh database destination already exists')
         must(advisory_git_command('clone','--depth','1',DB_URL,str(db),allow_https=True),'db-fetch',timeout=180,env=advisory_git_environment())
@@ -247,27 +251,32 @@ def capture_audits(repository,output):
         captured=read_advisory_state(db,db_commit,require_worktree=True)
         record['glibAdvisorySHA256']=source.sha((db/'crates/glib/RUSTSEC-2024-0429.md').read_bytes())
         require(record['glibAdvisorySHA256']=='0c1ab1d4a0ebe5948e362728b31613ab588b84a0284dadbc119f7424fdd9c6d0','GLib advisory semantics changed; review required')
-        metadata=json.loads(must(['cargo','+1.99.0','metadata','--locked','--format-version','1','--filter-platform',closure.TARGET,'--manifest-path',str(repository/closure.APP/'Cargo.toml')],'actual-metadata'))
+        metadata=json.loads(must(['cargo','+1.101.0','metadata','--locked','--format-version','1','--filter-platform',closure.TARGET,'--manifest-path',str(repository/closure.APP/'Cargo.toml')],'actual-metadata'))
         (output/'actual-Cargo.lock').write_bytes(lock)
         (output/'historical-Cargo.lock').write_bytes(original)
         locks={'actual':output/'actual-Cargo.lock','historical':output/'historical-Cargo.lock'}
-        # Build the current registry control through Cargo itself. The source
-        # manifest changes only by disabling this exact reviewed path patch.
-        with tempfile.TemporaryDirectory(prefix='openfilm-current-registry-') as private:
+        # GLib 0.22 is already a registry dependency. Retain a distinct negative
+        # control on the last path-patched GTK graph instead of scanning the
+        # application twice. The v2 transport role is explicitly scoped.
+        record['registryControlScope']=closure.control_scope()
+        with tempfile.TemporaryDirectory(prefix='openfilm-registry-control-') as private:
+            previous,manifest,prior_lock=closure.control_metadata(
+                repository,Path(private)/'previous',lambda command:must(command,'pre-upgrade-metadata'))
             control=Path(private)/'src-tauri'
-            shutil.copytree(repository/closure.APP,control,ignore=shutil.ignore_patterns('target','gen','resources'))
-            text=(control/'Cargo.toml').read_text();require(text.count(PATCH_SECTION)==1,'unexpected source patch declaration')
+            shutil.copytree(Path(private)/'previous'/closure.APP,control)
+            text=manifest.decode()
+            require(text.count(PATCH_SECTION)==1,'unexpected source patch declaration')
             text=text.replace(PATCH_SECTION,'')
-            # The immutable historical lock belongs only to the historical scan.
-            seed=current_registry_seed(lock)
+            seed=current_registry_seed(prior_lock)
+            require(source.sha(seed)==closure.CONTROL_REGISTRY_SHA,'pre-upgrade registry lock changed')
             record['currentRegistrySeedSHA256']=source.sha(seed)
             current,current_lock=capture_current_registry_control(control,output,text,seed,must)
-            record['currentRegistryGraphEquivalent']=compare_graphs(metadata,current,lock,current_lock)
+            record['currentRegistryGraphEquivalent']=compare_graphs(previous,current,prior_lock,current_lock)
             record['currentRegistryLockSHA256']=source.sha(current_lock)
             record['currentRegistryManifestSHA256']=source.sha(text.encode())
             locks['currentRegistry']=output/'current-registry-Cargo.lock'
         for name,path in locks.items():
-            command=['cargo','+1.99.0','audit','--db',str(db),'--no-fetch','--file',str(path),'--json','--deny','unsound']
+            command=['cargo','+1.101.0','audit','--db',str(db),'--no-fetch','--file',str(path),'--json','--deny','unsound']
             run=capture(command,name)
             process=controls.serial(run)
             process.update(dependencyCount=len(tomllib.loads(path.read_text())['package']),stdoutFile=name+'.stdout',stderrFile=name+'.stderr',dbCommit=db_commit,lockSHA256=source.sha(path.read_bytes()))

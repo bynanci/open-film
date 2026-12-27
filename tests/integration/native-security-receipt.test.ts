@@ -33,6 +33,7 @@ async function fixture() {
     "metadata.json",
     "audit/audit.json",
     "audit/actual-metadata.stdout",
+    "audit/pre-upgrade-metadata.stdout",
     "audit/current-registry-metadata.stdout",
     "audit/current-registry-Cargo.lock",
     "audit/historical-Cargo.lock",
@@ -68,6 +69,7 @@ it("replays the complete policy through the real TS/Python bridge with Python fl
 });
 it.each([
   "actual-metadata.stdout",
+  "pre-upgrade-metadata.stdout",
   "current-registry-metadata.stdout",
   "current-registry-Cargo.lock",
   "historical-Cargo.lock",
@@ -132,6 +134,8 @@ it.each([
       );
     const errors: Record<string, RegExp> = {
       "actual-metadata.stdout": /audit and closure graphs differ/u,
+      "pre-upgrade-metadata.stdout":
+        /current registry metadata\/feature graph differs/u,
       "current-registry-metadata.stdout":
         /current registry metadata\/feature graph differs/u,
       "current-registry-Cargo.lock":
@@ -172,10 +176,10 @@ it.each([
     }
   },
 );
-it("requires all 17 v2 payload roles and 18 minimal observation pins", async () => {
+it("requires all 18 v2 payload roles and 19 minimal observation pins", async () => {
   const f = await fixture();
-  expect((await f.observation()).raw).toHaveLength(18);
-  expect(f.paths.filter((path) => path !== "admission.json")).toHaveLength(17);
+  expect((await f.observation()).raw).toHaveLength(19);
+  expect(f.paths.filter((path) => path !== "admission.json")).toHaveLength(18);
   for (const name of f.paths.map((path) => path.split("/").at(-1)!)) {
     const observation = await f.observation();
     observation.raw = observation.raw.filter(

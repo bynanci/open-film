@@ -453,8 +453,7 @@ onBeforeUnmount(() => {
         :disabled="busy || !!uncertainAcceptance || projectBusy"
         @click="run('glossary')"
       >
-        {{ t("transcript.findMatches") }}</button
-      ><button
+        {{ t("transcript.findMatches") }}</button><button
         class="editor-button"
         :aria-pressed="history"
         @click="
@@ -519,12 +518,14 @@ onBeforeUnmount(() => {
       }}</span>
       <div class="transcript-diff">
         <div>
-          <small>{{ t("transcript.before") }}</small
-          ><del>{{ suggestion.before }}</del>
+          <small>{{ t("transcript.before") }}</small><del>{{
+            suggestion.before
+          }}</del>
         </div>
         <div>
-          <small>{{ t("transcript.after") }}</small
-          ><ins>{{ suggestion.after }}</ins>
+          <small>{{ t("transcript.after") }}</small><ins>{{
+            suggestion.after
+          }}</ins>
         </div>
       </div>
       <p>
@@ -540,8 +541,7 @@ onBeforeUnmount(() => {
           class="editor-button"
           @click="emit('seek', suggestion.target.segmentId)"
         >
-          {{ t("transcript.preview") }}</button
-        ><button
+          {{ t("transcript.preview") }}</button><button
           v-if="suggestion.status === 'pending'"
           class="editor-button primary"
           :disabled="busy || !!uncertainAcceptance"
@@ -573,8 +573,7 @@ onBeforeUnmount(() => {
         :disabled="busy || pageChanging || data.offset === 0"
         @click="refresh(Math.max(0, data.offset - 100))"
       >
-        {{ t("transcript.previousSuggestions") }}</button
-      ><button
+        {{ t("transcript.previousSuggestions") }}</button><button
         class="editor-button"
         :disabled="
           busy ||
@@ -729,8 +728,7 @@ onBeforeUnmount(() => {
         :disabled="busy"
         @click="batchAction(batch, 'retry')"
       >
-        {{ t("transcript.retryBatch") }}</button
-      ><button
+        {{ t("transcript.retryBatch") }}</button><button
         class="editor-button"
         :disabled="busy"
         @click="batchAction(batch, 'skip')"

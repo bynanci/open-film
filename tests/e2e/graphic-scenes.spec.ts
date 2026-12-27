@@ -287,7 +287,10 @@ for (const layout of [
       if (layout === "covered-video" && frame === 120) {
         const video = page.locator(".editor-source-screen video");
         await page
-          .getByRole("button", { name: "Step forward one frame", exact: true })
+          .getByRole("button", {
+            name: "+1f Step forward one frame",
+            exact: true,
+          })
           .click();
         await expect
           .poll(() =>

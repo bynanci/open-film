@@ -622,12 +622,16 @@ onBeforeUnmount(() => {
       }}</span>
       <div class="script-review-diff">
         <div>
-          <small>{{ t("transcript.before") }}</small
-          ><del data-testid="script-review-before">{{ suggestion.before }}</del>
+          <small>{{ t("transcript.before") }}</small><del
+            data-testid="script-review-before"
+            >{{ suggestion.before }}</del
+          >
         </div>
         <div>
-          <small>{{ t("transcript.after") }}</small
-          ><ins data-testid="script-review-after">{{ suggestion.after }}</ins>
+          <small>{{ t("transcript.after") }}</small><ins
+            data-testid="script-review-after"
+            >{{ suggestion.after }}</ins
+          >
         </div>
       </div>
       <p data-testid="script-review-reason">

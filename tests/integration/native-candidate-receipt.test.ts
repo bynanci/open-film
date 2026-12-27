@@ -215,8 +215,8 @@ it("binds a same-build Cargo capture to candidate identity and rejects capture c
       ],
       cwd: workspaceRoot,
       exitCode: 0,
-      rustcVersion: "rustc 1.99.0 fixture",
-      cargoVersion: "cargo 1.99.0 fixture",
+      rustcVersion: "rustc 1.101.0 fixture",
+      cargoVersion: "cargo 1.101.0 fixture",
       outputLimitExceeded: false,
     }),
   );
@@ -238,7 +238,7 @@ it("binds a same-build Cargo capture to candidate identity and rejects capture c
       ],
       cwd: workspaceRoot,
       exitCode: 0,
-      cargoVersion: "cargo 1.99.0 fixture",
+      cargoVersion: "cargo 1.101.0 fixture",
     }),
   );
   const metadataStderr = await record("metadata-stderr.log", "");
@@ -263,8 +263,8 @@ it("binds a same-build Cargo capture to candidate identity and rejects capture c
   const toolchain = await record(
     "toolchain.json",
     JSON.stringify({
-      rustc: "rustc 1.99.0 fixture",
-      cargo: "cargo 1.99.0 fixture",
+      rustc: "rustc 1.101.0 fixture",
+      cargo: "cargo 1.101.0 fixture",
     }),
   );
   const lock = await record("Cargo.lock", "version = 4\n");
@@ -283,8 +283,8 @@ it("binds a same-build Cargo capture to candidate identity and rejects capture c
     kind: "native-cargo-build-capture",
     candidateSha: f.options.candidateSha,
     target: f.options.target.triple,
-    rustcVersion: "rustc 1.99.0 fixture",
-    cargoVersion: "cargo 1.99.0 fixture",
+    rustcVersion: "rustc 1.101.0 fixture",
+    cargoVersion: "cargo 1.101.0 fixture",
     invocation,
     metadata: {
       ...metadataRecord,

@@ -145,11 +145,11 @@ function hasClass(root: HostNode, name: string): boolean {
 // Compile both the production TimelineEditor and its real composable. The clip
 // leaf, if present, is always compiled too. Only unrelated workspace components
 // and browser/network I/O are supplied by the host; clip rendering is not mocked.
-function script(
-  path: string,
-  dependencies: Record<string, unknown>,
-  sfc = false,
-): Record<string, unknown> {
+const compiled = new Map<string, string>();
+function compiledScript(path: string, sfc: boolean) {
+  const key = `${sfc}:${path}`;
+  const cached = compiled.get(key);
+  if (cached !== undefined) return cached;
   const source = readFileSync(path, "utf8");
   const content = sfc
     ? compiler.compileScript(
@@ -160,7 +160,23 @@ function script(
         },
       ).content
     : source;
-  const code = transformSync(content, { loader: "ts", format: "cjs" }).code;
+  // Route lazy panels through the same dependency host as static SFCs.
+  const code = transformSync(content, {
+    loader: "ts",
+    format: "cjs",
+    supported: { "dynamic-import": false },
+  }).code;
+  compiled.set(key, code);
+  return code;
+}
+
+// Re-evaluate every module with fresh dependencies for each mounted editor.
+function script(
+  path: string,
+  dependencies: Record<string, unknown>,
+  sfc = false,
+): Record<string, unknown> {
+  const code = compiledScript(path, sfc);
   const module = { exports: {} as Record<string, unknown> };
   new Function("require", "module", "exports", code)(
     (name: string): unknown => {
@@ -2023,11 +2039,16 @@ describe("Timeline clip render boundary", () => {
     expect(lanes()).toEqual(new Set(["Beat 0", "Beat 1"]));
     expect(view.button(50).props["aria-pressed"]).toBe(true);
     const headings = flatten(view.root).filter((item) =>
-      hasClass(item, "editor-beat-heading"),
+      hasClass(item, "editor-beat-action"),
     );
     (headings[3]!.props.onClick as () => void)();
     await settle();
-    expect(hasClass(headings[3]!.parent!, "selected")).toBe(true);
+    expect(
+      hasClass(
+        flatten(view.root).filter((item) => hasClass(item, "editor-beat"))[3]!,
+        "selected",
+      ),
+    ).toBe(true);
     expect(view.button(50).props["aria-pressed"]).toBe(true);
     view.laneLabels.mockClear();
     view.props.jobs = [];

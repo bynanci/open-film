@@ -10,6 +10,12 @@
 
 **分享前請先檢查文字。** 每一列都會顯示將寫入 JSON 的段落標題和意圖。檔案也會包含時間資訊。文件使用僅在這份快照內有效的別名，例如 `unit-1` 和 `video-1`。檔案不含來源 URI 或媒體，但文字仍可能透露人名和地點。
 
+### 帶著清單回去補拍
+
+按「下一個待處理段落」依序查看缺少的畫面、尚未選定的代表鏡頭與需要調整的片段。到最後一項後會回到第一項。選好代表鏡頭後，這一段就會從待辦清單移除。
+
+按「下載補拍與剪輯清單」取得 `storytelling-checklist.txt`。例如，`[ ] unit-2  列車進站` 對應同一次檢查中 Storytelling 的 `unit-2`。每一項附有下一步建議。清單只含未對應段落的編號、標題與處理方式，分享前請檢查標題中的人名。若剪輯已變更，請重新檢查並下載新的檔案。
+
 ## 找出未對應的原因
 
 涵蓋檢查會查看所有可見的非疊加影片軌。段落若透過 `beatId` 明確連結到其中唯一一個合格片段，且沒有其他連結的畫面，就可自動標記為 `mapped`。片段須為正常速度，時間軸與來源區間都有效，且來源片長已知。例如，從原始影片第 0.5 秒起截取 1 秒，無論片段放在時間軸的哪裡，對應的來源區間都是第 0.5 至 1.5 秒。
@@ -41,7 +47,7 @@ storytelling render-cue-sheet storytelling-script.json storytelling-cues.json
 pnpm --silent cli storytelling coverage --project film.openfilm > storytelling-coverage.json
 ```
 
-若需要報告，可另行建置 [Storytelling CLI 指定版本](https://github.com/bynanci/storytelling/tree/cb2f4d2defb578831d26305d85e21438332ed999)（MIT 授權）。安裝 Rust 1.89.0 後，在該版本的 Storytelling 儲存庫根目錄執行以下指令。
+若需要報告，可另行建置 [Storytelling CLI 指定版本](https://github.com/bynanci/storytelling/tree/b01d0aa9e7cf6c2f9147733c1fe33f12ce6348be)（MIT 授權）。安裝 Rust 1.89.0 後，在該版本的 Storytelling 儲存庫根目錄執行以下指令。
 
 ```sh
 cargo +1.89.0 build --release --locked -p storytelling-cli

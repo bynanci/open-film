@@ -103,7 +103,7 @@ async function fixture(target = "x86_64-unknown-linux-gnu") {
         "--message-format=json",
       ],
       exitCode: 0,
-      rustcVersion: "rustc 1.99.0 fixture",
+      rustcVersion: "rustc 1.101.0 fixture",
     }),
   );
   return {

@@ -123,7 +123,7 @@ expect_status 0 bash -euo pipefail "$test_root/native.sh"
 has_log 'apt <update>'
 tauri_install='apt <install> <-y> <libwebkit2gtk-4.1-dev> <libgtk-3-dev> <libayatana-appindicator3-dev> <librsvg2-dev> <patchelf>'
 has_log "$tauri_install"
-has_log 'rustup <toolchain> <install> <1.99.0> <--profile> <minimal> <--component> <rustfmt> <--component> <clippy>'
+has_log 'rustup <toolchain> <install> <1.101.0> <--profile> <minimal> <--component> <rustfmt> <--component> <clippy>'
 no_log '^sudo <apt-get>'
 pass 'actual native bootstrap retains packages/Rust and applies bounded noninteractive APT'
 
@@ -246,8 +246,8 @@ pass 'manual Linux installer preserves the same Tauri package operands'
 clear_log
 expect_status 0 bash -euo pipefail "$test_root/security.sh"
 has_log 'apt <update>'
-has_log 'apt <install> <-y> <libwebkit2gtk-4.1-dev> <libgtk-3-dev> <libayatana-appindicator3-dev> <librsvg2-dev> <patchelf> <gdb>'
-pass 'native security prerequisites retain their additional gdb package'
+has_log 'apt <install> <-y> <libwebkit2gtk-4.1-dev> <libgtk-3-dev> <libayatana-appindicator3-dev> <librsvg2-dev> <patchelf> <gdb> <libc6-dbg>'
+pass 'native security installs the debugger and libc symbols for crash attribution'
 
 python3 - <<'PY'
 from pathlib import Path

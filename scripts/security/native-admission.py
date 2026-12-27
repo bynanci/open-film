@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Strict source-aware native admission. Raw upstream version remains affected."""
+"""Admit the upstream GLib stack while retaining both legacy negative controls."""
 import argparse
 import datetime
 import importlib.util
@@ -22,8 +22,13 @@ require=source.require
 REGISTRY='registry+https://github.com/rust-lang/crates.io-index'
 # Complete findings for the immutable original lock at RustSec bc59f0e1.
 # This pin covers every field and multiplicity, including yanks, affected
-# versions and package checksums. It never applies to either current graph.
+# versions and package checksums. It never applies to the upstream application graph.
 HISTORICAL_FINDINGS_SHA='f8293cadd13f742bf96ec061aff2ff04b761ecdee5d74b62351c68caa3433575'
+
+
+# v2 retains the currentRegistry transport role for the last GLib 0.18 stack.
+# It must still detect the original GLib defect and both maintenance notices.
+CONTROL_FINDINGS_SHA='88fc8d9c907cac7a27529c0450bfdffacfd0766fc2b63a02e695f53b58283352'
 
 
 def historical_findings_sha(raw):
@@ -110,6 +115,7 @@ def validate_report(name,report,db_commit):
     raw=report['raw'];validate_shape(raw)
     require(type(report['dependencyCount']) is int and raw['lockfile']['dependency-count']==report['dependencyCount'],
             'raw lock dependency count mismatch')
+    require(name in ('actual','currentRegistry','historical'),'unsupported scan role')
     historical=name=='historical'
     if historical:
         require(report.get('lockSHA256')==source.LOCK_SHA,'wrong historical scan input')
@@ -117,24 +123,35 @@ def validate_report(name,report,db_commit):
     else:
         require(not raw['vulnerabilities']['found'],'additional vulnerability')
         require(not raw['warnings'].get('yanked'),'yanked package in current graph')
+    if name=='actual':
+        require(report.get('lockSHA256')==closure.REVIEWED_LOCK_SHA,'wrong application scan input')
+        require(not raw['warnings'],'new application warning, review required')
+    if name=='currentRegistry':
+        require(report.get('lockSHA256')==closure.CONTROL_REGISTRY_SHA,'wrong pre-upgrade scan input')
+        require(historical_findings_sha(raw)==CONTROL_FINDINGS_SHA,'pre-upgrade findings changed, review required')
     unsound=raw['warnings'].get('unsound',[])
     require(report['returncode']==(1 if unsound else 0),'scanner status inconsistent with --deny unsound findings')
     glib=[]
     for record in unsound:
         if record['advisory']['id']=='RUSTSEC-2024-0429':glib_finding(record,allow_path=name=='actual');glib.append(record)
         elif not historical:raise ValueError('additional current unsound advisory: '+record['advisory']['id'])
-    require(len(glib)==(0 if name=='actual' else 1),'actual patched scan or registry baseline GLib result mismatch')
+    require(len(glib)==(0 if name=='actual' else 1),'upstream or negative control GLib result mismatch')
+    if name=='actual':return raw
     require(any(record['advisory']['id']=='RUSTSEC-2024-0370' and record['package']['name']=='proc-macro-error' and record['package']['version']=='1.0.4' for record in raw['warnings'].get('unmaintained',[])),'known proc-macro-error warning missing')
     return raw
 
 
 def evaluate_native(source_evidence,closure_evidence,regression,audit):
-    result=dict(schemaVersion=1,candidateSHA=audit.get('candidateSHA'),upstreamVersionAffected=True,
+    result=dict(schemaVersion=1,candidateSHA=audit.get('candidateSHA'),upstreamVersionAffected=None,
                 sourceRemediation='unverified',admission='blocked',reasons=[],reports=audit.get('reports',{}),evidenceDigests={})
     for name,value in [('source',source_evidence),('closure',closure_evidence),('regression',regression),('audit',audit)]:result['evidenceDigests'][name]=source.sha(source.canonical(value))
     try:
         require(source_evidence.get('verified') is True and source_evidence.get('linuxModesVerified') is True and source_evidence.get('patchedTreeSHA256')==source.PATCHED_SHA,'source not verified on Linux')
         require(closure_evidence.get('verified') is True and closure_evidence.get('target')==closure.TARGET and closure_evidence.get('patchedTreeSHA256')==source.PATCHED_SHA,'Linux closure not verified')
+        require(closure_evidence.get('glib',{}).get('source')==REGISTRY and
+                closure_evidence['glib'].get('version')==closure.FAMILY['glib'] and
+                closure_evidence['glib'].get('checksum')==closure.GLIB_CHECKSUM,'unverified upstream GLib')
+        require(audit.get('registryControlScope')==closure.control_scope(),'wrong registry comparison revision')
         require(regression.get('verified') is True and regression.get('sourceAndLockUnchanged') is True and controls.controls_verified(regression),'optimized controls incomplete or not reproduced')
         require(audit.get('verified') is True and audit.get('scannerVersion')=='cargo-audit-audit 0.22.2' and audit.get('dbFresh') is True,'scanner/capture/fresh database not verified')
         auditor.validate_advisory_snapshot_metadata(audit)
@@ -152,7 +169,7 @@ def evaluate_native(source_evidence,closure_evidence,regression,audit):
                 audit['reports']['currentRegistry'].get('lockSHA256'),'registry scanner lock mismatch')
         for name,report in audit['reports'].items():validate_report(name,report,audit['dbCommit'])
         require(len({r['raw']['database']['advisory-count'] for r in audit['reports'].values()})==1,'database advisory count mismatch')
-        result.update(sourceRemediation='verified',admission='pass')
+        result.update(sourceRemediation='verified',admission='pass',upstreamVersionAffected=False,upstreamVersion=closure.FAMILY['glib'],registryControlScope=closure.control_scope())
     except (ValueError,KeyError,TypeError) as exc:result['reasons'].append(str(exc))
     return result
 
@@ -165,7 +182,7 @@ def read_bound_file(root,relative,digest):
 def verify_admission(repository, directory, result=None):
     """Complete admission boundary shared by the CLI and pinned receipt replay."""
     repository=Path(repository).resolve();directory=Path(directory).resolve()
-    if result is None:result=dict(schemaVersion=1,upstreamVersionAffected=True,sourceRemediation='unverified',admission='blocked',reasons=[])
+    if result is None:result=dict(schemaVersion=1,upstreamVersionAffected=None,sourceRemediation='unverified',admission='blocked',reasons=[])
     audit=json.loads((directory/'audit/audit.json').read_bytes(),object_pairs_hook=no_duplicates)
     auditor.validate_advisory_snapshot_metadata(audit)
     result['candidateSHA']=audit.get('candidateSHA');result['reports']=audit.get('reports',{})
@@ -184,12 +201,23 @@ def verify_admission(repository, directory, result=None):
     core=closure.verify_closure(metadata,lock,repository,actual_source)
     require(all(closure_evidence.get(k)==v for k,v in core.items()),'stale/forged closure evidence')
     audit_actual=json.loads((directory/'audit/actual-metadata.stdout').read_bytes())
-    audit_registry=json.loads((directory/'audit/current-registry-metadata.stdout').read_bytes())
-    require(auditor.graph_identity(metadata,False)==auditor.graph_identity(audit_actual,False),'audit and closure graphs differ')
+    require(auditor.graph_identity(metadata,True,application=True)==auditor.graph_identity(audit_actual,True,application=True),
+            'audit and closure graphs differ')
+    # The negative pair must still be equivalent to one another. Neither may
+    # stand in for the current application build or its actual scanner input.
+    previous=json.loads((directory/'audit/pre-upgrade-metadata.stdout').read_bytes(),object_pairs_hook=no_duplicates)
+    audit_registry=json.loads((directory/'audit/current-registry-metadata.stdout').read_bytes(),object_pairs_hook=no_duplicates)
     registry_lock=(directory/'audit/current-registry-Cargo.lock').read_bytes()
-    require(auditor.compare_graphs(audit_actual,audit_registry,lock,registry_lock),'current registry graph differs')
-    require(registry_lock==auditor.current_registry_seed(lock) and
+    require(source.sha(registry_lock)==closure.CONTROL_REGISTRY_SHA,'current registry complete lock graph differs')
+    fields=('source = "'+REGISTRY+'"\nchecksum = "'+source.ARCHIVE_SHA+'"\n').encode()
+    previous_lock=registry_lock.replace(fields,b'',1)
+    require(source.sha(previous_lock)==closure.CONTROL_LOCK_SHA and
+            registry_lock==auditor.current_registry_seed(previous_lock) and
             source.sha(registry_lock)==audit.get('currentRegistrySeedSHA256'),'registry control bytes changed')
+    require(auditor.compare_graphs(previous,audit_registry,previous_lock,registry_lock),'pre-upgrade registry graph differs')
+    identities=regression['transitiveIdentities']
+    require(identities['application']==controls.identities(metadata) and
+            identities['preUpgrade']==controls.identities(previous),'control transitive dependencies differ from metadata')
     original=(directory/'audit/historical-Cargo.lock').read_bytes()
     require(source.sha(original)==source.LOCK_SHA,'captured historical lock changed')
     # The raw scan and its process record can agree on an incorrect count.
@@ -205,7 +233,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     for name in ('repository','output','evidence-dir'):parser.add_argument('--'+name,required=True,type=Path)
     args=parser.parse_args();args.output.unlink(missing_ok=True)
-    result=dict(schemaVersion=1,upstreamVersionAffected=True,sourceRemediation='unverified',admission='blocked',reasons=[])
+    result=dict(schemaVersion=1,upstreamVersionAffected=None,sourceRemediation='unverified',admission='blocked',reasons=[])
     try:
         repository=args.repository.resolve();directory=args.evidence_dir.resolve()
         result=verify_admission(repository,directory,result)

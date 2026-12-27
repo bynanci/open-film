@@ -113,6 +113,14 @@ for (const { locale, title, missing } of [
           uiText(locale, "storytelling.summary", { mapped: 0, unresolved: 2 }),
         );
         await expect(chooser.locator("option")).toHaveCount(3);
+        const gap = page.getByTestId("storytelling-next-gap");
+        const rows = page.getByTestId("storytelling-shots").locator("li");
+        await gap.click();
+        await expect(rows.nth(0)).toBeFocused();
+        await gap.press("Enter");
+        await expect(rows.nth(1)).toBeFocused();
+        await gap.click();
+        await expect(rows.nth(0)).toBeFocused();
         await chooser.selectOption("shot");
         await expect(summary).toHaveText(
           uiText(locale, "storytelling.summary", { mapped: 1, unresolved: 1 }),
@@ -193,6 +201,32 @@ for (const { locale, title, missing } of [
       expect(reads).toEqual(
         Array(2).fill("/api/compositions/cut/editor?view=storytelling"),
       );
+      const nextGap = page.getByTestId("storytelling-next-gap");
+      const checklist = page.getByTestId("storytelling-checklist");
+      if (missing) {
+        await nextGap.click();
+        await expect(unresolved).toBeFocused();
+        // Jumping between items is local. A download must revalidate the saved edit.
+        expect(reads).toHaveLength(2);
+        const pending = page.waitForEvent("download");
+        await checklist.press("Enter");
+        const list = await pending;
+        expect(list.suggestedFilename()).toBe("storytelling-checklist.txt");
+        const textPath = test.info().outputPath("storytelling-checklist.txt");
+        await list.saveAs(textPath);
+        expect(await readFile(textPath, "utf8")).toBe(
+          uiText(locale, "storytelling.listTitle") +
+            "\n\n[ ] unit-2  The missing reply\n    " +
+            uiText(locale, "storytelling.gap.missing") +
+            "\n",
+        );
+        expect(reads).toEqual(
+          Array(3).fill("/api/compositions/cut/editor?view=storytelling"),
+        );
+      } else {
+        await expect(nextGap).toHaveCount(0);
+        await expect(checklist).toHaveCount(0);
+      }
       if (montage) {
         expect(raw).not.toContain("late-shot");
         await page
@@ -221,12 +255,15 @@ for (const { locale, title, missing } of [
         await route.fulfill({ response, json: editor });
       });
       await expect(save).toBeEnabled();
-      await save.click();
+      await (montage ? checklist : save).click();
       await expect(page.getByTestId("storytelling-error")).toHaveText(
         uiText(locale, "storytelling.stale"),
       );
       await expect(save).toHaveCount(0);
-      expect(downloads).toEqual(["storytelling-coverage.json"]);
+      expect(downloads).toEqual([
+        "storytelling-coverage.json",
+        ...(missing ? ["storytelling-checklist.txt"] : []),
+      ]);
       expect(await readFile(join(fixture.project, "project.json"))).toEqual(
         before,
       );
