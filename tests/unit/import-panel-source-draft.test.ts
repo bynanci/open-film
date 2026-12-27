@@ -592,7 +592,9 @@ function fixture(
         classifyNativeDrop,
         clearBrowserEphemeral: vi.fn(),
         releaseBrowserSources,
-        browserFilesForSelections: vi.fn(),
+        browserFilesForSelections: vi.fn(() =>
+          options.browserFiles?.map(({ file }) => file),
+        ),
         iterateBrowserSelectionFiles: async function* () {
           for (const entry of options.browserFiles ?? []) yield entry;
         },
@@ -897,8 +899,11 @@ describe("additive source draft panel", () => {
     await settle();
     const checkbox = h
       .nodes()
-      .filter((node) => node.tag === "input" && node.props.type === "checkbox")
-      .at(-1);
+      .find(
+        (node) =>
+          node.tag === "input" &&
+          node.parent?.props.class === "import-occurrence-check",
+      );
     expect(checkbox).toBeDefined();
     await (checkbox!.props.onChange as (event: unknown) => Promise<void>)({
       target: { checked: false },
@@ -1524,6 +1529,131 @@ describe("additive source draft panel", () => {
           node.text.includes("app.import.analysis.review.storageFailed"),
         ),
     ).toBe(true);
+  });
+
+  describe("optional preview preparation", () => {
+    function sourceDraft(source: Partial<SourceSelection> = {}): SourceDraft {
+      return {
+        schemaVersion: 1,
+        projectId: "project-a",
+        revision: 7,
+        selections: [
+          {
+            ...input("clip.mp4"),
+            id: "clip",
+            projectId: "project-a",
+            selectionRevision: 7,
+            ...source,
+          },
+        ],
+      };
+    }
+    const checkbox = (h: ReturnType<typeof fixture>) =>
+      h
+        .nodes()
+        .find(
+          (node) => node.props["aria-describedby"] === "import-preview-hint",
+        )!;
+    const start = (h: ReturnType<typeof fixture>) =>
+      (h.button("app.import.startCompatible")!.props.onClick as () => void)();
+    const change = async (h: ReturnType<typeof fixture>, checked: boolean) => {
+      (checkbox(h).props.onChange as (event: unknown) => void)({
+        target: { checked },
+      });
+      await settle();
+    };
+    beforeEach(() => {
+      Object.assign(document, {
+        createElement: () => ({ canPlayType: () => "probably" }),
+      });
+    });
+
+    it("defaults to normal preparation, remembers retries only for the same draft and lets users turn it off", async () => {
+      const initialDraft = sourceDraft();
+      const h = fixture({ initialDraft });
+      await settle();
+      expect(checkbox(h).props.checked).toBe(false);
+      await change(h, true);
+      expect(h.onFiles).not.toHaveBeenCalled();
+      start(h);
+      expect(h.onFiles).toHaveBeenCalledWith(["/synthetic/clip.mp4"], true);
+      const retry = fixture({ initialDraft });
+      await settle();
+      expect(checkbox(retry).props.checked).toBe(true);
+      start(retry);
+      expect(retry.onFiles).toHaveBeenCalledWith(["/synthetic/clip.mp4"], true);
+      const changed = fixture({
+        initialDraft: { ...initialDraft, revision: 8 },
+      });
+      await settle();
+      expect(checkbox(changed).props.checked).toBe(false);
+      await change(retry, false);
+      const restored = fixture({ initialDraft });
+      await settle();
+      expect(checkbox(restored).props.checked).toBe(false);
+    });
+
+    it("keeps the selected folder mode in memory when browser storage rejects writes", async () => {
+      const h = fixture({
+        initialDraft: sourceDraft({
+          kind: "folder",
+          recursive: true,
+          accessRef: "/synthetic",
+        }),
+      });
+      await settle();
+      vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+        throw new Error("Storage disabled");
+      });
+      await change(h, true);
+      start(h);
+      start(h);
+      expect(h.props.onFolder.mock.calls).toEqual([
+        ["/synthetic", true],
+        ["/synthetic", true],
+      ]);
+      expect(h.props.onError).not.toHaveBeenCalled();
+    });
+
+    it("passes the selected mode with browser uploads and locks it during transfer", async () => {
+      const file = new File(["synthetic"], "clip.mp4");
+      const h = fixture({
+        initialDraft: sourceDraft({ accessClass: "ephemeral-browser-file" }),
+        browserFiles: [
+          {
+            file,
+            relativePath: file.name,
+            modifiedAt: new Date().toISOString(),
+          },
+        ],
+      });
+      h.props.native = false;
+      await settle();
+      await change(h, true);
+      start(h);
+      expect(h.props.onUpload).toHaveBeenCalledWith([file], true);
+      h.props.busy = true;
+      await settle();
+      expect(checkbox(h).props.disabled).toBe(true);
+      await change(h, false);
+      expect(checkbox(h).props.checked).toBe(true);
+    });
+
+    it("uses ordinary preparation when the player cannot confirm AVC and AAC support", async () => {
+      const initialDraft = sourceDraft();
+      const h = fixture({ initialDraft });
+      await settle();
+      await change(h, true);
+      Object.assign(document, {
+        createElement: () => ({ canPlayType: () => "" }),
+      });
+      const retry = fixture({ initialDraft });
+      await settle();
+      expect(checkbox(retry).props.disabled).toBe(true);
+      expect(checkbox(retry).props.checked).toBe(false);
+      start(retry);
+      expect(retry.onFiles).toHaveBeenCalledWith(["/synthetic/clip.mp4"]);
+    });
   });
 
   it("adds 3 then 2 files, treats picker cancellation as no-op and never imports", async () => {

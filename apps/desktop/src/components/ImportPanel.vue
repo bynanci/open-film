@@ -66,9 +66,9 @@ const emit = defineEmits<{
   error: [error: unknown];
   close: [];
   cancel: [];
-  folder: [path: string];
-  files: [paths: string[]];
-  upload: [files: File[]];
+  folder: [path: string, deferPreviews?: boolean];
+  files: [paths: string[], deferPreviews?: boolean];
+  upload: [files: File[], deferPreviews?: boolean];
   reviewed: [projectId: string];
 }>();
 const { t } = useI18n();
@@ -338,6 +338,49 @@ const compatibleStart = computed(() => {
   );
 });
 
+// Defer only when the current webview advertises AVC High 5.1 + AAC-LC.
+// The importer independently checks every source in a mixed selection.
+const supportsDirectPreview = computed(() => {
+  try {
+    return (
+      document
+        .createElement("video")
+        .canPlayType('video/mp4; codecs="avc1.640033, mp4a.40.2"') ===
+      "probably"
+    );
+  } catch {
+    return false;
+  }
+});
+const deferPreviews = ref(false);
+const previewChoiceKey = computed(
+  () => `openfilm.import.deferPreviews:${props.projectId}`,
+);
+function restorePreviewChoice(revision: number) {
+  try {
+    deferPreviews.value =
+      supportsDirectPreview.value &&
+      localStorage.getItem(previewChoiceKey.value) === String(revision);
+  } catch {
+    deferPreviews.value = false;
+  }
+}
+function choosePreviewMode(event: Event) {
+  if (blocked.value || !draft.value || !supportsDirectPreview.value) return;
+  deferPreviews.value = (event.target as HTMLInputElement).checked;
+  // Keep only the revision for retries. Never store source paths or file names.
+  try {
+    if (deferPreviews.value)
+      localStorage.setItem(
+        previewChoiceKey.value,
+        String(draft.value.revision),
+      );
+    else localStorage.removeItem(previewChoiceKey.value);
+  } catch {
+    // Storage can be disabled. The current panel can still import and retry.
+  }
+}
+
 function requestId(): string {
   return crypto.randomUUID();
 }
@@ -381,6 +424,8 @@ function acceptDraft(next: SourceDraft, owner: string, token: number): void {
     sealResult.value = undefined;
     travelTrack.value = undefined;
   }
+  if (draft.value?.revision !== next.revision)
+    restorePreviewChoice(next.revision);
   draft.value = next;
   sourcePage.value = Math.min(
     sourcePage.value,
@@ -1819,20 +1864,22 @@ async function folderChosen(event: Event) {
 function startCompatible(): void {
   if (blocked.value || !compatibleStart.value || !draft.value) return;
   const selections = draft.value.selections;
+  const options: [boolean?] = deferPreviews.value ? [true] : [];
   const folder = selections.length === 1 ? selections[0] : undefined;
   if (folder?.kind === "folder" && folder.accessClass === "native-path") {
-    emit("folder", folder.accessRef);
+    emit("folder", folder.accessRef, ...options);
     return;
   }
   if (selections.every((source) => source.accessClass === "native-path")) {
     emit(
       "files",
       selections.map((source) => source.accessRef),
+      ...options,
     );
     return;
   }
   const files = browserFilesForSelections(props.projectId, selections);
-  if (files?.length) emit("upload", files);
+  if (files?.length) emit("upload", files, ...options);
 }
 
 async function dropped(event: DragEvent) {
@@ -3088,6 +3135,27 @@ onBeforeUnmount(() => {
         <button v-if="sealing" class="text-button" @click="cancelSeal">
           {{ t("app.import.seal.cancel") }}
         </button>
+        <template v-if="compatibleStart">
+          <label class="import-analysis-scope">
+            <input
+              type="checkbox"
+              aria-describedby="import-preview-hint"
+              :checked="deferPreviews"
+              :disabled="blocked || !supportsDirectPreview"
+              @change="choosePreviewMode"
+            />
+            {{ t("app.import.deferPreviews") }}
+          </label>
+          <p id="import-preview-hint" class="muted">
+            {{
+              t(
+                supportsDirectPreview
+                  ? "app.import.deferPreviewsHint"
+                  : "app.import.deferPreviewsUnavailable",
+              )
+            }}
+          </p>
+        </template>
         <button
           v-if="draft?.selections.length"
           class="secondary"

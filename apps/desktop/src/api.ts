@@ -725,6 +725,7 @@ async function uploadFiles(
   files: File[],
   options: {
     signal?: AbortSignal;
+    deferPreviews?: boolean;
     onProgress?: (progress: UploadProgress) => void;
   } = {},
 ): Promise<{ jobId: string }> {
@@ -813,7 +814,10 @@ async function uploadFiles(
       });
     }
     options.signal?.throwIfAborted();
-    return await post<{ jobId: string }>("/import", { uploads });
+    return await post<{ jobId: string }>("/import", {
+      uploads,
+      ...(options.deferPreviews ? { deferPreviews: true } : {}),
+    });
   } catch (error) {
     if (uploads.length) {
       try {
@@ -1631,8 +1635,11 @@ export const api = {
       `/import-draft/sources/${encodeURIComponent(selectionId)}`,
       { method: "DELETE", body: JSON.stringify(input) },
     ),
-  importFiles: (files: string[]) =>
-    post<{ jobId: string }>("/import", { files }),
+  importFiles: (files: string[], deferPreviews = false) =>
+    post<{ jobId: string }>("/import", {
+      files,
+      ...(deferPreviews ? { deferPreviews } : {}),
+    }),
   uploadFiles,
   project: () =>
     request<{ project: OpenFilmProject | null; path: string | null }>(

@@ -539,6 +539,11 @@ export default {
       draftSaved: "Source draft saved",
       draftNext:
         "Selections stay editable and do not start import. Scanning and common analysis are the next review step.",
+      deferPreviews: "Import first, prepare previews later",
+      deferPreviewsHint:
+        "Save import time on directly playable SDR H.264 MP4 files only. Originals may play slowly. Prepare previews later in Edit → Clip or Library.",
+      deferPreviewsUnavailable:
+        "This player could not confirm H.264 and AAC playback. Import will prepare previews as usual.",
       startCompatible: "Import selected sources",
       startPending:
         "Browser-picked files use the existing upload flow. Verified source batches currently require native file or folder access.",

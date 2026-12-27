@@ -6229,6 +6229,11 @@ export async function startServer(options: ServerOptions = {}) {
           errorContext = "import.failed";
           const data = await body(request);
           if (
+            data.deferPreviews !== undefined &&
+            typeof data.deferPreviews !== "boolean"
+          )
+            throw new HttpError(400, "deferPreviews must be a boolean.");
+          if (
             ["folder", "files", "uploads"].filter(
               (key) => data[key] !== undefined,
             ).length !== 1
@@ -6270,6 +6275,7 @@ export async function startServer(options: ServerOptions = {}) {
           const importOptions = {
             signal: controller.signal,
             jobId: placeholderId,
+            deferPreviews: data.deferPreviews === true,
           };
           const task = uploaded
             ? application.importManagedSources(

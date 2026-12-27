@@ -637,3 +637,89 @@ it("rebuilds a known managed video's missing proxy without importing arbitrary p
   expect((await fetch(`${test.base}/source/${before.id}`)).status).toBe(200);
   expect(await readFile(fileURLToPath(before.uri))).toEqual(bytes);
 });
+
+it("defers optional previews across folder imports and retries, and still repairs missing proxies", async () => {
+  const test = await fixture();
+  const film = await test.create();
+  const folder = join(test.root, "direct");
+  await mkdir(folder);
+  const source = join(folder, "clip.MP4");
+  await copyFile(join(media, "04-motion.mp4"), source);
+  const run = async (input: Record<string, unknown>) => {
+    const response = await test.post("/import", input);
+    expect(response.status).toBe(202);
+    const result = await test.job((await response.json()).jobId);
+    expect(result.status).toBe("completed");
+    expect(result.errors).toEqual([]);
+    const { assets } = (await (await fetch(`${test.base}/assets`)).json()) as {
+      assets: MediaAsset[];
+    };
+    expect(assets).toHaveLength(1);
+    return assets[0]!;
+  };
+  const first = await run({ folder, deferPreviews: true });
+  expect(first.proxyUri).toBeUndefined();
+  expect(first.thumbnailUri).toBeTruthy();
+  const url = `${test.base}/source/${first.id}`;
+  const read = () => fetch(url, { headers: { Range: "bytes=0-31" } });
+  const original = await read();
+  expect(original.status).toBe(206);
+  expect(original.headers.get("X-OpenFilm-Preview")).toBe("original");
+  expect(Buffer.from(await original.arrayBuffer())).toEqual(
+    (await readFile(source)).subarray(0, 32),
+  );
+  await rename(source, source + ".offline");
+  expect((await read()).status).toBe(404);
+  await rename(source + ".offline", source);
+  const retry = await run({ files: [source], deferPreviews: true });
+  expect(retry.id).toBe(first.id);
+  expect(retry.proxyUri).toBeUndefined();
+  const jobs = (await (await fetch(`${test.base}/jobs`)).json()).jobs as Job[];
+  expect(jobs.some((job) => job.type === "proxy")).toBe(false);
+
+  const prepared = await run({ files: [source] });
+  expect(prepared.proxyUri).toBeTruthy();
+  expect((await read()).headers.get("X-OpenFilm-Preview")).toBe("managed");
+  await rm(join(film.path, prepared.proxyUri!));
+  const repaired = await run({ files: [source], deferPreviews: true });
+  expect(repaired.proxyUri).toBeTruthy();
+  expect((await read()).headers.get("X-OpenFilm-Preview")).toBe("managed");
+});
+
+it("validates preview deferral before consuming uploads and keeps non-video proxies", async () => {
+  const test = await fixture();
+  await test.create();
+  const uploads: string[] = [];
+  for (const name of ["04-motion.mp4", "05-tone.wav"]) {
+    const uploaded = await fetch(`${test.base}/import/upload?name=${name}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: await readFile(join(media, name)),
+    });
+    expect(uploaded.status).toBe(201);
+    uploads.push((await uploaded.json()).uploadId);
+  }
+  for (const deferPreviews of [1, "false", null, {}])
+    expect(
+      (await test.post("/import", { uploads, deferPreviews })).status,
+    ).toBe(400);
+  const queued = await test.post("/import", { uploads, deferPreviews: true });
+  expect(queued.status).toBe(202);
+  expect((await test.job((await queued.json()).jobId)).status).toBe(
+    "completed",
+  );
+  const { assets } = (await (await fetch(`${test.base}/assets`)).json()) as {
+    assets: MediaAsset[];
+  };
+  expect(assets).toHaveLength(2);
+  const video = assets.find((item) => item.mediaType === "video")!;
+  expect(video.proxyUri).toBeUndefined();
+  expect(
+    assets.find((item) => item.mediaType === "audio")?.proxyUri,
+  ).toBeTruthy();
+  const source = await fetch(`${test.base}/source/${video.id}`);
+  expect(source.headers.get("X-OpenFilm-Preview")).toBe("original");
+  expect(Buffer.from(await source.arrayBuffer())).toEqual(
+    await readFile(join(media, "04-motion.mp4")),
+  );
+});
