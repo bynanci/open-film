@@ -4,7 +4,11 @@ import {
   type VersionComparisonPreviewInput,
 } from "./version-comparison-preview.js";
 export * from "./version-comparison-preview.js";
-import { createReviewOwner, reviewOwnerState } from "./review-owner.js";
+import {
+  createReviewOwner,
+  prepareReviewOwners,
+  reviewOwnerState,
+} from "./review-owner.js";
 import { RecordAudioPreviewService } from "./record-audio-preview.js";
 export * from "./record-audio-preview.js";
 import { PrimaryColorReviewService } from "./primary-color-review.js";
@@ -44,6 +48,7 @@ import { SourceAnalysisReviewService } from "./source-analysis-review.js";
 export * from "./source-analysis-review.js";
 export * from "./travel-evidence.js";
 import { ProxyCacheService } from "./proxy-cache.js";
+import { canDeferImportPreview } from "./import-preview.js";
 export * from "./proxy-cache.js";
 
 import { NleHandoffService, type HandoffRequest } from "./nle-handoff.js";
@@ -296,6 +301,7 @@ export {
   createReviewOwner,
   ownsReviewOwner,
   reviewOwnerState,
+  warmReviewOwners,
 } from "./review-owner.js";
 import {
   previewScenePlan,
@@ -323,6 +329,8 @@ export interface ImportOptions {
   signal?: AbortSignal;
   onProgress?: (job: Job) => void;
   proxies?: boolean;
+  /** Skip only optional proxies on sources that can be previewed directly. */
+  deferPreviews?: boolean;
   jobId?: string;
 }
 /** MP4/preview policy is a render snapshot, never a saved composition edit. */
@@ -729,6 +737,7 @@ export class OpenFilmApplication {
         proposalTemplate,
       ]);
     validateProject(project);
+    await prepareReviewOwners();
     try {
       const info = await lstat(path);
       if (!info.isDirectory() || info.isSymbolicLink())
@@ -754,6 +763,7 @@ export class OpenFilmApplication {
     options: { intent?: "workspace" | "export" } = {},
   ): Promise<OpenFilmApplication> {
     const path = resolve(directory);
+    await prepareReviewOwners();
     safeDirectorySync(path);
     for (const name of ["project.json", "database.sqlite"]) {
       const info = await lstat(join(path, name));
@@ -1717,12 +1727,19 @@ export class OpenFilmApplication {
           "thumbnails",
           `${stem}.jpg`,
         );
+        // A missing or damaged existing proxy must still be repairable by
+        // reimport. Only defer first-time preparation for playable originals.
+        const deferPreview = (source: MediaAsset) =>
+          options.deferPreviews === true &&
+          !previous?.proxyUri &&
+          canDeferImportPreview(source);
         const derivedComplete =
           previous &&
           previous.metadata["openfilm.importPipeline"] === 2 &&
           (previous.mediaType === "audio" || existsSync(thumbnail)) &&
           (options.proxies === false ||
             !["video", "360-video", "audio"].includes(previous.mediaType) ||
+            deferPreview(previous) ||
             (!!previous.proxyUri &&
               (await this.proxyCache.isAvailable(previous))));
         if (previous?.contentHash === originalHash && derivedComplete) {
@@ -1814,7 +1831,8 @@ export class OpenFilmApplication {
         if (
           options.proxies !== false &&
           !previewIssue(asset) &&
-          ["video", "360-video", "audio"].includes(asset.mediaType)
+          ["video", "360-video", "audio"].includes(asset.mediaType) &&
+          !deferPreview(asset)
         ) {
           stage = "proxy";
           try {

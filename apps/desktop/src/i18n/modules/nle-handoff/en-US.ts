@@ -35,6 +35,7 @@ export default {
     privacy:
       "The JSON includes beat titles, intent and times. Check the text and sharing rights before sending it. No media is included. The project stays unchanged.",
     saveFirst: "Finish saving the cut before checking coverage.",
+    selectedRange: "Source {from}–{to} · duration {duration}",
     shot: "Shot {index} · timeline {at} · source {from}–{to}",
     openBeatLabel: "Open beat “{title}” in the outline",
     openBeat: "Open beat",

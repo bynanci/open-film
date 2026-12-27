@@ -509,6 +509,11 @@ export default {
       draftSaved: "來源草稿已儲存",
       draftNext:
         "選取內容仍可編輯，而且不會自動匯入。下一步會先檢查掃描與共同分析範圍。",
+      deferPreviews: "先匯入，稍後準備預覽",
+      deferPreviewsHint:
+        "僅延後可直接播放的 SDR H.264 MP4 預覽，縮短匯入等待時間。原檔播放可能較慢，可從「剪輯」的「片段」或「媒體庫」準備預覽。",
+      deferPreviewsUnavailable:
+        "目前的播放器無法確認可直接播放 H.264 和 AAC。匯入時會照常準備預覽。",
       startCompatible: "匯入已選來源",
       startPending:
         "瀏覽器選取的檔案目前使用既有上傳流程；可驗證來源批次目前需要原生檔案或資料夾存取權。",

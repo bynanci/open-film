@@ -128,6 +128,9 @@ function deferredPanel<T extends Component>(
     delay: 150,
   });
 }
+const ClipPreviewControl = defineAsyncComponent(
+  () => import("./ClipPreviewControl.vue"),
+);
 const TranscriptEditor = deferredPanel(() => import("./TranscriptEditor.vue"));
 const GraphicSceneInspector = deferredPanel(
   () => import("./GraphicSceneInspector.vue"),
@@ -197,6 +200,7 @@ const emit = defineEmits<{
   importAssets: [];
   relink: [assetId: string];
   activity: [];
+  previewReload: [projectId: string];
   recoverAnalysis: [job: Job, input: import("../api").AnalysisRecoveryInput];
   timebaseChange: [timebase: ProjectTimebaseV1];
   captionTrack: [trackId: string | null | undefined];
@@ -1077,6 +1081,7 @@ async function setEditMode(mode: "story" | "precision" | "transcript") {
 }
 const workspaceHeight = ref<number>();
 let layoutObserver: ResizeObserver | undefined;
+let observedWorkbench: Element | null = null;
 let layoutFrame = 0;
 const skippedClipIds = ref<string[]>([]);
 // Reviewed command plans must remain plain data: their validation clones the
@@ -3549,12 +3554,25 @@ function measureWorkspace() {
     if (!props.active || !workspace) return;
     const footer = editorElement.value?.querySelector(".editor-shortcuts");
     const footerHeight = footer?.getBoundingClientRect().height ?? 0;
-    const dock = document
+    // The desktop Story grid must refit when the pipeline drawer replaces
+    // its dock or closes without a window resize. Their grid item persists.
+    const workbench =
+      editMode.value === "story" && window.innerWidth >= 901
+        ? document.querySelector(".pipeline-workbench-root")
+        : null;
+    if (workbench !== observedWorkbench) {
+      if (observedWorkbench) layoutObserver?.unobserve(observedWorkbench);
+      if (workbench) layoutObserver?.observe(workbench);
+      observedWorkbench = workbench;
+    }
+    const dock = (workbench ?? document)
       .querySelector(".pipeline-status-bar")
       ?.getBoundingClientRect();
+    // The grid can push the dock below the viewport until the workspace
+    // shrinks. Reserve its full measured height on the first layout pass.
     const bottomEdge =
       dock && dock.height > 0 && dock.top >= 0
-        ? Math.min(window.innerHeight, dock.top)
+        ? Math.min(window.innerHeight - (workbench ? dock.height : 0), dock.top)
         : window.innerHeight;
     const measuredHeight = Math.max(
       editMode.value !== "story" ? 416 : 272,
@@ -6368,6 +6386,29 @@ onBeforeUnmount(() => {
                   }}
                 </button>
               </div>
+              <ClipPreviewControl
+                v-if="
+                  active &&
+                  selectedAsset.mediaType === 'video' &&
+                  selectedAsset.contentHash &&
+                  selectedAsset.duration &&
+                  selectedSourceInfo?.previewSupported &&
+                  !sourceUnavailable
+                "
+                :key="`${projectId}:${selectedAsset.id}:${selectedAsset.contentHash}`"
+                :source-version="sourceVersion"
+                :project-id="projectId"
+                :asset-id="selectedAsset.id"
+                :jobs="jobs"
+                :blocked="
+                  !!shortcutsBlocked ||
+                  historyBusy ||
+                  directionBlocked ||
+                  hasPending
+                "
+                @activity="emit('activity')"
+                @reload="emit('previewReload', $event)"
+              />
               <div
                 class="editor-presets editor-user-pins"
                 :title="t('editor.pins.hint')"

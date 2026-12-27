@@ -1,5 +1,5 @@
 import { assertRenderQaMetric } from "../../../tests/helpers/render-qa-policy.js";
-import { link, mkdtemp, readFile, rm } from "node:fs/promises";
+import { link, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -87,6 +87,131 @@ async function allPixels(path: string) {
   ).stdout;
 }
 const settings = { width: 160, height: 90, frameRate: 30 };
+// Synthetic multi-picture JPEG control. A second JPEG can be a gain map
+// with different dimensions or another view with identical dimensions.
+async function multiPictureJpeg(
+  root: string,
+  name: string,
+  primary: string,
+  auxiliarySize: string,
+) {
+  const jpeg = async (filter: string) =>
+    (
+      await runProcess("ffmpeg", [
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        filter,
+        "-frames:v",
+        "1",
+        "-threads",
+        "1",
+        "-c:v",
+        "mjpeg",
+        "-f",
+        "image2pipe",
+        "-",
+      ])
+    ).stdout;
+  const path = join(root, name);
+  await writeFile(
+    path,
+    Buffer.concat([
+      await jpeg(primary),
+      await jpeg(`color=lime:s=${auxiliarySize}`),
+    ]),
+  );
+  return inspectMedia({ path, name, uri: pathToFileURL(path).href });
+}
+
+it("holds only the primary JPEG when an equally sized auxiliary view follows", async () => {
+  const { root } = await fixture();
+  const photo = await multiPictureJpeg(
+    root,
+    "pair.jpg",
+    "color=red:s=160x90",
+    "160x90",
+  );
+  const output = join(root, "held.mp4");
+  await new FFmpegRenderer().render(
+    film([
+      { id: "still", assetId: photo.id, timelineStart: 0, timelineDuration: 2 },
+    ]),
+    [photo],
+    output,
+    { ...settings, frameRate: 30000 / 1001 },
+    { signal: AbortSignal.timeout(15000) },
+  );
+  const frames = await allPixels(output);
+  const stride = settings.width * settings.height * 3;
+  // Two seconds contain 59 complete frames at 30000/1001 fps.
+  expect(frames.length).toBe(59 * stride);
+  for (let n = 0; n < 59; n++) {
+    const center = n * stride + (45 * settings.width + 80) * 3;
+    expect(frames[center]).toBeGreaterThan(200);
+    expect(frames[center + 1]).toBeLessThan(50);
+  }
+});
+
+it("finishes a moving diptych of multi-picture JPEGs without exposing smaller auxiliary images", async () => {
+  const { root } = await fixture();
+  const red = await multiPictureJpeg(
+    root,
+    "left.jpg",
+    "color=red:s=80x90,drawbox=x=8:y=0:w=5:h=90:color=white:t=fill",
+    "40x44",
+  );
+  const blue = await multiPictureJpeg(
+    root,
+    "right.jpg",
+    "color=blue:s=80x90",
+    "20x22",
+  );
+  const clip: Clip = {
+    id: "motion",
+    assetId: red.id,
+    timelineStart: 0,
+    timelineDuration: 2,
+    layout: {
+      version: 1,
+      preset: "diptych",
+      gap: 8,
+      secondary: { assetId: blue.id },
+    },
+    motion: {
+      version: 1,
+      preset: "push-in",
+      easing: "linear",
+      from: { scale: 1, x: 0, y: 0 },
+      to: { scale: 1.06, x: 0, y: 0 },
+    },
+  };
+  const output = join(root, "moving.mp4");
+  await new FFmpegRenderer().render(
+    film([clip]),
+    [red, blue],
+    output,
+    settings,
+    { signal: AbortSignal.timeout(15000) },
+  );
+  const frames = await allPixels(output);
+  const stride = settings.width * settings.height * 3;
+  expect(frames.length).toBe(60 * stride);
+  const edges: number[] = [];
+  for (let n = 0; n < 60; n++) {
+    const row = n * stride + 45 * settings.width * 3;
+    expect(frames[row + 40 * 3]).toBeGreaterThan(200);
+    expect(frames[row + 120 * 3 + 2]).toBeGreaterThan(200);
+    let edge = 0;
+    while (edge < 40 && frames[row + edge * 3 + 1]! < 150) edge++;
+    expect(edge).toBeLessThan(40);
+    edges.push(edge);
+  }
+  expect(edges[0]! - edges.at(-1)!).toBeGreaterThan(1);
+});
+
 it("renders a pull-out from close to wide framing without changing film timing, soundtrack or original photo", async () => {
   const { root, photo } = await fixture();
   const source = await photo(

@@ -1644,6 +1644,8 @@ onBeforeUnmount(() => {
         /><ReviewPanel
           v-else
           ref="reviewPanel"
+          :selected-segment-id="selected?.id"
+          :selected-segment-time="selected ? time(selected.start) : undefined"
           :project-id="projectId"
           :asset-id="asset.id"
           :revision="state?.revision"
@@ -1971,14 +1973,6 @@ onBeforeUnmount(() => {
 .transcript-workspace :deep(.transcript-diff small) {
   display: block;
   color: var(--of-text-secondary);
-}
-.transcript-workspace :deep(.transcript-diff del) {
-  text-decoration: line-through;
-}
-.transcript-workspace :deep(.transcript-diff ins) {
-  text-decoration: underline;
-  background: var(--of-surface-2);
-  text-underline-offset: 3px;
 }
 .transcript-workspace :deep(hr) {
   border: 0;

@@ -82,6 +82,13 @@ export default {
     discardDraftConfirm:
       "Discard this local draft and load the saved transcript?",
     downloadDraft: "Download local draft",
+    wholeScriptField:
+      "Accepting replaces the entire field. Check that the meaning stays the same.",
+    shorterSuggestion:
+      "The suggestion is {count} character shorter, including spaces. | The suggestion is {count} characters shorter, including spaces.",
+    diffPlain: "Both texts are shown in full without individual highlights.",
+    wholeSegment:
+      "Accept replaces the entire segment. Check the suggested text for missing words.",
     glossaryReason: "Matches your enabled glossary terms.",
     glossary: "Glossary",
     suggestions: "Suggestions",
@@ -113,7 +120,10 @@ export default {
       "No pending suggestions. Find glossary matches or run an optional language review.",
     providerMissing:
       "No language review provider is configured. Glossary suggestions are still available.",
-    languageReview: "Run language review",
+    languageReview: "Review entire transcript",
+    reviewSelected: "Review selected segment",
+    languageSelectionScope:
+      "Single-segment review shares the text and ID at {time}, transcript language and glossary.",
     remoteConsent:
       "Language review sends transcript text and terminology to this provider only after you grant consent.",
     grantConsent: "Allow declared review data",

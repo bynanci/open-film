@@ -32,6 +32,7 @@ export default {
     privacy:
       "JSON 包含段落標題、意圖與時間。分享前請確認文字與授權。檔案不含媒體，也不會修改專案。",
     saveFirst: "請先完成儲存，再檢查影片涵蓋範圍。",
+    selectedRange: "來源 {from}–{to}・片長 {duration}",
     shot: "鏡頭 {index}・時間軸 {at}・來源 {from}–{to}",
     openBeatLabel: "在大綱開啟「{title}」段落",
     openBeat: "開啟段落",

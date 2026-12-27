@@ -46,7 +46,10 @@ type Panel = {
   accept: (suggestion: TranscriptReviewSuggestion) => Promise<void>;
   retryAcceptance: () => Promise<void>;
   batchAction: (batch: ReviewBatch, action: "retry" | "skip") => Promise<void>;
-  run: (source: "glossary" | "language") => Promise<void>;
+  run: (
+    source: "glossary" | "language",
+    scope?: "all" | "selected",
+  ) => Promise<void>;
   refresh: () => Promise<void>;
   flush: () => Promise<boolean>;
   busy: { value: boolean };
@@ -54,6 +57,7 @@ type Panel = {
   error: { value: unknown };
 };
 type Props = {
+  selectedSegmentId?: string;
   projectId: string;
   assetId: string;
   revision?: string;
@@ -451,6 +455,100 @@ describe("review operation reservations", () => {
     expect(await navigation).toBe(true);
     expect(test.props.flush).toHaveBeenCalledTimes(1);
     expect(test.app.catalog.listJobs()).toHaveLength(1);
+  });
+});
+
+describe("selected transcript review", () => {
+  async function selection() {
+    const test = await fixture();
+    const generate = vi.fn(async (_prompt: string) =>
+      JSON.stringify({ suggestions: [] }),
+    );
+    test.app.knowledge.registerLanguageProvider({
+      id: "fixture-selected",
+      name: "Local selection fixture",
+      kind: "language",
+      execution: "local",
+      dataKinds: ["text", "transcripts"],
+      generate,
+    });
+    test.props.selectedSegmentId = "segment-1";
+    await test.panel.refresh();
+    return { ...test, generate };
+  }
+
+  it("saves the draft and sends only the explicitly selected segment once", async () => {
+    const test = await selection();
+    expect(
+      test.queue.command({
+        type: "replace-text",
+        segmentId: "segment-1",
+        text: "Saved latest line.",
+      }),
+    ).toBe(true);
+    await Promise.all([
+      test.panel.run("language", "selected"),
+      test.panel.run("language"),
+    ]);
+    expect(test.api.runReview.mock.calls).toEqual([
+      [
+        "asset",
+        { source: "language", segmentIds: ["segment-1"], batchSize: 1 },
+      ],
+    ]);
+    expect(test.generate).toHaveBeenCalledTimes(1);
+    const prompt = test.generate.mock.calls[0]![0];
+    expect(JSON.parse(prompt.slice(prompt.indexOf("\n") + 1)).segments).toEqual(
+      [{ segmentId: "segment-1", text: "Saved latest line." }],
+    );
+    expect(prompt).not.toContain("Visit youtube");
+  });
+
+  it.each([
+    "missing",
+    "changed",
+    "removed",
+    "project changed",
+    "job started",
+    "save failed",
+    "unmounted",
+  ] as const)(
+    "never widens the scope when preparation is interrupted (%s)",
+    async (cause) => {
+      const test = await selection();
+      if (cause === "missing") test.props.selectedSegmentId = undefined;
+      const held = deferred<boolean>();
+      test.props.flush = vi.fn(() => held.promise);
+      const run = test.panel.run("language", "selected");
+      await drain();
+      if (cause === "changed") test.props.selectedSegmentId = "segment-0";
+      if (cause === "removed") test.props.selectedSegmentId = undefined;
+      if (cause === "project changed") test.props.projectId = "elsewhere";
+      if (cause === "job started")
+        test.props.jobs = [{ id: "other", type: "render", status: "running" }];
+      if (cause === "unmounted") test.dispose();
+      held.resolve(cause !== "save failed");
+      await run;
+      expect(test.api.runReview).not.toHaveBeenCalled();
+      expect(test.generate).not.toHaveBeenCalled();
+    },
+  );
+
+  it("preserves the full transcript action and refuses a selection without an available provider", async () => {
+    const unavailable = await fixture();
+    unavailable.props.selectedSegmentId = "segment-0";
+    await unavailable.panel.refresh();
+    await unavailable.panel.run("language", "selected");
+    expect(unavailable.api.runReview).not.toHaveBeenCalled();
+    const test = await selection();
+    await test.panel.run("language");
+    expect(test.api.runReview.mock.calls).toEqual([
+      ["asset", { source: "language" }],
+    ]);
+    const prompt = test.generate.mock.calls[0]![0];
+    expect(
+      JSON.parse(prompt.slice(prompt.indexOf("\n") + 1)).segments,
+    ).toHaveLength(2);
   });
 });
 

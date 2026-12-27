@@ -12,6 +12,26 @@ generic evidence model. It targets a Story/scene/field rather than a transcript,
 and uses project-file receipts to protect script acceptance. The transcript
 commands and storage described below retain their existing behavior.
 
+## Review one line while cutting
+
+Select a transcript segment and open **Suggestions**. With a configured
+language provider, check the displayed start time and choose **Review selected
+segment**. OpenFilm saves your draft and requests just that segment. The
+provider receives its text and identifier, the transcript language and the
+bounded glossary. Other transcript segments stay out of this request. If a
+save fails or the current selection changes during preparation, the request
+stops. **Review entire transcript** remains available as a separate action.
+Both actions require the usual consent for a remote provider.
+
+Compare the two complete texts. A strike marks removed text and an underline
+marks inserted text. Shorter provider suggestions display the net decrease
+in characters, counting spaces and treating a combined emoji as one character.
+A shorter sentence may lose context even when the spelling looks correct.
+Use **Listen to source** and check the whole line before accepting it.
+Very long or complex edits, or a WebView without grapheme segmentation,
+display both texts without inline highlights. Review never truncates either
+text or applies a proposal automatically.
+
 ## Offline and optional provider review
 
 Glossary review is deterministic and local. It works when no LanguageProvider is

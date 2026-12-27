@@ -46,6 +46,23 @@ All committed fixture definitions are generated/public-domain. See
 [`fixtures/proposal-film`](https://github.com/bynanci/open-film/tree/main/fixtures/proposal-film) for provenance and
 reproduction. No real personal camera media is bundled.
 
+## Start editing before preparing every preview
+
+For a folder of 4K takes where you only expect to use a few, choose **Import
+first, prepare previews later**. The default still prepares previews during
+import. A player that supports the original can defer encoding compatible
+SDR H.264 MP4 files with progressive 8-bit 4:2:0 video and either no audio or
+mono/stereo AAC-LC. HDR, HEVC and other incompatible inputs keep their existing
+import behavior.
+
+If seeking feels slow, select a video in Edit and choose **Prepare this clip**.
+This makes a lightweight copy of the whole source, shared by cuts from that
+source. Choose **Reload preview** when you are ready to switch the current player.
+Exports still use originals.
+
+In Library, preparing or retrying a page starts only the corresponding jobs.
+Choose **Run queued** to run all pending jobs.
+
 ## Browser previews of ordinary media
 
 Native JPEG, PNG, WebP, GIF and BMP sources are served with their matching image

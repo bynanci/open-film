@@ -2475,18 +2475,6 @@ td {
   margin-bottom: var(--of-space-2);
   color: var(--of-text-secondary);
 }
-.script-review-diff del,
-.script-review-diff ins {
-  display: block;
-  white-space: pre-wrap;
-  line-height: 1.65;
-  text-decoration-thickness: 1px;
-}
-.script-review-diff ins {
-  text-decoration: none;
-  border-inline-start: 2px solid var(--of-border-subtle);
-  padding-inline-start: var(--of-space-3);
-}
 .script-review-pagination {
   justify-content: space-between;
   font-size: var(--of-font-caption);

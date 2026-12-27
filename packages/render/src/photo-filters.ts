@@ -20,13 +20,47 @@ import { filmLookFilters } from "./look-filters.js";
 import { photoEasingExpression } from "./photo-easing.js";
 
 const n = (value: number) => String(Number(value.toFixed(8)));
+
+/** JPEG containers may append a gain map or a second view. Repeating the
+ * demuxer alternates those images and a format change can reset the graph
+ * before it emits a frame. Keep the primary frame on the timeline clock. */
+export async function preparePhotoInput(
+  path: string,
+  frameRate: number,
+  signal?: AbortSignal,
+) {
+  const policy = await localMediaInputOptions(path, signal);
+  const jpeg = policy.includes("jpeg_pipe");
+  return {
+    args: [
+      ...(jpeg ? ["-reinit_filter", "0"] : ["-loop", "1"]),
+      "-framerate",
+      n(frameRate),
+      "-threads",
+      "1",
+      ...policy,
+      "-i",
+      path,
+    ],
+    frames(duration: number): string[] {
+      // One guard frame for the exclusive cut and fractional frame rates.
+      return jpeg
+        ? [
+            "trim=end_frame=1",
+            `tpad=stop_mode=clone:stop=${Math.ceil(duration * frameRate)}`,
+          ]
+        : [];
+    },
+  };
+}
+
 /** Adapter expressions use the endpoints and safety decisions of the shared plan. */
 export async function photoPresentationFilters(
   clip: Clip,
   assets: Map<string, MediaAsset>,
   frame: FrameSize & { frameRate: number },
   options: {
-    primaryInput: number;
+    primaryInput: string;
     nextInput: number;
     suffix: number;
     duration: number;
@@ -77,25 +111,22 @@ export async function photoPresentationFilters(
     if (!asset || asset.mediaType !== "image")
       throw new Error(`Photo layout requires a still image: ${layer.assetId}`);
     let input = options.primaryInput;
+    const frameFilters: string[] = [];
     if (index > 0) {
-      input = options.nextInput + addedInputs++;
-      args.push(
-        "-loop",
-        "1",
-        "-framerate",
-        n(frame.frameRate),
-        "-threads",
-        "1",
-        ...(await localMediaInputOptions(localPath(asset.uri), options.signal)),
-        "-i",
+      input = `${options.nextInput + addedInputs++}:v`;
+      const photo = await preparePhotoInput(
         localPath(asset.uri),
+        frame.frameRate,
+        options.signal,
       );
+      args.push(...photo.args);
+      frameFilters.push(...photo.frames(options.duration));
     }
     const source = `photo-source${options.suffix}-${index}`;
     const merged = `photo-merged${options.suffix}-${index}`;
     const decode = await previewVideoFilters(asset, options.signal);
     filters.push(
-      `[${input}:v]setpts=PTS-STARTPTS,${[...decode, ...(plan.ambient ? [] : [...primaryColorFilters(options.primaryColor), ...filmLookFilters(options.look)]), `scale=${Math.max(1, Math.round(layer.width))}:${Math.max(1, Math.round(layer.height))}`, "setsar=1", "format=rgba"].join(",")}[${source}]`,
+      `[${input}]${[...frameFilters, "setpts=PTS-STARTPTS", ...decode, ...(plan.ambient ? [] : [...primaryColorFilters(options.primaryColor), ...filmLookFilters(options.look)]), `scale=${Math.max(1, Math.round(layer.width))}:${Math.max(1, Math.round(layer.height))}`, "setsar=1", "format=rgba"].join(",")}[${source}]`,
     );
     filters.push(
       `[${label}][${source}]overlay=x=${Math.round(layer.x)}:y=${Math.round(layer.y)}:format=rgb:eval=init:shortest=1[${merged}]`,

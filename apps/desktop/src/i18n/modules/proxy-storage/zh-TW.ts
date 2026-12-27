@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 export default {
   proxyStorage: {
+    clipHeading: "剪輯預覽",
+    prepareClip: "準備此片段的預覽",
+    reloadClip: "重新載入預覽",
+    clipHint: "建立較小的檔案，讓剪輯更流暢。輸出仍用原檔。",
+    clipReadyHint: "預覽已備妥。按下重新載入即可切換，不會自動中斷播放。",
     heading: "預覽儲存空間",
     usage: "已用 {used}／{quota}",
     loading: "讀取儲存空間…",
@@ -11,9 +16,9 @@ export default {
     incomplete: "部分快取無法檢查。確認儲存空間安全前，暫停清理。",
     working: "更新預覽儲存空間…",
     running: "正在背景準備預覽…",
-    prepare: "準備缺少的預覽",
+    prepare: "準備本頁缺少的預覽",
     runQueued: "執行佇列（{count}）",
-    resume: "重試已停止的預覽",
+    resume: "重試本頁已停止的預覽",
     cancel: "取消準備",
     verify: "驗證本頁",
     previewCleanup: "審閱清理項目",

@@ -29,7 +29,7 @@ test.afterEach(async ({ request }) => {
     .toBe(200);
   for (const stop of cleanup.splice(0).reverse()) await stop();
 });
-async function fixture(request: APIRequestContext) {
+async function fixture(request: APIRequestContext, withTimeline = false) {
   expect((await request.post(`${base}/project/close`, { data: {} })).ok()).toBe(
     true,
   );
@@ -74,6 +74,43 @@ async function fixture(request: APIRequestContext) {
     state: {},
     metadata: {},
   });
+  if (withTimeline) {
+    app.project.stories.push({
+      id: "preview-story",
+      title: "Preview",
+      targetDuration: 2,
+      maxDuration: 2,
+      beats: [
+        {
+          id: "beat",
+          title: "Opening",
+          targetDuration: 2,
+          candidateAssetIds: ["video"],
+        },
+      ],
+    });
+    app.project.timelines.push({
+      id: "preview-cut",
+      storyId: "preview-story",
+      duration: 2,
+      tracks: [
+        {
+          id: "visual",
+          type: "video",
+          clips: [
+            {
+              id: "video-clip",
+              assetId: "video",
+              beatId: "beat",
+              timelineStart: 0,
+              timelineDuration: 2,
+            },
+          ],
+        },
+      ],
+    });
+    await app.save();
+  }
   app.close();
   expect(
     (await request.post(`${base}/project/open`, { data: { path } })).ok(),
@@ -229,3 +266,84 @@ for (const locale of [
     expect(violations).toEqual([]);
   });
 }
+
+for (const locale of ["en-US", "zh-TW", "ja-JP"] as const) {
+  test(`prepares the selected video in Edit and reloads on request in ${locale}`, async ({
+    page,
+    request,
+  }) => {
+    const f = await fixture(request, true);
+    const timelines = async () =>
+      (await (await request.get(`${base}/project`)).json()).project.timelines;
+    const original = await timelines();
+    expect(original[0]?.id).toBe("preview-cut");
+    await initialLocale(page, locale);
+    const previews: string[] = [];
+    page.on("response", (response) => {
+      if (new URL(response.url()).pathname === "/api/source/video") {
+        const kind = response.headers()["x-openfilm-preview"];
+        if (kind) previews.push(kind);
+      }
+    });
+    await page.goto("/");
+    await navigate(page, "edit", locale);
+    const selected = page.locator("#clip-video-clip");
+    await expect(selected).toHaveAttribute("aria-pressed", "true");
+    const panel = page.locator(".clip-preview-control");
+    const prepare = panel.getByRole("button", {
+      name: uiText(locale, "proxyStorage.prepareClip"),
+      exact: true,
+    });
+    await expect(prepare).toBeEnabled();
+    await expect.poll(() => previews).toContain("original");
+    if (locale === "zh-TW") {
+      await prepare.focus();
+      await page.keyboard.press("Enter");
+    } else await prepare.click();
+    const reload = panel.getByRole("button", {
+      name: uiText(locale, "proxyStorage.reloadClip"),
+      exact: true,
+    });
+    await expect(reload).toBeEnabled({ timeout: 15000 });
+    expect((await f.health()).entries[0]?.status).toBe("ready");
+    expect(previews).not.toContain("managed");
+    if (locale === "zh-TW") {
+      await reload.focus();
+      await page.keyboard.press("Space");
+    } else await reload.click();
+    await expect.poll(() => previews).toContain("managed");
+    await expect(reload).toBeFocused();
+    await expect(selected).toHaveAttribute("aria-pressed", "true");
+    expect(await timelines()).toEqual(original);
+    expect(await hashFile(f.source)).toBe(f.originalHash);
+  });
+}
+test("retries a failed preview lookup without starting any jobs", async ({
+  page,
+  request,
+}) => {
+  const f = await fixture(request, true);
+  await initialLocale(page);
+  await page.route(
+    "**/api/proxy-cache/source?*",
+    (route) => route.abort("failed"),
+    { times: 1 },
+  );
+  await page.goto("/");
+  await navigate(page, "edit");
+  const panel = page.locator(".clip-preview-control");
+  await expect(panel.getByRole("alert")).toBeVisible();
+  await panel
+    .getByRole("button", {
+      name: uiText("en-US", "proxyStorage.refresh"),
+      exact: true,
+    })
+    .click();
+  await expect(
+    panel.getByRole("button", {
+      name: uiText("en-US", "proxyStorage.prepareClip"),
+      exact: true,
+    }),
+  ).toBeEnabled();
+  expect((await f.health()).entries[0]?.jobId).toBeUndefined();
+});

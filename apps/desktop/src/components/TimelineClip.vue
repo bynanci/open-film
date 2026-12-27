@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, h, onBeforeUnmount, onMounted, ref } from "vue";
+import { whenThumbnailNear } from "../thumbnail-viewport";
 import type { Clip, MediaAsset } from "@openfilm/core";
 import type { SourceStatus } from "../api";
 import { useI18n } from "vue-i18n";
@@ -21,6 +22,33 @@ const emit = defineEmits<{
   drop: [targetClip: Clip];
 }>();
 const { t } = useI18n();
+// Observe the persistent keyboard target. Its thumbnail can arrive later,
+// including after relinking, and should always use the current asset.
+const button = ref<HTMLButtonElement>();
+const canObserve = typeof IntersectionObserver === "function";
+const nearby = ref(!canObserve);
+let stopWaiting: (() => void) | undefined;
+onMounted(() => {
+  if (canObserve && button.value)
+    stopWaiting = whenThumbnailNear(button.value, () => {
+      nearby.value = true;
+    });
+});
+onBeforeUnmount(() => stopWaiting?.());
+// A viewport change should update only the image. Tracking nearby in the
+// button render repeats all clip metadata work during cross-beat selection.
+const ClipThumbnail = () =>
+  nearby.value || props.selected
+    ? h("img", {
+        crossorigin: "anonymous",
+        src: props.thumbnailSrc,
+        decoding: "async",
+        alt: "",
+        loading: canObserve ? "eager" : "lazy",
+        draggable: "false",
+      })
+    : null;
+
 const name = computed(
   () => props.assetName ?? props.clip.title ?? t("editor.media"),
 );
@@ -46,6 +74,7 @@ const timing = computed(() => {
 <template>
   <button
     :id="`clip-${clip.id}`"
+    ref="button"
     class="editor-clip"
     :class="{ selected, locked: clip.locked }"
     :style="{
@@ -65,14 +94,8 @@ const timing = computed(() => {
     @dragover.prevent
     @drop.prevent="emit('drop', clip)"
   >
-    <img
-      v-if="thumbnailSrc"
-      crossorigin="anonymous"
-      :src="thumbnailSrc"
-      alt=""
-      loading="lazy"
-      draggable="false"
-    /><span v-else class="editor-source-empty"
+    <ClipThumbnail v-if="thumbnailSrc" />
+    <span v-else class="editor-source-empty"
       ><Icon :name="mediaType === 'audio' ? 'volume' : 'film'"
     /></span>
     <span v-if="sourceNotice" class="editor-clip-source-status">{{

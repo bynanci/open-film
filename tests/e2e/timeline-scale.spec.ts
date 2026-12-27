@@ -174,12 +174,13 @@ test("keeps 500 video clips on cached lazy thumbnails and decodes only the selec
   ).toBeVisible();
   await expect(editor.locator(".editor-clip")).toHaveCount(500);
   const thumbnails = editor.locator(".editor-clip img");
-  await expect(thumbnails).toHaveCount(500);
+  await expect(thumbnails.first()).toBeAttached();
+  expect(await thumbnails.count()).toBeLessThan(500);
   expect(
     await thumbnails.evaluateAll((images) =>
       images.every(
         (image) =>
-          image.getAttribute("loading") === "lazy" &&
+          image.getAttribute("loading") === "eager" &&
           new URL((image as HTMLImageElement).src).pathname.startsWith(
             "/api/thumbnail/",
           ),
@@ -193,6 +194,14 @@ test("keeps 500 video clips on cached lazy thumbnails and decodes only the selec
         .evaluate((image) => (image as HTMLImageElement).naturalWidth),
     )
     .toBeGreaterThan(0);
+  // Browsers may prefetch native lazy images many lanes beyond the stage.
+  // Preserve every keyboard target while keeping distant requests off the wire.
+  const lastThumbnail = page.locator("#clip-scale-499 img");
+  await expect(lastThumbnail).toHaveCount(0);
+  await expect(thumbnails.first()).toHaveAttribute(
+    "src",
+    /\/thumbnail\/asset-000(?:\?|$)/,
+  );
   const player = page.getByLabel("Selected clip source preview", {
     exact: true,
   });
@@ -381,6 +390,19 @@ test("keeps 500 video clips on cached lazy thumbnails and decodes only the selec
   expect(
     Math.max(...stableHeights) - Math.min(...stableHeights),
   ).toBeLessThanOrEqual(1);
+  // A workspace measurement must not cascade into all 500 clip subtrees.
+  const heightVariable = await editor
+    .locator(".editor-workspace")
+    .evaluate((workspace) => {
+      const name = "--editor-workspace-height";
+      const clip = workspace.querySelector(".editor-clip")!;
+      return {
+        workspace: getComputedStyle(workspace).getPropertyValue(name),
+        clip: getComputedStyle(clip).getPropertyValue(name),
+      };
+    });
+  expect(parseFloat(heightVariable.workspace)).toBeGreaterThan(0);
+  expect(heightVariable.clip).toBe("");
   expect(pageErrors).toEqual([]);
 
   expect([...requestedSources]).toEqual(["asset-000"]);
@@ -404,6 +426,19 @@ test("keeps 500 video clips on cached lazy thumbnails and decodes only the selec
     Math.abs((await monitor.boundingBox())!.y - initialMonitor.y),
   ).toBeLessThanOrEqual(1);
 
+  await page.locator("#clip-scale-499").scrollIntoViewIfNeeded();
+  await expect(lastThumbnail).toHaveAttribute(
+    "src",
+    /\/thumbnail\/asset-499(?:\?|$)/,
+  );
+  await expect
+    .poll(() =>
+      lastThumbnail.evaluate(
+        (image) => (image as HTMLImageElement).naturalWidth,
+      ),
+    )
+    .toBeGreaterThan(0);
+  expect([...requestedSources]).toEqual(["asset-000"]);
   await page.locator("#clip-scale-499").click();
   await expect(page.locator("#clip-scale-499")).toHaveAttribute(
     "aria-pressed",

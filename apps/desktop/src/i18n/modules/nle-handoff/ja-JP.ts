@@ -35,6 +35,7 @@ export default {
     privacy:
       "JSON にはビートのタイトル、意図、時間情報が含まれます。共有前に文章と利用許諾を確認してください。メディアは含まれず、プロジェクトも変更されません。",
     saveFirst: "編集の保存が完了してから確認してください。",
+    selectedRange: "ソース {from}–{to}・長さ {duration}",
     shot: "ショット {index}・タイムライン {at}・ソース {from}–{to}",
     openBeatLabel: "アウトラインで「{title}」を開く",
     openBeat: "ビートを開く",

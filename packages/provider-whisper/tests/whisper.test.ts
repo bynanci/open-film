@@ -130,7 +130,7 @@ describe("local Whisper provider protocol (not speech accuracy)", () => {
       new URL("./test_whisper_runner.py", import.meta.url),
     );
     const output = await runProcess(python, ["-B", tests]);
-    expect(output.stderr).toContain("Ran 9 tests");
+    expect(output.stderr).toContain("Ran 12 tests");
     expect(output.stderr).toContain("OK");
   });
   it("passes bounded Unicode terminology as process data without rewriting output", async () => {

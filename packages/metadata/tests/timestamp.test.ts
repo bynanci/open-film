@@ -61,3 +61,113 @@ describe("capture timestamp resolution", () => {
     ).toBe("sidecar");
   });
 });
+
+describe("EXIF subsecond capture times", () => {
+  const wall = "2024:03:01 00:15:02";
+  const tags = { DateTimeOriginal: wall, OffsetTimeOriginal: "+08:00" };
+  const second = "2024-02-29T16:15:02";
+  it.each([
+    ["7", "700"],
+    ["07", "070"],
+    ["007", "007"],
+    ["000", "000"],
+    ["123987654", "123"],
+  ])("preserves the width of %s and the original wall time", (digits, ms) => {
+    expect(
+      resolveTimestamp({ exif: { ...tags, SubSecTimeOriginal: digits } }),
+    ).toEqual({
+      timestamp: second + "." + ms + "Z",
+      originalValue: wall,
+      source: "exif:DateTimeOriginal",
+      confidence: 0.98,
+      timezone: "+08:00",
+      timezoneUncertain: false,
+    });
+  });
+  it.each([
+    ["7", "700"],
+    ["07", "070"],
+    ["007", "007"],
+    ["0007", "000"],
+  ])("uses only corroborated numeric digits for .%s", (digits, ms) => {
+    const result = resolveTimestamp({
+      ...tags,
+      SubSecTimeOriginal: 7,
+      SubSecDateTimeOriginal: wall + "." + digits + "+0800",
+    });
+    expect(result.timestamp).toBe(second + "." + ms + "Z");
+    expect(result.timezone).toBe(tags.OffsetTimeOriginal);
+    expect(result.originalValue).toBe(wall);
+  });
+  it.each([
+    undefined,
+    wall + ".009+08:00",
+    wall + ".007+09:00",
+    "2024:03:01 00:15:03.007+08:00",
+    wall + ".007garbage",
+    wall + ".0000000007+08:00",
+  ])("refuses to infer a width from a mismatched composite %s", (composite) => {
+    expect(
+      resolveTimestamp({
+        ...tags,
+        SubSecTimeOriginal: 7,
+        SubSecDateTimeOriginal: composite,
+      }).timestamp,
+    ).toBe(second + ".000Z");
+  });
+  it.each([null, true, -1, 0.12, "a", ".23", "", "1234567890"])(
+    "ignores malformed digits %j without dropping a valid EXIF date",
+    (value) => {
+      expect(
+        resolveTimestamp({
+          ...tags,
+          SubSecTimeOriginal: value,
+          creation_time: "2019-10-01T10:00:00Z",
+        }).timestamp,
+      ).toBe(second + ".000Z");
+    },
+  );
+  it("preserves the original embedded fraction and explicit zone over supplemental fields", () => {
+    const original = wall + ".042Z";
+    expect(
+      resolveTimestamp({
+        ...tags,
+        DateTimeOriginal: original,
+        SubSecTimeOriginal: "876",
+      }),
+    ).toMatchObject({
+      timestamp: "2024-03-01T00:15:02.042Z",
+      timezone: "Z",
+      originalValue: original,
+    });
+  });
+  it("keeps unzoned dates uncertain and ignores digits from unrelated records", () => {
+    expect(
+      resolveTimestamp({
+        "EXIF:DateTimeOriginal": wall,
+        "EXIF:SubSecTimeOriginal": "003",
+      }),
+    ).toMatchObject({
+      timestamp: "2024-03-01T00:15:02.003Z",
+      timezoneUncertain: true,
+      confidence: 0.83,
+    });
+    expect(
+      resolveTimestamp({ exif: tags, SubSecTimeOriginal: "876" }).timestamp,
+    ).toBe(second + ".000Z");
+    expect(
+      resolveTimestamp({ exif: { SubSecTimeOriginal: "876" }, ...tags })
+        .timestamp,
+    ).toBe(second + ".000Z");
+    expect(
+      resolveTimestamp({
+        DateTimeOriginal: "invalid",
+        SubSecTimeOriginal: "876",
+        creation_time: second + "Z",
+      }),
+    ).toMatchObject({
+      timestamp: second + ".000Z",
+      source: "quicktime:creation_time",
+    });
+  });
+});

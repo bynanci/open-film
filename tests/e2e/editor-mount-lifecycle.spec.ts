@@ -706,3 +706,68 @@ test("a late Transcript import preserves newer clip selection and releases the m
   expect(loads).toBe(1);
   expect(errors).toEqual([]);
 });
+
+test("keeps the editor fitted across compact layouts and pipeline drawer changes", async ({
+  page,
+  request,
+}) => {
+  const project = await prepareProject("Layout");
+  await open(request, project.path);
+  await page.goto("/");
+  await libraryReady(page);
+  await navigate(page, "edit");
+
+  const workspace = page.locator(".editor-workspace");
+  const bar = page.locator(".pipeline-status-bar");
+  const expand = bar.locator(".bar-expand-btn");
+  await expect(workspace).toBeVisible();
+  await expect(expand).toBeVisible();
+
+  // Keep the shortcut row above the bar, or above the viewport edge when
+  // the drawer has removed the bar from the grid.
+  async function expectFit() {
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const footer = document
+            .querySelector(".editor-shortcuts")!
+            .getBoundingClientRect();
+          const dock = document
+            .querySelector(".pipeline-status-bar")
+            ?.getBoundingClientRect();
+          return Math.abs(
+            (dock?.top ?? window.innerHeight) - footer.bottom - 16,
+          );
+        }),
+      )
+      .toBeLessThanOrEqual(2);
+    return workspace.evaluate((element) => element.clientHeight);
+  }
+  async function compact() {
+    await page.setViewportSize({ width: 600, height: 600 });
+    await expect
+      .poll(() => workspace.evaluate((element) => element.clientHeight))
+      .toBeGreaterThan(600);
+  }
+  const target = { width: 960, height: 750 };
+  await page.setViewportSize({ width: 1100, height: 720 });
+  await expectFit();
+  await page.setViewportSize(target);
+  const fromWide = await expectFit();
+  await compact();
+  await page.setViewportSize(target);
+  expect(Math.abs((await expectFit()) - fromWide)).toBeLessThanOrEqual(1);
+
+  await expand.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(bar).toHaveCount(0);
+  await expectFit();
+  await compact();
+  await page.setViewportSize(target);
+  await expectFit();
+  await page.keyboard.press("Escape");
+  await expect(expand).toBeFocused();
+  expect(Math.abs((await expectFit()) - fromWide)).toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});

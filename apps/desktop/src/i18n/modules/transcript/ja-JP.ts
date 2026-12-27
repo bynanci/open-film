@@ -82,6 +82,13 @@ export default {
     discardDraftConfirm:
       "このローカル下書きを破棄して保存済みの文字起こしを読み込みますか？",
     downloadDraft: "ローカル下書きをダウンロード",
+    wholeScriptField:
+      "承認すると欄全体が置き換わります。意味が変わっていないか確認してください。",
+    shorterSuggestion:
+      "提案は原文より {count} 文字短くなっています（空白を含む）。",
+    diffPlain: "差分を強調せずに両方の全文を表示しています。",
+    wholeSegment:
+      "承認すると区間全体の文字起こしが置き換わります。提案に抜けがないか確認してください。",
     glossaryReason: "有効な用語集の表記と一致します。",
     glossary: "用語集",
     suggestions: "提案",
@@ -112,7 +119,10 @@ export default {
       "確認待ちの提案はありません。用語の一致を検索するか、任意の言語レビューを実行できます。",
     providerMissing:
       "言語レビューのプロバイダーが未設定です。用語の提案は引き続き利用できます。",
-    languageReview: "言語レビューを実行",
+    languageReview: "文字起こし全体を校正",
+    reviewSelected: "選択した区間だけを校正",
+    languageSelectionScope:
+      "個別に校正する場合、{time} の区間のテキストと ID、言語、用語集を送信します。",
     remoteConsent:
       "同意後にのみ、文字起こしと用語をこのプロバイダーに送信します。",
     grantConsent: "記載のレビューデータに同意",

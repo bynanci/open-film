@@ -1,3 +1,4 @@
+import { reviewTextDiffPanel } from "./helpers/review-text-diff";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { transform } from "esbuild";
@@ -208,6 +209,7 @@ function fixture(storage = new Map<string, string>(), locale = "en-US") {
   const panel = scope.run(() =>
     factory({
       ...vue,
+      ReviewTextDiff: reviewTextDiffPanel(i18n.global.t),
       api,
       ApiError,
       post: vi.fn(),
@@ -301,8 +303,13 @@ describe("saved Story script review", () => {
       limit: 10,
     });
     const html = await h.html();
-    expect(html).toContain("Our original words");
-    expect(html).toContain("Our reviewed words");
+    const plain = html.replace(/<[^>]+>/gu, "");
+    expect(plain).toContain("Our original words");
+    expect(plain).toContain("Our reviewed words");
+    expect(html).toContain("<del");
+    expect(html).toContain("<ins");
+    expect(html).toContain('aria-describedby="script-replace-0"');
+    expect(html).toContain('id="script-replace-0"');
     expect(html).toContain("An explicit fixture reason");
     expect(html).toContain('data-testid="script-review-accept"');
     expect(h.api.acceptScriptSuggestion).not.toHaveBeenCalled();

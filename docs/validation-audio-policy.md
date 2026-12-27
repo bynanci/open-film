@@ -1,5 +1,23 @@
 # D3B1 independent sound — validation
 
+## 2026-12-27 — Original-speed playback in renderer 1.0.1
+
+At normal speed FFmpeg's `atempo=1` can shift and repeat transients. The direct,
+envelope and mapped automation paths now omit that operation at 1×. The saved
+project and source files stay unchanged. A new export of an older edit can
+sound different. The pipeline includes the renderer version in the render
+step signature so earlier output cannot silently stand in for a new render.
+
+A local comparison with `ae86b976` used 44.1 kHz mono and 48 kHz stereo
+impulses. All 18 speed-adjusted cases (0.5×, 1.25× and 2×) and both canonical
+1× cases kept the same WAV and decoded PCM hashes. The six corrected 1× cases
+changed audio with the same sample counts and clip positions. The boundary
+checks compare both channels, including events adjacent to edits. These are
+signal tests. Device listening, speech retention and delivered AAC still
+need independent review under [#144](https://github.com/bynanci/open-film/issues/144).
+
+## Historical observations
+
 Date: 2026-10-30. Approved design `8c9ad31`; implementation checkpoints
 `e360f38` (private PCM), `f012000` (Record/Inspector), `9d4802b` (packet gaps),
 `03ce867` (monotonic capability floor), `a4522f7` (retention), `5f83e69`

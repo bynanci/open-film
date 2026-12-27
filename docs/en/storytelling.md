@@ -24,6 +24,12 @@ When several shots are linked, the beat stays `unresolved` until you choose a va
 
 If preparation fails, check for 1–512 beats with unique IDs and nonempty titles. Keep titles and intent short and free of paths and links. The compact JSON is limited to 1 MiB.
 
+## Check a quote before writing narration
+
+If one place name in an interview sounds unclear, select that segment in **Transcript** and open **Suggestions**. With a configured provider, confirm the start time and choose **Review selected segment**. It sends the segment text and ID, language and glossary. A remote provider still needs consent.
+
+Check the struck and underlined changes with **Listen to source**. To quote the line in your narration, edit the beat separately. Accepting a transcript correction leaves the Story unchanged. After changing narration, download a fresh script and cue sheet together.
+
 ## Rehearse a voice-over
 
 Write narration in the beat editor and save the cut. In the coverage panel choose **Rehearse narration and get a cue sheet**. Only beats with saved narration appear. Choose **Start read**, read the line aloud and choose **Finish read**. The stopwatch shows how much picture time remains or how far you ran over. It uses no microphone. Moving to another line clears the reading. After the read, choose **Edit this line in the outline** to focus the narration field of that beat. Save any changes and review the cut again.

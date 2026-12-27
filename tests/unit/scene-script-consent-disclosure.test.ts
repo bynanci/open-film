@@ -1,3 +1,4 @@
+import { reviewTextDiffPanel } from "./helpers/review-text-diff";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
@@ -88,6 +89,7 @@ async function mountReview(
   const module = { exports: {} as { default?: object } };
   const dependencies: Record<string, unknown> = {
     vue,
+    "./ReviewTextDiff.vue": reviewTextDiffPanel(i18n.global.t),
     "vue-i18n": { useI18n: () => ({ t: i18n.global.t }) },
     "../api": { api, ApiError, post: vi.fn() },
     "../i18n": {

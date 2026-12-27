@@ -48,6 +48,7 @@ import {
   type CreateFilmOptions,
   resolveUserDataDirectory,
   createReviewOwner,
+  warmReviewOwners,
   resolveRenderQuality,
   validateVersionComparisonPreviewInput,
   type ReviewOptions,
@@ -1540,6 +1541,24 @@ export async function startServer(options: ServerOptions = {}) {
           return;
         }
         const application = current();
+        if (route === "/api/proxy-cache/source" && method === "GET") {
+          const params = url.searchParams;
+          if (
+            params.size !== 2 ||
+            !params.has("projectId") ||
+            !params.has("assetId")
+          )
+            throw new HttpError(
+              400,
+              "Expected one project and one preview source.",
+            );
+          const source = application.proxyCache.sourceState({
+            projectId: params.get("projectId")!,
+            assetId: params.get("assetId")!,
+          });
+          json(response, 200, { source });
+          return;
+        }
         if (route === "/api/proxy-cache" && method === "GET") {
           const health = await application.proxyCache.health({
             projectId: url.searchParams.get("projectId") ?? "",
@@ -1607,9 +1626,21 @@ export async function startServer(options: ServerOptions = {}) {
             return;
           }
           if (method === "POST" && route === "/api/proxy-cache/run") {
-            keys(data, ["projectId"]);
+            keys(data, ["projectId", "jobIds"]);
+            const jobIds =
+              data.jobIds === undefined
+                ? undefined
+                : application.proxyCache
+                    .queuedPreviews(projectId, data.jobIds)
+                    .map((job) => job.id);
             const previous = proxyWorkers.get(projectId);
             if (previous?.status === "running") {
+              if (jobIds !== undefined)
+                throw new HttpError(
+                  409,
+                  "A preview worker is active.",
+                  "jobs.busy",
+                );
               json(response, 202, { worker: previous, started: false });
               return;
             }
@@ -1638,6 +1669,7 @@ export async function startServer(options: ServerOptions = {}) {
               .then(() =>
                 application.proxyCache.runPending({
                   projectId,
+                  jobIds,
                   signal: controller.signal,
                 }),
               )
@@ -6229,6 +6261,11 @@ export async function startServer(options: ServerOptions = {}) {
           errorContext = "import.failed";
           const data = await body(request);
           if (
+            data.deferPreviews !== undefined &&
+            typeof data.deferPreviews !== "boolean"
+          )
+            throw new HttpError(400, "deferPreviews must be a boolean.");
+          if (
             ["folder", "files", "uploads"].filter(
               (key) => data[key] !== undefined,
             ).length !== 1
@@ -6270,6 +6307,7 @@ export async function startServer(options: ServerOptions = {}) {
           const importOptions = {
             signal: controller.signal,
             jobId: placeholderId,
+            deferPreviews: data.deferPreviews === true,
           };
           const task = uploaded
             ? application.importManagedSources(
@@ -7302,6 +7340,7 @@ export async function startServer(options: ServerOptions = {}) {
     server.once("error", reject);
     server.listen(port, "127.0.0.1", accept);
   });
+  server.once("close", warmReviewOwners());
   const address = server.address();
   if (address && typeof address !== "string") port = address.port;
   const close = async () => {

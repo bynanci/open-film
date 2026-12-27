@@ -6,20 +6,8 @@ import type {
 } from "@openfilm/core";
 import { CANONICAL_AUDIO_FILTER } from "@openfilm/media";
 import { resolveMappedAutomationWindow } from "@openfilm/core";
-import { audioAutomationFilters } from "./audio-filters.js";
+import { audioAutomationFilters, audioTempoFilters } from "./audio-filters.js";
 const n = (value: number) => String(Number(value.toFixed(8)));
-function tempo(speed: number): string[] {
-  const filters: string[] = [];
-  while (speed > 2) {
-    filters.push("atempo=2");
-    speed /= 2;
-  }
-  while (speed < 0.5) {
-    filters.push("atempo=0.5");
-    speed /= 0.5;
-  }
-  return [...filters, `atempo=${n(speed)}`];
-}
 /** One source/tempo/effect branch per DSP clock, segmented after its full history. */
 export function compileAudioMixPlan(
   plan: AudioMixPlan,
@@ -149,7 +137,7 @@ export function compileAudioMixPlan(
       const chain = [
         `atrim=start=${n(timeMap.sourceInSeconds)}:end=${n(timeMap.sourceOutSeconds)}`,
         "asetpts=PTS-STARTPTS",
-        ...tempo(timeMap.speed),
+        ...audioTempoFilters(timeMap.speed),
         "apad",
         `atrim=duration=${n(timeMap.durationSamples / timeMap.sampleRate)}`,
         ...audioAutomationFilters(
@@ -202,15 +190,14 @@ export function compileAudioMixPlan(
             CANONICAL_AUDIO_FILTER,
             `atrim=start_sample=${Math.round(first.sourceInSeconds * 48000)}:end_sample=${Math.round(first.sourceOutSeconds * 48000)}`,
             "asetpts=PTS-STARTPTS",
-            // atempo=1 still performs SOLA and can shift/duplicate transients.
-            ...(first.speed === 1 ? [] : tempo(first.speed)),
+            ...audioTempoFilters(first.speed),
             "apad",
             `atrim=end_sample=${Math.round(duration * 48000)}`,
           ]
         : [
             `atrim=start=${n(first.sourceInSeconds)}:end=${n(first.sourceOutSeconds)}`,
             "asetpts=PTS-STARTPTS",
-            ...tempo(first.speed),
+            ...audioTempoFilters(first.speed),
             "apad",
             `atrim=duration=${n(duration)}`,
           ];

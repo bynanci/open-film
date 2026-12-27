@@ -25,6 +25,7 @@ import {
   type OpenFilmProject,
   type ProxyCacheHealth,
   type ProxyCacheReceipt,
+  type ProxySourceState,
   type ProxyCacheTask,
 } from "@openfilm/core";
 import type { ProjectCatalog } from "@openfilm/catalog";
@@ -593,21 +594,60 @@ export class ProxyCacheService {
     return result.finally(() => this.host.endProxyWork());
   }
 
+  queuedPreviews(projectId: string, jobIds: unknown): Job[] {
+    this.project(projectId);
+    ids(jobIds);
+    return jobIds.map((jobId) => {
+      const job = this.host.catalog.getJob(jobId);
+      if (
+        !job ||
+        job.type !== "proxy" ||
+        job.status !== "queued" ||
+        job.proxyCache?.projectId !== projectId ||
+        job.proxyCache.assetId !== job.assetId
+      )
+        throw new ApplicationError(
+          "proxy.stale",
+          "This preview job is no longer queued for the active project.",
+          409,
+        );
+      return job;
+    });
+  }
+
   runPending(input: {
     projectId: string;
+    jobIds?: string[];
     signal?: AbortSignal;
   }): Promise<ProxyRunResult> {
-    strict(input, ["projectId", "signal"]);
-    this.project(input.projectId);
+    strict(input, ["projectId", "jobIds", "signal"]);
+    const { projectId } = input;
+    this.project(projectId);
+    let selected: string[] | undefined;
+    if (input.jobIds !== undefined) {
+      ids(input.jobIds);
+      selected = [...input.jobIds];
+      if (this.running)
+        throw new ApplicationError(
+          "jobs.busy",
+          "A preview worker is active.",
+          409,
+        );
+    }
     if (this.running) return this.running;
     const work = this.exclusive(async (lease) => {
       const result: ProxyRunResult = { completed: 0, failed: 0, cancelled: 0 };
-      const jobs = this.host.catalog.listJobs({
-        type: "proxy",
-        statuses: ["queued"],
-        limit: 128,
-        oldestFirst: true,
-      });
+      // Recheck the whole selection under the lease. A cancelled or stale
+      // selection must never fall back to running the full queue.
+      const jobs =
+        selected !== undefined
+          ? this.queuedPreviews(projectId, selected)
+          : this.host.catalog.listJobs({
+              type: "proxy",
+              statuses: ["queued"],
+              limit: 128,
+              oldestFirst: true,
+            });
       for (const job of jobs) {
         if (input.signal?.aborted) {
           this.cancel({ projectId: input.projectId, jobIds: [job.id] });
@@ -1352,6 +1392,73 @@ export class ProxyCacheService {
     return { managedBytes, unmanagedBytes, temporaryBytes, complete };
   }
 
+  private sourceEntry(
+    asset: MediaAsset,
+    job?: Pick<Job, "id" | "status"> & { cancelRequested: boolean },
+  ): ProxySourceState {
+    let status: ProxyCacheHealth["entries"][number]["status"] =
+      job && ["queued", "running", "failed", "cancelled"].includes(job.status)
+        ? (job.status as ProxyCacheHealth["entries"][number]["status"])
+        : "missing";
+    if (job?.status === "running" && job.cancelRequested) status = "cancelling";
+    let bytes: number | undefined;
+    let verification: "recorded" | "checked" | "unchecked" = "unchecked";
+    if (!["queued", "running"].includes(job?.status ?? "")) {
+      try {
+        const ready = this.readyReceipt(asset);
+        if (ready) {
+          status = "ready";
+          bytes = ready.output.byteLength;
+          const identity = fileIdentity(
+            lstatSync(this.store.outputPath(ready)),
+          );
+          verification =
+            this.store.verification(ready.artifactId, identity)?.status ===
+            "verified"
+              ? "checked"
+              : "recorded";
+        } else {
+          const id =
+            this.store.preferred(asset.id) ??
+            this.store.artifactId(asset.proxyUri);
+          if (!id) status = asset.proxyUri ? "legacy" : status;
+          else {
+            const receipt = this.store.receipt(id)?.receipt;
+            if (!receipt) status = "unavailable";
+            else {
+              const info = lstatSync(this.store.outputPath(receipt));
+              status =
+                receipt.derivationFingerprint !==
+                  proxyDerivationFingerprint(asset) ||
+                this.store.verification(id, fileIdentity(info))?.status ===
+                  "stale" ||
+                info.size !== receipt.output.byteLength
+                  ? "stale"
+                  : "unavailable";
+            }
+          }
+        }
+      } catch (error) {
+        status =
+          (error as NodeJS.ErrnoException).code === "ENOENT"
+            ? "missing"
+            : "unavailable";
+      }
+    }
+    return { assetId: asset.id, status, bytes, jobId: job?.id, verification };
+  }
+
+  // The inspector can target a source beyond the current Library page. Reuse
+  // the same receipt and stale-file checks without enumerating the cache.
+  sourceState(input: { projectId: string; assetId: string }): ProxySourceState {
+    strict(input, ["projectId", "assetId"]);
+    this.project(input.projectId);
+    boundedId(input.assetId);
+    const asset = this.checkedAsset(input.assetId);
+    const job = this.host.catalog.latestProxyJobs([asset.id]).get(asset.id);
+    return this.sourceEntry(asset, job);
+  }
+
   async health(input: {
     projectId: string;
     offset?: number;
@@ -1402,64 +1509,10 @@ export class ProxyCacheService {
     for (const asset of assets) {
       if (!["video", "audio"].includes(asset.mediaType)) continue;
       const job = latest.get(asset.id);
-      let status: ProxyCacheHealth["entries"][number]["status"] =
-        job && ["queued", "running", "failed", "cancelled"].includes(job.status)
-          ? (job.status as ProxyCacheHealth["entries"][number]["status"])
-          : "missing";
-      if (job?.status === "running" && job.cancelRequested)
-        status = "cancelling";
-      let bytes: number | undefined;
-      let verification: "recorded" | "checked" | "unchecked" = "unchecked";
-      if (!["queued", "running"].includes(job?.status ?? "")) {
-        try {
-          const ready = this.readyReceipt(asset);
-          if (ready) {
-            status = "ready";
-            bytes = ready.output.byteLength;
-            const identity = fileIdentity(
-              lstatSync(this.store.outputPath(ready)),
-            );
-            verification =
-              this.store.verification(ready.artifactId, identity)?.status ===
-              "verified"
-                ? "checked"
-                : "recorded";
-          } else {
-            const id =
-              this.store.preferred(asset.id) ??
-              this.store.artifactId(asset.proxyUri);
-            if (!id) status = asset.proxyUri ? "legacy" : status;
-            else {
-              const receipt = this.store.receipt(id)?.receipt;
-              if (!receipt) status = "unavailable";
-              else {
-                const info = lstatSync(this.store.outputPath(receipt));
-                status =
-                  receipt.derivationFingerprint !==
-                    proxyDerivationFingerprint(asset) ||
-                  this.store.verification(id, fileIdentity(info))?.status ===
-                    "stale" ||
-                  info.size !== receipt.output.byteLength
-                    ? "stale"
-                    : "unavailable";
-              }
-            }
-          }
-        } catch (error) {
-          status =
-            (error as NodeJS.ErrnoException).code === "ENOENT"
-              ? "missing"
-              : "unavailable";
-        }
-      }
       entries.push({
-        assetId: asset.id,
+        ...this.sourceEntry(asset, job),
         name: asset.name,
-        status,
-        bytes,
-        jobId: job?.id,
         protected: protectedIds.has(asset.id),
-        verification,
       });
     }
     const queued = this.host.catalog.listJobs({

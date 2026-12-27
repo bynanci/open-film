@@ -121,16 +121,39 @@ for (const { locale, title, missing } of [
         await expect(rows.nth(1)).toBeFocused();
         await gap.click();
         await expect(rows.nth(0)).toBeFocused();
+        const range = page.getByTestId("storytelling-selected-range");
+        await expect(range).toHaveCount(0);
         await chooser.selectOption("shot");
+        await expect(range).toHaveText(
+          uiText(locale, "storytelling.selectedRange", {
+            from: "00:00.5",
+            to: "00:01.5",
+            duration: "00:01",
+          }),
+        );
         await expect(summary).toHaveText(
           uiText(locale, "storytelling.summary", { mapped: 1, unresolved: 1 }),
         );
         await chooser.selectOption("");
+        await expect(range).toHaveCount(0);
         await expect(summary).toHaveText(
           uiText(locale, "storytelling.summary", { mapped: 0, unresolved: 2 }),
         );
         await chooser.selectOption("late-shot");
         await expect(chooser).toHaveValue("late-shot");
+        await expect(range).toHaveText(
+          uiText(locale, "storytelling.selectedRange", {
+            from: "00:01.5",
+            to: "00:02.5",
+            duration: "00:01",
+          }),
+        );
+        expect(
+          await range.evaluate(
+            (node) =>
+              node.clientWidth > 0 && node.scrollWidth <= node.clientWidth + 1,
+          ),
+        ).toBe(true);
       } else await prepare.click();
       const state = await (await snapshot).json();
       expect(state.assets).toEqual([

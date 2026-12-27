@@ -65,6 +65,7 @@ import type {
   ReviewDecisionOperation,
   ReviewDecision,
   ProxyCacheHealth,
+  ProxySourceState,
   ProxyCachePolicy,
   ProxyCleanupPreview,
   ProxyCleanupResult,
@@ -725,6 +726,7 @@ async function uploadFiles(
   files: File[],
   options: {
     signal?: AbortSignal;
+    deferPreviews?: boolean;
     onProgress?: (progress: UploadProgress) => void;
   } = {},
 ): Promise<{ jobId: string }> {
@@ -813,7 +815,10 @@ async function uploadFiles(
       });
     }
     options.signal?.throwIfAborted();
-    return await post<{ jobId: string }>("/import", { uploads });
+    return await post<{ jobId: string }>("/import", {
+      uploads,
+      ...(options.deferPreviews ? { deferPreviews: true } : {}),
+    });
   } catch (error) {
     if (uploads.length) {
       try {
@@ -929,6 +934,22 @@ export const api = {
     }>(
       `/proxy-cache?${new URLSearchParams({ projectId, offset: String(offset), limit: "100" })}`,
       { signal },
+    ),
+  proxySource: (projectId: string, assetId: string, signal?: AbortSignal) =>
+    request<{ source: ProxySourceState }>(
+      `/proxy-cache/source?${new URLSearchParams({ projectId, assetId })}`,
+      { signal },
+    ),
+  proxyRunSelected: (
+    projectId: string,
+    jobIds: string[],
+    signal?: AbortSignal,
+  ) => post("/proxy-cache/run", { projectId, jobIds }, signal),
+  proxyCancelOne: (projectId: string, jobId: string, signal?: AbortSignal) =>
+    post<{ jobs: Job[] }>(
+      "/proxy-cache/cancel",
+      { projectId, jobIds: [jobId] },
+      signal,
     ),
   proxyQueue: (
     body: { projectId: string; requestId: string; assetIds: string[] },
@@ -1631,8 +1652,11 @@ export const api = {
       `/import-draft/sources/${encodeURIComponent(selectionId)}`,
       { method: "DELETE", body: JSON.stringify(input) },
     ),
-  importFiles: (files: string[]) =>
-    post<{ jobId: string }>("/import", { files }),
+  importFiles: (files: string[], deferPreviews = false) =>
+    post<{ jobId: string }>("/import", {
+      files,
+      ...(deferPreviews ? { deferPreviews } : {}),
+    }),
   uploadFiles,
   project: () =>
     request<{ project: OpenFilmProject | null; path: string | null }>(

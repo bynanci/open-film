@@ -22,9 +22,11 @@ Story and provider boundaries as Desktop, the local API and headless commands.
 4. Choose **Suggest improvements**. Pending manual scene edits must save first.
    If text changes while that save is in flight, review waits instead of sending
    an outdated draft. Activity shows the cancellable review job.
-5. Read Original, Suggested and Why. Choose Accept or Skip for the individual
-   suggestion. Accepted text remains editable through the normal Story fields;
-   the original wording remains in the review evidence.
+5. Read Original, Suggested and Why. Check the removed and inserted words
+   and the character count if the suggestion is shorter. Complex edits can
+   show both complete versions without highlights. Accept replaces the
+   entire selected field. Skip keeps the original wording. Accepted text
+   remains editable and the review evidence retains the original.
 6. Reopen the project to continue with pending suggestions or inspect reviewed
    history. An uncertain acceptance retains its exact receipt for Retry.
 

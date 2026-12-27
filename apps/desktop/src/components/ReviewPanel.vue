@@ -8,6 +8,7 @@ import {
   watch,
 } from "vue";
 import { useI18n } from "vue-i18n";
+import ReviewTextDiff from "./ReviewTextDiff.vue";
 import type {
   Job,
   ReviewBatch,
@@ -27,6 +28,8 @@ const props = defineProps<{
   projectId: string;
   assetId: string;
   revision?: string;
+  selectedSegmentId?: string;
+  selectedSegmentTime?: string;
   jobs?: readonly Job[];
   flush: () => Promise<boolean>;
 }>();
@@ -274,8 +277,19 @@ async function pageRecovery(direction: number) {
   );
   await refresh();
 }
-async function run(source: "glossary" | "language") {
+async function run(
+  source: "glossary" | "language",
+  scope: "all" | "selected" = "all",
+) {
   if (uncertainAcceptance.value || projectBusy.value) return;
+  // Capture the selection before saving. Losing it must never turn a one-line
+  // request into a full transcript sent to a language provider.
+  const segmentId = props.selectedSegmentId;
+  if (
+    scope === "selected" &&
+    (source !== "language" || !segmentId || !provider.value?.available)
+  )
+    return;
   await reserve(async ({ assetId, current }) => {
     if (
       !(await props.flush()) ||
@@ -284,7 +298,21 @@ async function run(source: "glossary" | "language") {
       projectBusy.value
     )
       return false;
-    await api.runReview(assetId, { source });
+    if (scope === "selected") {
+      if (
+        !segmentId ||
+        segmentId !== props.selectedSegmentId ||
+        !provider.value?.available
+      )
+        return false;
+      await api.runReview(assetId, {
+        source,
+        segmentIds: [segmentId],
+        batchSize: 1,
+      });
+    } else {
+      await api.runReview(assetId, { source });
+    }
     if (!current()) return false;
     emit("activity");
     await refresh(0);
@@ -506,7 +534,7 @@ onBeforeUnmount(() => {
       {{ t("transcript.noSuggestions") }}
     </p>
     <article
-      v-for="suggestion in data.suggestions"
+      v-for="(suggestion, index) in data.suggestions"
       :key="suggestion.id"
       class="transcript-suggestion"
       data-testid="review-suggestion"
@@ -516,18 +544,17 @@ onBeforeUnmount(() => {
       <span class="transcript-review-status">{{
         t(`transcript.${suggestion.status}`)
       }}</span>
-      <div class="transcript-diff">
-        <div>
-          <small>{{ t("transcript.before") }}</small><del>{{
-            suggestion.before
-          }}</del>
-        </div>
-        <div>
-          <small>{{ t("transcript.after") }}</small><ins>{{
-            suggestion.after
-          }}</ins>
-        </div>
-      </div>
+      <ReviewTextDiff
+        variant="transcript"
+        :before="suggestion.before"
+        :after="suggestion.after"
+        :description-id="
+          suggestion.status === 'pending' &&
+          suggestion.source.type === 'provider'
+            ? `review-replace-${index}`
+            : undefined
+        "
+      />
       <p>
         <strong>{{ t("transcript.why") }}</strong> ·
         {{
@@ -545,6 +572,11 @@ onBeforeUnmount(() => {
           v-if="suggestion.status === 'pending'"
           class="editor-button primary"
           :disabled="busy || !!uncertainAcceptance"
+          :aria-describedby="
+            suggestion.source.type === 'provider'
+              ? `review-replace-${index}`
+              : undefined
+          "
           @click="accept(suggestion)"
         >
           {{ t("transcript.accept") }}</button
@@ -622,6 +654,25 @@ onBeforeUnmount(() => {
       >
         {{ t("transcript.grantConsent") }}
       </button>
+      <template v-if="selectedSegmentId && selectedSegmentTime">
+        <p id="review-selected-scope" class="editor-note">
+          {{
+            t("transcript.languageSelectionScope", {
+              time: selectedSegmentTime,
+            })
+          }}
+        </p>
+        <button
+          class="editor-button"
+          :disabled="
+            busy || !!uncertainAcceptance || projectBusy || !provider.available
+          "
+          aria-describedby="review-selected-scope"
+          @click="run('language', 'selected')"
+        >
+          {{ t("transcript.reviewSelected") }}
+        </button>
+      </template>
       <button
         class="editor-button"
         :disabled="

@@ -26,6 +26,7 @@ import {
   isRunOutdated,
 } from "@openfilm/core";
 import { safeProjectCachePath, checkAbort, hashFile } from "@openfilm/media";
+import { RENDERER_VERSION } from "@openfilm/render";
 import type { OpenFilmApplication } from "./index.js";
 import type { VisualQaReport } from "./visual-qa.js";
 import { savedScriptProjectIdentity } from "./scene-script-review.js";
@@ -596,7 +597,7 @@ export class PipelineService {
           dimensions: this.app.project.settings,
           assetContentHashes,
           fontFamily,
-          rendererVersion: "1.0.0",
+          rendererVersion: RENDERER_VERSION,
         };
       }
 

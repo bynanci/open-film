@@ -1793,11 +1793,12 @@ async function openProject(path: string) {
   });
   if (opened) await focusWorkspaceMain();
 }
-async function beginImport(folder: string) {
+async function beginImport(folder: string, deferPreviews = false) {
   if (relinkBusy.value || !folder.trim()) return;
   await run("startingImport", async () => {
     const { jobId } = await post<{ jobId: string }>("/import", {
       folder: folder.trim(),
+      ...(deferPreviews ? { deferPreviews } : {}),
     });
     await importStarted(jobId);
   });
@@ -1810,14 +1811,14 @@ async function importStarted(jobId: string) {
   importOpen.value = false;
   notice.value = message("feedback.importStarted");
 }
-async function importFiles(paths: string[]) {
+async function importFiles(paths: string[], deferPreviews = false) {
   if (relinkBusy.value || !paths.length) return;
   await run("startingImport", async () => {
-    const { jobId } = await api.importFiles(paths);
+    const { jobId } = await api.importFiles(paths, deferPreviews);
     await importStarted(jobId);
   });
 }
-async function uploadFiles(files: File[]) {
+async function uploadFiles(files: File[], deferPreviews = false) {
   if (busy.value || relinkBusy.value || !files.length) return;
   uploadController = new AbortController();
   uploading.value = true;
@@ -1830,6 +1831,7 @@ async function uploadFiles(files: File[]) {
   await run("uploadingFiles", async () => {
     try {
       const { jobId } = await api.uploadFiles(files, {
+        deferPreviews,
         signal: uploadController!.signal,
         onProgress: (progress) => {
           uploadProgress.value = progress;
@@ -5916,6 +5918,7 @@ onUnmounted(() => {
             @playback="toggleRenderedPlayback"
             @import-assets="importOpen = true"
             @activity="refreshJobs"
+            @preview-reload="proxyStorageChanged"
             @recover-analysis="recoverAnalysis"
             @caption-track="changeOutputCaptionTrack"
             @timebase-change="changeCutDeskTimebase"

@@ -2,6 +2,22 @@
 
 Changes use release versions; the project schema has its own version.
 
+## Unreleased
+
+- Keep the last Library page when returning from Edit. Load optional inspectors
+  on demand and update the playhead readout without redrawing every clip.
+- Jump to unresolved Storytelling beats, download the remaining shot list and
+  see the selected source range on narrow screens.
+- Start cutting compatible SDR H.264 files before preparing previews. Prepare
+  only the footage in the selected clip or the visible Library page.
+- Render the primary JPEG once, including for Ultra HDR photos with a second
+  gain-map image. Preview uses the SDR image.
+- Read the extracted PCM directly for local Whisper recognition. Review full
+  transcript replacements before accepting provider suggestions.
+- Rebuild audio previews on the first attempt after Undo and Redo. At normal
+  speed, keep transients aligned to the original samples. Re-exporting an
+  older project may produce different audio.
+
 ## 1.0.0 — Sample-Accurate Audio, User Pins & Professional Cut Desk
 
 - Integrated sample-accurate J/L audio policy with verified canonical audio duration

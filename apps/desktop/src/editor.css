@@ -2295,6 +2295,14 @@
   outline-offset: -2px;
 }
 
+/* Only the workspace uses this measurement. Inheriting every height change
+   into the clip rail and inspector forces thousands of style recalculations.
+   The universal syntax preserves the responsive var() fallback before mount. */
+@property --editor-workspace-height {
+  syntax: "*";
+  inherits: false;
+}
+
 @media (min-width: 901px) {
   .timeline-editor.timeline-editor-contained .editor-workspace {
     height: max(

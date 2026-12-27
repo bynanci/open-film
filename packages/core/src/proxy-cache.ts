@@ -99,6 +99,12 @@ export interface ProxyCacheHealth {
   hasNext: boolean;
 }
 
+/** One editing source. An inventory scan and cleanup policy are unnecessary. */
+export type ProxySourceState = Omit<
+  ProxyCacheHealth["entries"][number],
+  "protected" | "name"
+>;
+
 export interface ProxyCleanupPreview {
   version: 1;
   projectId: string;

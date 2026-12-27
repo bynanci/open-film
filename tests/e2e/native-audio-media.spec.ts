@@ -148,7 +148,8 @@ test("native source playback and actual timeline thumbnails decode without relax
     await audio.evaluate((node) => (node as HTMLAudioElement).duration),
   ).toBeCloseTo(4, 1);
   const thumbnail = page.locator(".editor-clip img");
-  await thumbnail.scrollIntoViewIfNeeded();
+  await page.locator(".editor-clip").scrollIntoViewIfNeeded();
+  await expect(thumbnail).toBeAttached();
   expect(await thumbnail.getAttribute("src")).toContain(`${prefix}/thumbnail/`);
   await expect
     .poll(() =>

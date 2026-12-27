@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   applySilenceCutProposal,
@@ -17,6 +17,7 @@ import {
 } from "@openfilm/core";
 import { hashFile, inspectCanonicalAudio, runProcess } from "@openfilm/media";
 import { applyTimelineCommand } from "@openfilm/solver";
+import { audioTempoFilters } from "../src/audio-filters.js";
 import {
   FFmpegRenderer,
   audioSourceAssetIds,
@@ -128,6 +129,91 @@ async function wav(
 }
 
 describe("shared audio graph", () => {
+  it("omits unity tempo at graph precision and retains real stretch factors", () => {
+    expect(audioTempoFilters(1)).toEqual([]);
+    expect(audioTempoFilters(1 + Number.EPSILON)).toEqual([]);
+    expect(audioTempoFilters(1.00000001)).toEqual(["atempo=1.00000001"]);
+    expect(audioTempoFilters(0.25)).toEqual(["atempo=0.5", "atempo=0.5"]);
+    expect(audioTempoFilters(3)).toEqual(["atempo=2", "atempo=1.5"]);
+  });
+  it.each(["plain", "envelope", "mapped"] as const)(
+    "keeps both channels on the exact original 1x samples across a hard cut (%s)",
+    async (mode) => {
+      const dir = await root();
+      // Keep [6000, 30000) and [54000, 78000). Include impulses on both
+      // sides of the cuts so a one-sample shift or inclusive trim is visible.
+      const pulses = [
+        5999, 6000, 7337, 12841, 20922, 29999, 30000, 53999, 54000, 63874,
+        74311, 77999, 78000,
+      ];
+      const source = await toneSource(dir, "pulses", 0, 2, 48000, 2, pulses);
+      const stereo = join(dir, "stereo.wav");
+      await runProcess("ffmpeg", [
+        "-v",
+        "error",
+        "-i",
+        fileURLToPath(source.uri),
+        "-af",
+        "adelay=0S|1S,atrim=end_sample=96000",
+        "-c:a",
+        "pcm_s24le",
+        stereo,
+      ]);
+      const asset = {
+        ...source,
+        uri: pathToFileURL(stereo).href,
+        contentHash: await hashFile(stereo),
+      };
+      const original: Clip = {
+        ...clip("voice", asset.id, 0, 2),
+        audioAutomation: {
+          version: 1,
+          role: "dialogue",
+          points: [
+            { time: 0, gain: 0.5 },
+            { time: mode === "mapped" ? 2 : 0.5, gain: 1 },
+          ],
+        },
+      };
+      const clips = [0.125, 1.125].map((sourceIn, i): Clip => ({
+        ...clip(`part-${i}`, asset.id, i * 0.5, 0.5),
+        sourceIn,
+        sourceOut: sourceIn + 0.5,
+        ...(i ? { transform: { speed: 1 } } : {}),
+        ...(mode === "plain"
+          ? {}
+          : {
+              audioAutomation:
+                mode === "mapped"
+                  ? mapAudioAutomationForClipWindow(original, sourceIn, 0.5)
+                  : original.audioAutomation,
+            }),
+      }));
+      const composition: Composition = {
+        id: "cut",
+        storyId: "s",
+        duration: 1,
+        tracks: [{ id: "audio", type: "audio", clips }],
+      };
+      const { samples } = await wav(join(dir, `cut-${mode}.wav`), composition, [
+        asset,
+      ]);
+      expect(samples).toHaveLength(48000 * 2);
+      const positions = [0, 1].map((channel) => {
+        const audible: number[] = [];
+        for (let i = 0; i < 48000; i++)
+          if (Math.abs(samples[i * 2 + channel]!) > 1e-5) audible.push(i);
+        return audible;
+      });
+      // The right channel is delayed one sample before trimming, so its
+      // first sample at each edit comes from just outside the left window.
+      expect(positions).toEqual([
+        [0, 1337, 6841, 14922, 23999, 24000, 33874, 44311, 47999],
+        [0, 1, 1338, 6842, 14923, 24000, 24001, 33875, 44312],
+      ]);
+    },
+  );
+
   it("keeps every canonical 1x pulse phase within one sample of one common impulse baseline", async () => {
     const dir = await root(),
       positions = [9600, 28800, 48000, 54000, 102000, 124800, 177600],
@@ -234,9 +320,7 @@ describe("shared audio graph", () => {
     expect(
       text.match(/aresample=48000:async=1:min_hard_comp=0:first_pts=0/g),
     ).toHaveLength(1);
-    // The legacy occurrence retains its exact processor domain; canonical 1x
-    // does not run phase-changing time stretch.
-    expect(text.match(/atempo=1/g)).toHaveLength(1);
+    expect(text).not.toContain("atempo=");
     expect(text.match(/afade=t=in/g)).toHaveLength(1);
     expect(text).toContain("atrim=start_sample=0:end_sample=480000");
     expect(text).toContain("[0:a:0]aresample");
@@ -244,35 +328,46 @@ describe("shared audio graph", () => {
     expect(text).toContain("adelay=288000S:all=1");
     expect(graph.labels).toHaveLength(5);
   });
-  it("keeps unversioned processing and manifests with compensated mix lookahead", async () => {
-    const dir = await root(),
-      asset = await toneSource(dir, "legacy", 440, 3),
-      composition = comp(clip("p", asset.id, 0.017, 2));
-    const path = join(dir, "legacy-output.wav"),
-      actual = await wav(path, composition, [asset]);
-    const reference = join(dir, "reference.wav");
-    await runProcess("ffmpeg", [
-      "-v",
-      "error",
-      "-i",
-      fileURLToPath(asset.uri),
-      "-af",
-      "atrim=start=0:end=2,asetpts=PTS-STARTPTS,atempo=1,volume=1,apad,atrim=duration=2,adelay=17:all=1,amix=inputs=1:duration=longest:normalize=0,alimiter=limit=0.95:latency=1,apad,atrim=duration=12",
-      "-c:a",
-      "pcm_s24le",
-      "-ar",
-      "48000",
-      "-ac",
-      "2",
-      reference,
-    ]);
-    expect(actual.samples).toEqual(
-      (await decodePolicyAudio(reference)).samples,
-    );
-    expect(
-      JSON.parse(await readFile(`${path}.manifest.json`, "utf8")),
-    ).not.toHaveProperty("audioPolicy");
-  });
+  it.each([
+    [48000, 2, 1, ""],
+    [44100, 1, 1, ""],
+    [44100, 1, 0.5, "atempo=0.5,"],
+    [48000, 2, 2, "atempo=2,"],
+  ] as const)(
+    "matches an independent legacy mix at %i Hz with %i channels and speed %s",
+    async (sampleRate, channels, speed, tempo) => {
+      const dir = await root(),
+        asset = await toneSource(dir, "legacy", 440, 3, sampleRate, channels),
+        duration = 2 / speed,
+        composition = comp({
+          ...clip("p", asset.id, 0.017, duration),
+          sourceOut: 2,
+          ...(speed === 1 ? {} : { transform: { speed } }),
+        });
+      const path = join(dir, `legacy-${sampleRate}-${speed}.wav`),
+        actual = await wav(path, composition, [asset]);
+      const reference = join(dir, "reference.wav");
+      await runProcess("ffmpeg", [
+        "-v",
+        "error",
+        "-i",
+        fileURLToPath(asset.uri),
+        "-af",
+        `atrim=start=0:end=2,asetpts=PTS-STARTPTS,${tempo}volume=1,apad,atrim=duration=${duration},adelay=17:all=1,amix=inputs=1:duration=longest:normalize=0,alimiter=limit=0.95:latency=1,apad,atrim=duration=12`,
+        "-c:a",
+        "pcm_s24le",
+        "-ar",
+        "48000",
+        "-ac",
+        "2",
+        reference,
+      ]);
+      expect(actual.sha256).toBe((await decodePolicyAudio(reference)).sha256);
+      expect(
+        JSON.parse(await readFile(`${path}.manifest.json`, "utf8")),
+      ).not.toHaveProperty("audioPolicy");
+    },
+  );
   it("replaces only the named primary windows before stem selection with no double gain", async () => {
     const dir = await root(),
       primary = await toneSource(dir, "primary", 440),

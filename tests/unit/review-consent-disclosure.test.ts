@@ -1,3 +1,4 @@
+import { reviewTextDiffPanel } from "./helpers/review-text-diff";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { transform } from "esbuild";
@@ -111,7 +112,7 @@ describe("remote review consent disclosure", () => {
     ["zh-TW", zh],
     ["ja-JP", ja],
   ] as const)(
-    "shows every declared kind before consent in %s",
+    "shows declared data before consent and warns about pending whole-segment changes in %s",
     async (locale, messages) => {
       const descriptor = {
         id: "extra-kind-remote",
@@ -122,9 +123,33 @@ describe("remote review consent disclosure", () => {
       };
       let available = false;
       const api = {
-        reviewSuggestions: vi.fn(async () => ({
-          suggestions: [],
-          total: 0,
+        reviewSuggestions: vi.fn(async (_asset: string, status: string) => ({
+          suggestions: [
+            {
+              id: "short",
+              source: { type: "provider" },
+              status: "pending",
+              before: "Record the intro today",
+              after: "intro",
+              reason: "Spelling",
+            },
+            {
+              id: "reviewed",
+              source: { type: "provider" },
+              status: "stale",
+              before: "Hello",
+              after: "Hello!",
+              reason: "Punctuation",
+            },
+            {
+              id: "glossary",
+              source: { type: "glossary" },
+              status: "pending",
+              before: "Lens",
+              after: "lens",
+            },
+          ].filter((row) => row.status === status),
+          total: status === "pending" ? 2 : 1,
           offset: 0,
           limit: 100,
         })),
@@ -150,6 +175,7 @@ describe("remote review consent disclosure", () => {
       const panel = scope.run(() =>
         factory({
           ...vue,
+          ReviewTextDiff: reviewTextDiffPanel(i18n.global.t),
           onBeforeUnmount: () => {},
           onMounted: () => {},
           useI18n: () => ({ t: i18n.global.t }),
@@ -175,6 +201,16 @@ describe("remote review consent disclosure", () => {
       const html = await renderToString(
         vue.createSSRApp({ setup: () => panel, render }),
       );
+      expect(html.split(messages.transcript.wholeSegment)).toHaveLength(2);
+      expect(html).toContain('id="review-replace-0"');
+      expect(html).toContain("<del");
+      expect(html).toContain('data-testid="review-shorter"');
+      expect(html).toContain(
+        i18n.global.t("transcript.shorterSuggestion", { count: 17 }),
+      );
+      expect(html).toContain('aria-describedby="review-replace-0"');
+      expect(html).not.toContain("review-replace-1");
+      expect(html).not.toContain("review-replace-2");
       expect(html).toContain(descriptor.endpoint);
       expect(html).toContain(messages.transcript.providerDataKinds);
       for (const kind of PROVIDER_DATA_KINDS)
