@@ -1,5 +1,19 @@
 # Reproducible render QA (D7A)
 
+## 2026-12-27 — Noto download recovery
+
+The Windows job `161064522501` for [PR #181](https://github.com/bynanci/open-film/pull/181)
+exhausted five attempts with HTTP 503 while fetching Noto Serif CJK TC Regular.
+After three transient failures at the original raw URL, the final two attempts
+now use GitHub’s Contents API for the same Noto path and commit. This keeps one
+set of pins and the existing backoff. The API request is anonymous, rejects
+redirects and requires the raw GitHub media type. The original byte ceilings
+and SHA-256 checks still apply to every file, including the OFL.
+
+A Linux staging check simulated three HTTP 503 responses per raw URL and
+retrieved all four fonts and the license from the live API. All five digests
+matched. The Windows job still needs a hosted rerun.
+
 ## 2026-11-08 — back off repeated pinned-tool service failures
 
 The post-merge Windows Recovery run for main

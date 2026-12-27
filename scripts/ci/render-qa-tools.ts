@@ -90,6 +90,26 @@ export function verifyPinnedBytes(
     throw new Error("Render QA download hash mismatch");
 }
 const maxDownloadAttempts = 5;
+const githubRawMediaType = "application/vnd.github.raw+json";
+
+// Construct the alternate endpoint only from reviewed Noto pins. It is
+// neither a caller-supplied URL nor an allowed redirect destination.
+function notoContentsUrl(input: string, sha256: string, maxBytes: number) {
+  const { sourceCommit, faces, license } = pins.fonts;
+  const face = Object.values(faces).find((entry) => entry.sha256 === sha256);
+  const path = face?.sourcePath ?? "LICENSE";
+  if (
+    (!face && (sha256 !== license.sha256 || input !== license.url)) ||
+    maxBytes !== (face ? 32 * 1024 ** 2 : 64 * 1024) ||
+    input !==
+      `https://raw.githubusercontent.com/notofonts/noto-cjk/${sourceCommit}/${path}`
+  )
+    return;
+  return new URL(
+    `https://api.github.com/repos/notofonts/noto-cjk/contents/${path}?ref=${sourceCommit}`,
+  );
+}
+
 function isTransientDownloadError(error: unknown): boolean {
   return (
     error instanceof TypeError ||
@@ -140,14 +160,22 @@ export async function downloadPinnedBytes(
   maxBytes: number,
 ): Promise<Buffer> {
   let url = trustedUrl(input);
+  const alternate = notoContentsUrl(input, sha256, maxBytes);
   for (let redirects = 0; redirects <= 3; redirects++) {
     let redirected = false;
     for (let attempt = 0; attempt < maxDownloadAttempts; attempt++) {
+      // Only transient failures reach the last two attempts on this hop.
+      // Keep the same five-request budget and all existing backoff delays.
+      const contents =
+        redirects === 0 && attempt >= maxDownloadAttempts - 2
+          ? alternate
+          : undefined;
       let response: Response;
       try {
-        response = await fetch(url, {
-          headers:
-            url.hostname === "api.github.com"
+        response = await fetch(contents ?? url, {
+          headers: contents
+            ? { accept: githubRawMediaType }
+            : url.hostname === "api.github.com"
               ? { accept: "application/octet-stream" }
               : undefined,
           redirect: "manual",
@@ -165,6 +193,7 @@ export async function downloadPinnedBytes(
       if ([301, 302, 303, 307, 308].includes(response.status)) {
         const location = response.headers.get("location");
         await response.body?.cancel();
+        if (contents) throw new Error("Unexpected Noto contents redirect");
         if (!location)
           throw new Error("Render QA download redirect has no location");
         url = trustedUrl(new URL(location, url).href);
@@ -197,6 +226,17 @@ export async function downloadPinnedBytes(
           continue;
         }
         throw new Error(`Render QA download failed (HTTP ${response.status})`);
+      }
+      if (
+        contents &&
+        response.headers
+          .get("content-type")
+          ?.split(";")[0]
+          ?.trim()
+          .toLowerCase() !== githubRawMediaType
+      ) {
+        await response.body?.cancel();
+        throw new Error("Unexpected Noto contents media type");
       }
       if (!response.body)
         throw new Error(

@@ -586,7 +586,15 @@ for (const direction of ["backward", "forward"] as const) {
     await seekSourceMiddle(page);
     const original = (await state(request)).composition;
     await page
-      .getByRole("button", { name: `Shuttle source ${direction}`, exact: true })
+      .getByRole("button", {
+        name: uiText(
+          "en-US",
+          direction === "backward"
+            ? "precision.shuttleBack"
+            : "precision.shuttleForward",
+        ),
+        exact: true,
+      })
       .click();
     await expect(
       page.getByText(`Source speed ${direction === "backward" ? "-1" : "1"}×`, {
