@@ -69,6 +69,27 @@ class AddonTests(unittest.TestCase):
                 tool.touch()
                 self.assertEqual(m.dumpbin(), tool)
 
+    def test_only_vswhere_receives_visual_studio_setup_discovery_variables(self):
+        with patch.dict(os.environ, {
+            "ProgramData": str(self.root),
+            "ALLUSERSPROFILE": str(self.root),
+            "CommonProgramFiles(x86)": str(self.root / "Common"),
+            "NODE_OPTIONS": "--inspect",
+            "GITHUB_TOKEN": "not-a-token",
+            "UserProfile": str(self.root / "Users"),
+        }):
+            for program in ("vswhere.exe", "node.exe", "dumpbin.exe"):
+                with self.subTest(program=program), patch.object(
+                    subprocess, "run", return_value=subprocess.CompletedProcess([], 0, b"result", b"")
+                ) as run:
+                    self.assertEqual(m.execute([self.root / program], self.root), "result")
+                    env = {k.upper(): v for k, v in run.call_args.kwargs["env"].items()}
+                    self.assertFalse({"NODE_OPTIONS", "GITHUB_TOKEN", "USERPROFILE"}.intersection(env))
+                    for key in ("PROGRAMDATA", "ALLUSERSPROFILE", "COMMONPROGRAMFILES(X86)"):
+                        self.assertEqual(key in env, program == "vswhere.exe")
+                    if program == "vswhere.exe":
+                        self.assertEqual(env["PROGRAMDATA"], str(self.root))
+
     def test_installed_package_is_resolved_without_executing_loader_or_binary(self):
         node = shutil.which("node")
         self.assertIsNotNone(node)

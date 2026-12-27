@@ -138,7 +138,9 @@ platform's supported WebView2 installation process on the test machine.
 On a Windows runner with the frozen dependencies installed, run
 `python -I -B scripts/native/verify-windows-addons.py --output native-addons.json`.
 The helper uses Visual Studio Installer's vswhere to select the installed
-MSVC dumpbin. It verifies the reviewed Koffi and resvg addon bytes, PE
+MSVC dumpbin. Only vswhere receives the setup discovery variables, including
+`ProgramData`. The other tools keep the narrower environment. The helper
+verifies the reviewed Koffi and resvg addon bytes, PE
 architecture, regular imports and delay imports without loading either addon.
 The output retains the actual dumpbin observations. It grants no installer
 or distribution approval.

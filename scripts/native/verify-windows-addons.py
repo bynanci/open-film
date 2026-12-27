@@ -47,14 +47,22 @@ def require(ok, message):
 
 
 def execute(command, cwd):
-    env = {k: v for k, v in os.environ.items() if k.upper() in {
-        "SYSTEMROOT", "WINDIR", "PATH", "TEMP", "TMP", "PROGRAMFILES", "PROGRAMFILES(X86)",
-    }}
+    allowed = {"SYSTEMROOT", "WINDIR", "PATH", "TEMP", "TMP", "PROGRAMFILES", "PROGRAMFILES(X86)"}
+    program = Path(command[0]).name.casefold()
+    if program == "vswhere.exe":
+        # The setup API discovers installed VS instances under ProgramData.
+        # Do not forward the full runner environment or developer CLI overrides.
+        allowed.update({"PROGRAMDATA", "ALLUSERSPROFILE", "PROGRAMW6432",
+                        "COMMONPROGRAMFILES", "COMMONPROGRAMFILES(X86)", "COMMONPROGRAMW6432"})
+    env = {k: v for k, v in os.environ.items() if k.upper() in allowed}
     env["VSLANG"] = "1033"
     run = subprocess.run(command, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                          capture_output=True, timeout=60, check=True)
-    require(not run.stderr.strip() and 0 < len(run.stdout) <= linkage.LIMIT, "missing or unexpected tool output")
-    return run.stdout.decode("utf-8-sig").strip()
+    require(not run.stderr.strip(), f"{program}: unexpected tool output on stderr")
+    require(0 < len(run.stdout) <= linkage.LIMIT, f"{program}: missing or oversized tool output")
+    result = run.stdout.decode("utf-8-sig").strip()
+    require(result, f"{program}: empty tool output")
+    return result
 
 
 def dumpbin():

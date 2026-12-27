@@ -4,7 +4,14 @@ on:
     inputs:
       platform:
         type: choice
-        options: [ubuntu-24.04, windows-2022, windows-2025, macos-15-intel, macos-26-intel, macos-15, macos-26]
+        options:
+          - ubuntu-24.04
+          - windows-2022
+          - windows-2025
+          - macos-15-intel
+          - macos-26-intel
+          - macos-15
+          - macos-26
         required: true
       runtime_run_id:
         description: Source workflow run containing the reviewed runtime artifact

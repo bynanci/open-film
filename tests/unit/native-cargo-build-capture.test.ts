@@ -252,8 +252,15 @@ for (const workflow of ["runtime-stage", "installer"] as const) {
       `.github/workflows/native-${workflow}.yml`,
       "utf8",
     );
-    const options = workflowFile.match(/^ +options: \[([^\]]+)\]$/mu)?.[1];
-    expect(options?.split(", ")).toEqual(choices.map(([label]) => label));
+    expect(workflowFile).toContain(
+      [
+        "      platform:",
+        "        type: choice",
+        "        options:",
+        ...choices.map(([label]) => `          - ${label}`),
+        "        required: true",
+      ].join("\n"),
+    );
     expect(workflowFile).toContain(`runner ${workflow} "$NATIVE_RUNNER_LABEL"`);
   });
   it.each(choices)(
