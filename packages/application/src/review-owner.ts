@@ -145,21 +145,41 @@ function prepareScope() {
   if (scope || !needsBootQuery()) return;
   if (pending) return pending;
   const controller = new AbortController();
-  const ready = new Promise<string>((resolve, reject) => {
-    const { file, args, options } = bootQuery();
-    execFile(
-      file,
-      args,
-      { ...options, signal: controller.signal },
-      (error, output) => {
-        if (error) reject(error);
-        else resolve(output);
-      },
-    );
-  })
+  const query = () =>
+    new Promise<string>((resolve, reject) => {
+      const { file, args, options } = bootQuery();
+      execFile(
+        file,
+        args,
+        { ...options, signal: controller.signal },
+        (error, output) => {
+          if (error) reject(error);
+          else resolve(output);
+        },
+      );
+    });
+  let retried = false;
+  const ready = query()
+    .catch((error: unknown) => {
+      // A cold CIM startup can exhaust the first five seconds. Spend the one
+      // retry before the first reservation, while other processes can still
+      // recognise its host. Never use a killed process's partial output.
+      if (
+        platform() !== "win32" ||
+        controller.signal.aborted ||
+        pending?.controller !== controller ||
+        !(error instanceof Error) ||
+        !("killed" in error && error.killed === true) ||
+        ("code" in error && error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER")
+      )
+        throw error;
+      retried = true;
+      return query();
+    })
     .then(processScope, unverifiedScope)
     .then((result) => {
       if (pending?.controller !== controller) return;
+      if (retried) scopeRetryAvailable = false;
       scope = result;
       pending = undefined;
     });

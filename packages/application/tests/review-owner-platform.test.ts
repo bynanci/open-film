@@ -167,6 +167,90 @@ it("supersedes an unfinished warm-up for synchronous callers without overwriting
   expect(evidence.queries).toBe(1);
 });
 
+it("retries a killed cold Windows query before a child reserves its first job", async () => {
+  const owners = await loadOwnerModule();
+  const ready = owners.prepareReviewOwners();
+  const timedOut = Object.assign(new Error("timeout"), { killed: true });
+  evidence.attempts[0]!.finish(timedOut, "");
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(evidence.attempts).toHaveLength(2);
+  expect(owners.prepareReviewOwners()).toBe(ready);
+  const retry = evidence.attempts[1]!;
+  expect(retry.options.timeout).toBe(5000);
+  retry.finish(null, evidence.output);
+  await ready;
+  const child = owners.createReviewOwner();
+  expect(evidence.queries).toBe(0);
+  const peer = await loadOwnerModule();
+  expect(peer.reviewOwnerState(child)).toBe("alive");
+  expect(peer.ownsReviewOwner(child)).toBe(false);
+});
+
+it("stays unknown after two killed queries and never probes an unverified PID", async () => {
+  const owners = await loadOwnerModule();
+  const ready = owners.prepareReviewOwners();
+  const timedOut = Object.assign(new Error("timeout"), { killed: true });
+  for (const index of [0, 1]) {
+    evidence.attempts[index]!.finish(timedOut, "");
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+  await ready;
+  const probe = vi.spyOn(process, "kill");
+  const local = owners.createReviewOwner();
+  expect(owners.ownsReviewOwner(local)).toBe(true);
+  expect(owners.reviewOwnerState({ ...local, pid: process.pid + 1 })).toBe(
+    "unknown",
+  );
+  expect(evidence.attempts).toHaveLength(2);
+  expect(evidence.queries).toBe(0);
+  expect(probe).not.toHaveBeenCalled();
+});
+
+it("does not spend the retry on a cancelled warm-up", async () => {
+  const owners = await loadOwnerModule();
+  const release = owners.warmReviewOwners();
+  release();
+  evidence.attempts[0]!.finish(
+    Object.assign(new Error("abort"), { killed: true }),
+    "",
+  );
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(evidence.attempts).toHaveLength(1);
+  const ready = owners.prepareReviewOwners();
+  evidence.attempts[1]!.finish(
+    Object.assign(new Error("timeout"), { killed: true }),
+    "",
+  );
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(evidence.attempts).toHaveLength(3);
+  evidence.attempts[2]!.finish(null, evidence.output);
+  await ready;
+  expect(evidence.queries).toBe(0);
+});
+
+it("discards a late retry when the last idle server closes", async () => {
+  const owners = await loadOwnerModule();
+  const release = owners.warmReviewOwners();
+  evidence.attempts[0]!.finish(
+    Object.assign(new Error("timeout"), { killed: true }),
+    "",
+  );
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  const retry = evidence.attempts[1]!;
+  release();
+  expect(retry.options.signal.aborted).toBe(true);
+  const opening = owners.prepareReviewOwners();
+  retry.finish(null, evidence.output);
+  evidence.attempts[2]!.finish(new Error("unavailable"), "");
+  await opening;
+  const unverified = owners.createReviewOwner();
+  const verified = await loadOwnerModule();
+  const reference = verified.createReviewOwner();
+  expect(unverified.host).not.toBe(reference.host);
+  expect(owners.reviewOwnerState(reference)).toBe("alive");
+  expect(owners.ownsReviewOwner(unverified)).toBe(true);
+});
+
 it.each(["spawn", "timeout", "malformed"])(
   "keeps the cold retry and local tokens after asynchronous %s failure",
   async (failure) => {
