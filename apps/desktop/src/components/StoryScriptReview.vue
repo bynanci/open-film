@@ -52,6 +52,9 @@ type Acceptance = {
 };
 const field = ref<ScriptReviewField>("narration");
 const uncertainAcceptance = shallowRef<Acceptance>();
+// Persist the receipt before sending, but only ask for recovery after a lost
+// reply. A restored receipt or a retry keeps its existing recovery controls.
+const firstSubmission = shallowRef<Acceptance>();
 try {
   const raw = localStorage.getItem(acceptanceKey);
   const value = raw ? (JSON.parse(raw) as Acceptance) : undefined;
@@ -324,9 +327,14 @@ async function accept(suggestion: SceneScriptReviewSuggestion) {
         requestId: crypto.randomUUID(),
       },
     };
+    firstSubmission.value = value;
     uncertainAcceptance.value = value;
     retainAcceptance();
-    return transmitAcceptance(value, current);
+    try {
+      return await transmitAcceptance(value, current);
+    } finally {
+      firstSubmission.value = undefined;
+    }
   });
 }
 async function retryAcceptance() {
@@ -520,7 +528,7 @@ onBeforeUnmount(() => {
       </template>
     </div>
     <div
-      v-if="uncertainAcceptance"
+      v-if="uncertainAcceptance && uncertainAcceptance !== firstSubmission"
       class="script-review-recovery"
       role="status"
       data-testid="script-review-pending"
@@ -641,9 +649,16 @@ onBeforeUnmount(() => {
           :disabled="blocked || loading"
           data-testid="script-review-accept"
           :aria-describedby="`script-replace-${index}`"
+          :aria-busy="firstSubmission?.suggestionId === suggestion.id"
           @click="accept(suggestion)"
         >
-          {{ t("transcript.accept") }}
+          {{
+            t(
+              firstSubmission?.suggestionId === suggestion.id
+                ? "transcript.saving"
+                : "transcript.accept",
+            )
+          }}
         </button>
         <button
           v-if="

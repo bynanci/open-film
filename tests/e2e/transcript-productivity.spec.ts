@@ -2430,6 +2430,12 @@ test("delayed suggestion acceptance guards typing and waits before changing mode
         .not.toBeUndefined();
       expect(failed, `${action}: acceptance transport`).toBeUndefined();
       expect(committed?.ok, JSON.stringify(committed)).toBe(true);
+      expect(await page.getByTestId("review-acceptance-recovery").count()).toBe(
+        0,
+      );
+      await expect(
+        suggestion.locator('button[aria-busy="true"]'),
+      ).toBeDisabled();
       await expect(field(page)).toBeDisabled();
       await expect(page.getByTestId("transcript-source-picker")).toBeDisabled();
       await expect(button(page, "hideTools")).toBeDisabled();
