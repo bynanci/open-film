@@ -82,6 +82,8 @@ export default {
     discardDraftConfirm:
       "このローカル下書きを破棄して保存済みの文字起こしを読み込みますか？",
     downloadDraft: "ローカル下書きをダウンロード",
+    wholeSegment:
+      "承認すると区間全体の文字起こしが置き換わります。提案に抜けがないか確認してください。",
     glossaryReason: "有効な用語集の表記と一致します。",
     glossary: "用語集",
     suggestions: "提案",

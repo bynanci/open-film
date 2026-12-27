@@ -82,6 +82,8 @@ export default {
     discardDraftConfirm:
       "Discard this local draft and load the saved transcript?",
     downloadDraft: "Download local draft",
+    wholeSegment:
+      "Accept replaces the entire segment. Check the suggested text for missing words.",
     glossaryReason: "Matches your enabled glossary terms.",
     glossary: "Glossary",
     suggestions: "Suggestions",

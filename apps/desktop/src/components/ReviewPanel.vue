@@ -506,7 +506,7 @@ onBeforeUnmount(() => {
       {{ t("transcript.noSuggestions") }}
     </p>
     <article
-      v-for="suggestion in data.suggestions"
+      v-for="(suggestion, index) in data.suggestions"
       :key="suggestion.id"
       class="transcript-suggestion"
       data-testid="review-suggestion"
@@ -528,6 +528,16 @@ onBeforeUnmount(() => {
           }}</ins>
         </div>
       </div>
+      <p
+        v-if="
+          suggestion.status === 'pending' &&
+          suggestion.source.type === 'provider'
+        "
+        :id="`review-replace-${index}`"
+        class="editor-note"
+      >
+        {{ t("transcript.wholeSegment") }}
+      </p>
       <p>
         <strong>{{ t("transcript.why") }}</strong> ·
         {{
@@ -545,6 +555,11 @@ onBeforeUnmount(() => {
           v-if="suggestion.status === 'pending'"
           class="editor-button primary"
           :disabled="busy || !!uncertainAcceptance"
+          :aria-describedby="
+            suggestion.source.type === 'provider'
+              ? `review-replace-${index}`
+              : undefined
+          "
           @click="accept(suggestion)"
         >
           {{ t("transcript.accept") }}</button

@@ -70,6 +70,7 @@ export default {
     draftConflict: "已儲存的逐字稿有更新。本機草稿已保留，不會覆蓋較新版本。",
     discardDraftConfirm: "捨棄此本機草稿並載入已儲存的逐字稿？",
     downloadDraft: "下載本機草稿",
+    wholeSegment: "接受後會取代整段逐字稿。請先核對建議內容是否漏字或漏句。",
     glossaryReason: "符合已啟用的詞彙表。",
     glossary: "詞彙表",
     suggestions: "建議",

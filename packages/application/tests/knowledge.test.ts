@@ -986,6 +986,59 @@ describe("offline terminology, revisions and durable review", () => {
 });
 
 describe("optional provider review, privacy and recoverable batches", () => {
+  it("requests complete replacements and keeps unchanged segments out of review", async () => {
+    const before = "We put the lens in the bax.";
+    const after = "We put the lens in the box.";
+    const unchanged = "The room was quiet.";
+    const { knowledge, editor } = await fixture([before, unchanged]);
+    const prompts: string[] = [];
+    knowledge.registerLanguageProvider(
+      languageProvider(async (prompt) => {
+        prompts.push(prompt);
+        return JSON.stringify({
+          suggestions: [{ segmentId: "segment-0", after, reason: "Spelling" }],
+        });
+      }),
+    );
+
+    const job = await knowledge.languageReview("source");
+    expect(job.status).toBe("completed");
+    expect(prompts).toHaveLength(1);
+    const prompt = prompts[0]!;
+    const instruction = prompt.slice(0, prompt.indexOf("\n"));
+    expect(instruction).toContain('Each "after" replaces the entire segment');
+    expect(instruction).toContain(
+      "complete corrected text, never just the changed words",
+    );
+    expect(instruction).toContain("Keep all unaffected words");
+    expect(instruction).toContain("original language, tense and punctuation");
+    expect(instruction).toContain("Omit unchanged segments");
+    expect(instruction).toContain('return {"suggestions":[]}');
+    expect(payload(prompt)).toEqual({
+      language: "en",
+      segments: [
+        { segmentId: "segment-0", text: before },
+        { segmentId: "segment-1", text: unchanged },
+      ],
+      glossary: [],
+    });
+    const { suggestions } = await knowledge.suggestionsList("source");
+    expect(suggestions).toHaveLength(1);
+    const suggestion = suggestions[0]!;
+    expect(suggestion).toMatchObject({ before, after, status: "pending" });
+    expect((await editor.get("source")).document?.segments[0]?.text).toBe(
+      before,
+    );
+    const accepted = await knowledge.acceptSuggestion(suggestion.id, {
+      baseRevision: suggestion.sourceRevisionId,
+      requestId: "accept-full-text",
+    });
+    expect(accepted.document?.segments.map((segment) => segment.text)).toEqual([
+      after,
+      unchanged,
+    ]);
+  });
+
   it("never sends an oversized accepted provider segment and retains valid completed batches across retry, skip and reopen", async () => {
     const oversized = "x".repeat(60001);
     const context = await fixture([
