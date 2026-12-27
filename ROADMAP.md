@@ -305,13 +305,13 @@ behavior and supported NLE handoffs on actual workstations.
   trust/lifecycle evidence. Synthetic checks and source intake hashes do not
   approve redistribution or replace those observations.
 
-The native manual workflows now select `macos-15-intel` to preserve their
-existing x64 lane after GitHub retired macOS 14. An early dispatch guard checks
-the selected lane against Node and GitHub runner identity; the later reviewed
-runtime/target equality checks still apply. The
-[compatibility validation](docs/validation/native-runner-compat-2026-11-17.md)
-records source readiness only. Reviewed target inputs, actual native execution,
-rights/SBOM, signing/trust and physical workstation gates remain open.
+The manual workflows support Windows Server 2022 and 2025 x64, plus macOS
+15 and 26 on Intel and Apple Silicon. Dispatch validates the selected host
+and architecture before resolving any runtime files. The
+[December intake](docs/runtime-intake-141.md) records Node 26.15.1 and
+native addon byte checks on four targets, including Windows ARM64 for
+inspection only. Reviewed runtime/target equality, rights and SBOM,
+signing, trust and physical workstation gates remain open.
 
 The first native follow-up check on PR #169 exhausted its 30-minute job while
 acquiring Ubuntu package indexes. Native prerequisites had omitted the bounded

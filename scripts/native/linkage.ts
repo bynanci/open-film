@@ -36,6 +36,7 @@ export interface LinkageEvidence {
     path: string;
     sha256: string;
     architecture: string;
+    delayImports?: string[];
     resolved: {
       import: string;
       kind: "system" | "bundled";
@@ -134,6 +135,43 @@ export async function verifyLinkageInputs(
       )
     )
       throw new Error("Native linkage artifact mismatch");
+    if (target.platform === "win32") {
+      const addon =
+        "node_modules/@koromix/koffi-win32-" +
+        target.architecture +
+        "/win32_" +
+        target.architecture +
+        "/koffi.node";
+      const hosts = binary.resolved.filter((item) =>
+        /\.exe$/iu.test(item.import),
+      );
+      if (hosts.length || binary.path === addon) {
+        const host = hosts[0];
+        if (
+          binary.path !== addon ||
+          hosts.length !== 1 ||
+          host?.import.toLowerCase() !== "node.exe" ||
+          host.kind !== "bundled" ||
+          host.path !== "bin/node.exe" ||
+          !Array.isArray(binary.delayImports) ||
+          binary.delayImports.length !== 1 ||
+          binary.delayImports[0] !== host.import ||
+          Object.keys(policy.systemImports).some(
+            (name) => name.toLowerCase() === "node.exe",
+          ) ||
+          evidence.binaries.filter((file) =>
+            /(?:^|\/)node\.exe$/iu.test(file.path),
+          ).length !== 1 ||
+          !files.some(
+            (file) =>
+              file.path === host.path &&
+              file.executable &&
+              file.component === "node",
+          )
+        )
+          throw new Error("Invalid Koffi Node host linkage");
+      }
+    }
     for (const imported of binary.resolved)
       if (
         imported.kind === "bundled"

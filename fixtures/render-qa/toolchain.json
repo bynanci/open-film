@@ -66,9 +66,9 @@
       "packageVersion": "9.1_1",
       "formulaCommit": "cd48aced257a14dcfba6edeace0dad33bd9c8773",
       "formulaSha256": "58f22e8ced109d092d3d30de3d0b76c250845434823effb3d303ba6f78fd6709",
-      "bottleTag": "arm64_sequoia",
-      "url": "https://ghcr.io/v2/homebrew/core/ffmpeg-full/blobs/sha256:48297ed1575aab624a9eea842cbe1b7b9e4c20603059bd92f8b6083a6ef39301",
-      "sha256": "48297ed1575aab624a9eea842cbe1b7b9e4c20603059bd92f8b6083a6ef39301",
+      "bottleTag": "arm64_tahoe",
+      "url": "https://ghcr.io/v2/homebrew/core/ffmpeg-full/blobs/sha256:e07501f16094bc37fa672a178c02183528d16632f168c4ec02c2cf9aa004647d",
+      "sha256": "e07501f16094bc37fa672a178c02183528d16632f168c4ec02c2cf9aa004647d",
       "format": "homebrew-bottle",
       "maxBytes": 134217728,
       "licenseProvenance": "Homebrew fixed ffmpeg-full formula declares GPL-3.0-or-later and enables libzimg; retained bottle GPL/LGPL texts and shared dependencies are CI prerequisites, not runtime redistribution approval."

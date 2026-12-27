@@ -1,0 +1,293 @@
+{
+  "purpose": "Component identity checks on Linux using official Node archives, locked npm downloads and CI media tools. No runtime staged or delivered.",
+  "basis": "SHASUMS256.txt over HTTPS for Node v26.15.1, npm SRI from pnpm-lock, FFmpeg and Noto from fixtures/render-qa/toolchain.json",
+  "host": "linux-x64",
+  "limits": [
+    "No target OS execution, code-signing, license review or dependency/linkage closure",
+    "Intel macOS and Windows ARM64 exclude FFmpeg and font",
+    "The available Intel macOS package has no matching Homebrew FFmpeg bottle in the 9.1_1 formula",
+    "Runtime distribution remains blocked until independent review"
+  ],
+  "results": [
+    {
+      "platform": "win32",
+      "architecture": "x64",
+      "nodeVersion": "26.15.1",
+      "nodeModuleABI": 147,
+      "nodeArchive": "node-v26.15.1-win-x64.zip",
+      "nodeArchiveSha256": "d2547f11d5f9b9d227c73ae32ce7c47ea9acfdf1fe77421268909c5e0c37de1e",
+      "mediaArchiveSha256": "60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba",
+      "files": [
+        {
+          "sha256": "b1ace379282a421fdd144e7b4b6870bec23daba268f8919e3405b307d7c5500e",
+          "licenseSha256": "3beb78cf1cf99561e707dca09955f16a08daa91fa38a4f13860dd04311f75042",
+          "license": "MIT",
+          "version": "26.15.1"
+        },
+        {
+          "name": "@koromix/koffi-win32-x64",
+          "version": "3.5.1",
+          "archiveSRI": "sha512-bQum9wgEKRQKlMSRdbt2AMFO14SJLgOqKiJUdoQLwQXu1Qx9nbj8lAVezayDk68ZbSSI+CyXLQYp0PD2OI06yg==",
+          "platformFile": "package/win32_x64/koffi.node",
+          "sha256": "196305a93e64abcdbf4eec855df93546903c2dc31c511e076e609c9ceb7856e1",
+          "licenseExpression": "MIT"
+        },
+        {
+          "name": "@resvg/resvg-js-win32-x64-msvc",
+          "version": "2.6.2",
+          "archiveSRI": "sha512-ZXtYhtUr5SSaBrUDq7DiyjOFJqBVL/dOBN7N/qmi/pO0IgiWW/f/ue3nbvu9joWE5aAKDoIzy/CxsY0suwGosQ==",
+          "platformFile": "package/resvgjs.win32-x64-msvc.node",
+          "sha256": "a762c7c3d34a0083e50e44a88b6bb95bbc156386ae473e6eb7231c27cb23c04d",
+          "licenseExpression": "MPL-2.0"
+        }
+      ],
+      "oppositeArchitectureRejected": true,
+      "executed": false,
+      "distributionApproved": false,
+      "intake": {
+        "schemaVersion": 1,
+        "platform": "win32",
+        "architecture": "x64",
+        "status": "pins-verified-only",
+        "executed": false,
+        "distributionApproved": false,
+        "files": [
+          {
+            "id": "node",
+            "sha256": "b1ace379282a421fdd144e7b4b6870bec23daba268f8919e3405b307d7c5500e",
+            "size": 100523336
+          },
+          {
+            "id": "node:license",
+            "sha256": "3beb78cf1cf99561e707dca09955f16a08daa91fa38a4f13860dd04311f75042",
+            "size": 159304
+          },
+          {
+            "id": "ffmpeg",
+            "sha256": "3256173f3f8bffd7df12227c68adf68025edb1832273a9530688a7bb1ed8edec",
+            "size": 105423872
+          },
+          {
+            "id": "ffmpeg:license",
+            "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+            "size": 35147
+          },
+          {
+            "id": "ffprobe",
+            "sha256": "f0d36ecbbdd3bcfac3efa078c96c7271c2e68b3810595552ac3b7f17e9a65c52",
+            "size": 105221120
+          },
+          {
+            "id": "ffprobe:license",
+            "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+            "size": 35147
+          },
+          {
+            "id": "font",
+            "sha256": "dce08bd4fd91aa8aa76ed8fea4b694c2dfb8550f67871e326843212ddbeb88b4",
+            "size": 16435884
+          },
+          {
+            "id": "font:license",
+            "sha256": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2",
+            "size": 4301
+          }
+        ]
+      },
+      "controlResults": {
+        "mismatchedNodeRejected": true,
+        "wrongFfmpegHashRejected": true
+      },
+      "mediaVersions": ["9.0.2", "9.0.2"],
+      "font": "2.004"
+    },
+    {
+      "platform": "darwin",
+      "architecture": "arm64",
+      "nodeVersion": "26.15.1",
+      "nodeModuleABI": 147,
+      "nodeArchive": "node-v26.15.1-darwin-arm64.tar.gz",
+      "nodeArchiveSha256": "61736b6519adcc3142aba5a7cffe0763cd750f96b58a27ea4c95f109d9fe6515",
+      "mediaArchiveSha256": "e07501f16094bc37fa672a178c02183528d16632f168c4ec02c2cf9aa004647d",
+      "files": [
+        {
+          "sha256": "7bc30ef77e903a8c55b5a37593066215598f18069d0f054d4b90db5011749470",
+          "licenseSha256": "1566d3e45ef9276ddbf693d9eb7e4fa60d25261c13f9feebb800158294d88cc8",
+          "license": "MIT",
+          "version": "26.15.1"
+        },
+        {
+          "name": "@koromix/koffi-darwin-arm64",
+          "version": "3.5.1",
+          "archiveSRI": "sha512-zG+PeEzi0EKVWmN8dQZE8SYNmtrj95si2Lg5jqV+lh7QQDd4xTIAazkyS2iRTGMGpXfFNlvzC6V8nqND5ucZSA==",
+          "platformFile": "package/darwin_arm64/koffi.node",
+          "sha256": "47d1ee46450b6cebc90d5e880de5422d98995dbd546a656c231b6ca4d5b7f60d",
+          "licenseExpression": "MIT"
+        },
+        {
+          "name": "@resvg/resvg-js-darwin-arm64",
+          "version": "2.6.2",
+          "archiveSRI": "sha512-nmok2LnAd6nLUKI16aEB9ydMC6Lidiiq2m1nEBDR1LaaP7FGs4AJ90qDraxX+CWlVuRlvNjyYJTNv8qFjtL9+A==",
+          "platformFile": "package/resvgjs.darwin-arm64.node",
+          "sha256": "0f5288bc516ad6e30e9df0a660edf44d05ddb528beaf2eba10291ae6822bba78",
+          "licenseExpression": "MPL-2.0"
+        }
+      ],
+      "oppositeArchitectureRejected": true,
+      "executed": false,
+      "distributionApproved": false,
+      "intake": {
+        "schemaVersion": 1,
+        "platform": "darwin",
+        "architecture": "arm64",
+        "status": "pins-verified-only",
+        "executed": false,
+        "distributionApproved": false,
+        "files": [
+          {
+            "id": "node",
+            "sha256": "7bc30ef77e903a8c55b5a37593066215598f18069d0f054d4b90db5011749470",
+            "size": 147683328
+          },
+          {
+            "id": "node:license",
+            "sha256": "1566d3e45ef9276ddbf693d9eb7e4fa60d25261c13f9feebb800158294d88cc8",
+            "size": 156381
+          },
+          {
+            "id": "ffmpeg",
+            "sha256": "202488587160cfac7aa1abbd802918be186234ad72c5f1ec27cae23e16cac5dc",
+            "size": 493904
+          },
+          {
+            "id": "ffmpeg:license",
+            "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+            "size": 35147
+          },
+          {
+            "id": "ffprobe",
+            "sha256": "93a59e061eebe19d3d5c4a9b106bced8330d843dcb2fb302d5010a86eab7f337",
+            "size": 303024
+          },
+          {
+            "id": "ffprobe:license",
+            "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+            "size": 35147
+          },
+          {
+            "id": "font",
+            "sha256": "dce08bd4fd91aa8aa76ed8fea4b694c2dfb8550f67871e326843212ddbeb88b4",
+            "size": 16435884
+          },
+          {
+            "id": "font:license",
+            "sha256": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2",
+            "size": 4301
+          }
+        ]
+      },
+      "controlResults": {
+        "mismatchedNodeRejected": true,
+        "wrongFfmpegHashRejected": true
+      },
+      "mediaVersions": ["9.1", "9.1"],
+      "font": "2.004"
+    },
+    {
+      "platform": "darwin",
+      "architecture": "x64",
+      "nodeVersion": "26.15.1",
+      "nodeModuleABI": 147,
+      "nodeArchive": "node-v26.15.1-darwin-x64.tar.gz",
+      "nodeArchiveSha256": "e03baed9ebdf74d98987bff133984d3546458ace517fe6669c6e995ff0c61a32",
+      "files": [
+        {
+          "sha256": "e1c662e6fbcaa462bebf5aad30346e71c77ee18fb4b82cce2acdef5613985bda",
+          "licenseSha256": "1566d3e45ef9276ddbf693d9eb7e4fa60d25261c13f9feebb800158294d88cc8",
+          "license": "MIT",
+          "version": "26.15.1"
+        },
+        {
+          "name": "@koromix/koffi-darwin-x64",
+          "version": "3.5.1",
+          "archiveSRI": "sha512-vM0VWeSvfMRwDlEd2X+/cAiroe5EYweHMJLfFLNRDehYJnZ/2XPBmTZtJDD+JJZbgB7uOTlmg4YVBMsdI91ZwQ==",
+          "platformFile": "package/darwin_x64/koffi.node",
+          "sha256": "9185b2fa090863ffa55ea52735d0b05a342273a5ed5af082c7d435cd953df4dd",
+          "licenseExpression": "MIT"
+        },
+        {
+          "name": "@resvg/resvg-js-darwin-x64",
+          "version": "2.6.2",
+          "archiveSRI": "sha512-GInyZLjgWDfsVT6+SHxQVRwNzV0AuA1uqGsOAW+0th56J7Nh6bHHKXHBWzUrihxMetcFDmQMAX1tZ1fZDYSRsw==",
+          "platformFile": "package/resvgjs.darwin-x64.node",
+          "sha256": "750e5fb6412034ca01abd3cf580b2567ce78e783bc44e2540cb67dd84b0660ad",
+          "licenseExpression": "MPL-2.0"
+        }
+      ],
+      "oppositeArchitectureRejected": true,
+      "executed": false,
+      "distributionApproved": false
+    },
+    {
+      "platform": "win32",
+      "architecture": "arm64",
+      "nodeVersion": "26.15.1",
+      "nodeModuleABI": 147,
+      "nodeArchive": "node-v26.15.1-win-arm64.zip",
+      "nodeArchiveSha256": "41319cc1ed09ff2ec785fcc23343867d03e9479c5ebed3546a7fa50fb220729a",
+      "files": [
+        {
+          "sha256": "149eaec8839d431e279706dd85edb1d3405571a1f70b40cea217ee6500929ba4",
+          "licenseSha256": "3beb78cf1cf99561e707dca09955f16a08daa91fa38a4f13860dd04311f75042",
+          "license": "MIT",
+          "version": "26.15.1"
+        },
+        {
+          "name": "@koromix/koffi-win32-arm64",
+          "version": "3.5.1",
+          "archiveSRI": "sha512-C4KUSK9lwmug57dP22nKDt88+FE7pzVC4fMeZCMAbVW36Erta5I5avJpb5Lkt1i6I5Lh0hmJ0KMMc3OefZ0hTA==",
+          "platformFile": "package/win32_arm64/koffi.node",
+          "sha256": "1b1a753f2764d724e9fda0df1aa02849854a4be61f5bca8d0cf86653ce26ad30",
+          "licenseExpression": "MIT"
+        },
+        {
+          "name": "@resvg/resvg-js-win32-arm64-msvc",
+          "version": "2.6.2",
+          "archiveSRI": "sha512-7C/RSgCa+7vqZ7qAbItfiaAWhyRSoD4l4BQAbVDqRRsRgY+S+hgS3in0Rxr7IorKUpGE69X48q6/nOAuTJQxeQ==",
+          "platformFile": "package/resvgjs.win32-arm64-msvc.node",
+          "sha256": "d11881fd12f25a81761fd46f59fdf56d34693673f40caca2145cf66d16ac85ae",
+          "licenseExpression": "MPL-2.0"
+        }
+      ],
+      "oppositeArchitectureRejected": true,
+      "executed": false,
+      "distributionApproved": false
+    }
+  ],
+  "observedUTC": "2026-12-27",
+  "reviewBasis": {
+    "pnpmLockSha256": "7bbdab84bdc7179fc6c57628d0588805c6c93292da640661646acdecab434fc4",
+    "toolchainPath": "fixtures/render-qa/toolchain.json",
+    "toolchainSha256": "0523a47f6d4292ae64c1888451c66e3fd453dd627b36f9535395937a18a9fa66"
+  },
+  "nodeSource": {
+    "archive": "node-v26.15.1.tar.xz",
+    "sha256": "d8c56403ffefb6540335541eb03261a3bb107ada6f4f5798b39890f35556e1f7",
+    "sourceLicenseSha256": "1566d3e45ef9276ddbf693d9eb7e4fa60d25261c13f9feebb800158294d88cc8",
+    "versionIndex": "https://nodejs.org/dist/v26.15.1/SHASUMS256.txt",
+    "licenseComparison": "Identical after normalizing CRLF from Windows with the source LICENSE. macOS matches directly."
+  },
+  "macOSBottle": {
+    "source": "https://formulae.brew.sh/api/formula/ffmpeg-full.json",
+    "matchesFormulaDirectDeps": 47,
+    "verifiedBuildRuntimeDependencies": 102,
+    "formulaSha256": "58f22e8ced109d092d3d30de3d0b76c250845434823effb3d303ba6f78fd6709",
+    "formulaCommit": "cd48aced257a14dcfba6edeace0dad33bd9c8773",
+    "indexSha256": "3e1cccddfd5965111bbe28342413b9f8880dc3f853f468cb18f034988a875ce5",
+    "manifestSha256": "a8d2912830fd7355b3dca21cae06049f0863b3032e1fa8231222f5f071d150eb",
+    "archiveURL": "https://ghcr.io/v2/homebrew/core/ffmpeg-full/blobs/sha256:e07501f16094bc37fa672a178c02183528d16632f168c4ec02c2cf9aa004647d",
+    "bytes": 25959125,
+    "sha256": "e07501f16094bc37fa672a178c02183528d16632f168c4ec02c2cf9aa004647d",
+    "provenanceSha256": "0523a47f6d4292ae64c1888451c66e3fd453dd627b36f9535395937a18a9fa66"
+  }
+}
