@@ -731,6 +731,7 @@
 }
 
 .editor-beat-heading {
+  position: relative;
   display: flex;
   width: 100%;
   align-items: center;
@@ -739,7 +740,19 @@
   text-align: left;
 }
 
-button.editor-beat-heading:hover {
+.editor-beat-action {
+  text-align: inherit;
+  padding: 0;
+}
+
+/* The title names the action. Keep the full heading clickable. */
+.editor-beat-action::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.editor-beat-heading:hover {
   background: var(--of-surface-2);
 }
 

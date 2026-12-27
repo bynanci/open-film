@@ -52,7 +52,7 @@ export default {
     },
     navigation: {
       skip: "跳至工作區",
-      home: "OpenFilm 首頁",
+      home: "{brand} 首頁",
       label: "影片工作區",
       library: "媒體庫",
       story: "故事",

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Clip, MediaAsset } from "@openfilm/core";
+import { useId } from "vue";
 import { useI18n } from "vue-i18n";
 import { thumbnailUrl, type SourceStatus } from "../api";
 import { formatDuration as duration, formatNumber } from "../i18n";
@@ -29,6 +30,7 @@ const emit = defineEmits<{
   drop: [clip: Clip];
 }>();
 const { t } = useI18n();
+const detailsId = useId();
 </script>
 
 <template>
@@ -40,30 +42,36 @@ const { t } = useI18n();
     }"
     :aria-label="t('editor.beats.beatLabel', { title: group.title })"
   >
-    <button
-      class="editor-beat-heading"
-      :title="group.title"
-      :aria-label="t('editor.beats.editLabel', { title: group.title })"
-      @click="emit('chooseBeat', group.id)"
-    >
+    <div class="editor-beat-heading">
       <span class="editor-beat-number">{{
         formatNumber(index + 1, { minimumIntegerDigits: 2 })
-      }}</span><span class="editor-beat-copy"
-        ><strong>{{ group.title }}</strong
-        ><small :title="group.intent">{{
+      }}</span>
+      <span class="editor-beat-copy">
+        <button
+          type="button"
+          class="editor-beat-action"
+          :title="group.title"
+          :aria-label="t('editor.beats.editLabel', { title: group.title })"
+          :aria-describedby="`${detailsId}-intent ${detailsId}-time`"
+          @click="emit('chooseBeat', group.id)"
+        >
+          <strong>{{ group.title }}</strong>
+        </button>
+        <small :id="`${detailsId}-intent`" :title="group.intent">{{
           group.intent || t("editor.beats.intentHint")
-        }}</small></span
-      ><span class="editor-beat-time"
-        >{{ duration(group.duration)
-        }}<small>{{
+        }}</small>
+      </span>
+      <span :id="`${detailsId}-time`" class="editor-beat-time">
+        {{ duration(group.duration) }}
+        <small>{{
           t(
             "editor.beats.clipCount",
             { count: formatNumber(group.clips.length) },
             group.clips.length,
           )
-        }}</small></span
-      >
-    </button>
+        }}</small>
+      </span>
+    </div>
     <div
       class="editor-clip-lane"
       role="group"

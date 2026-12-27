@@ -25,8 +25,8 @@ export default {
     outsideClip: "Outside the selected clip",
     play: "Play source",
     pause: "Pause source",
-    frameBack: "Previous frame",
-    frameForward: "Next frame",
+    frameBack: "−1 Previous frame",
+    frameForward: "+1 Next frame",
     waveform: "Source waveform and trim range",
     waveformMissing:
       "Analyze audio to display its waveform. Source seeking and trim controls are already available.",
@@ -58,9 +58,9 @@ export default {
     rangeInvalid: "In must precede Out, within the source duration.",
     marksStale:
       "The cut changed. Review the saved range and reset marks before applying.",
-    shuttleBack: "Shuttle source backward",
-    shuttleForward: "Shuttle source forward",
-    stop: "Stop source",
+    shuttleBack: "J Shuttle source backward",
+    shuttleForward: "L Shuttle source forward",
+    stop: "K Stop source",
     shuttleSpeed: "Source speed {speed}×",
     sourceElapsed: "Source elapsed timecode",
     projectRateElapsed: "Elapsed timecode (project-rate fallback)",

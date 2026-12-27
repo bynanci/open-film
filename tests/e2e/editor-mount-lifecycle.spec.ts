@@ -181,6 +181,21 @@ test("defers an untouched editor, then retains selection and history across work
   await expect(page.locator(".timeline-editor")).toHaveCount(0);
   expect(reads).toHaveLength(0);
 
+  const edit = page.locator(".main-nav").getByRole("button", {
+    name: "Edit",
+    exact: true,
+  });
+  const scriptRequests: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.endsWith("/TimelineEditor.vue"))
+      scriptRequests.push(request.url());
+  });
+  await edit.focus();
+  await expect.poll(() => scriptRequests.length).toBe(1);
+  await edit.hover();
+  await expect(page.locator(".timeline-editor")).toHaveCount(0);
+  expect(reads).toHaveLength(0);
+
   const card = page.locator(".contact-sheet .asset-card").first();
   await card.evaluate((element) =>
     element.setAttribute("data-page", "original"),
@@ -194,6 +209,7 @@ test("defers an untouched editor, then retains selection and history across work
   await expect(page.locator(".editor-save-state")).toHaveText("Saved");
   await expect(page.locator(".library-workspace")).toHaveCount(0);
   expect(reads).toHaveLength(1);
+  expect(scriptRequests).toHaveLength(1);
   const second = page.locator("#clip-clip-1");
   await second.click();
   await expect(second).toHaveAttribute("aria-pressed", "true");

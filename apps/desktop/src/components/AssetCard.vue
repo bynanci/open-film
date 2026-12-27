@@ -5,6 +5,7 @@ import {
   onBeforeUnmount,
   onMounted,
   ref,
+  useId,
   watch,
 } from "vue";
 import { whenThumbnailNear } from "../thumbnail-viewport";
@@ -28,6 +29,7 @@ defineEmits<{
   toggle: [asset: MediaAsset, key: "favorite" | "rejected" | "locked"];
 }>();
 const failed = ref(false);
+const descriptionId = useId();
 const imageButton = ref<HTMLButtonElement>();
 const nearby = ref(false);
 let stopWaiting: (() => void) | undefined;
@@ -94,88 +96,102 @@ watch(
       'is-missing': sourceStatus && sourceStatus.status !== 'available',
     }"
   >
-    <button
-      ref="imageButton"
-      class="asset-image-button"
-      :style="previewStyle"
-      :aria-label="
-        t(`media.card.${choice ? (chosen ? 'remove' : 'select') : 'inspect'}`, {
-          name: asset.name,
-        })
-      "
-      :aria-pressed="choice ? !!chosen : !!selected"
-      :disabled="choice && mutationDisabled"
-      @click="$emit('select', asset)"
-    >
-      <img
-        v-if="asset.thumbnailUri && !failed"
-        crossorigin="anonymous"
-        :src="nearby ? thumbnailUrl(asset.id) : undefined"
-        :alt="nearby ? asset.name : ''"
-        decoding="async"
-        loading="lazy"
-        @error="failed = true"
-      />
-      <div v-else class="thumbnail-empty">
-        <Icon
-          :name="asset.mediaType === 'audio' ? 'volume' : 'film'"
-          :size="30"
-        />
-        <span>{{
-          sourceInfo.requiresReframedExport
-            ? t("media.source.kind360")
-            : !sourceInfo.previewSupported
-              ? t("media.source.previewUnavailable")
-              : asset.mediaType === "audio"
-                ? t("media.card.audioRecording")
-                : t("media.card.noPreview")
-        }}</span>
-      </div>
-      <span class="asset-type"
-        ><Icon
-          :name="
-            asset.mediaType === 'video'
-              ? 'play'
-              : asset.mediaType === 'audio'
-                ? 'volume'
-                : 'image'
-          "
-          :size="12"
-        />{{ t(`media.source.${kind}`) }}</span
-      >
-      <span v-if="asset.duration !== undefined" class="asset-duration">{{
-        formatDuration(asset.duration)
-      }}</span>
-      <span
-        v-if="sourceStatus && sourceStatus.status !== 'available'"
-        class="asset-source-status"
-        :title="t('media.card.offlineHelp')"
-        >{{
+    <div class="asset-thumbnail">
+      <button
+        ref="imageButton"
+        :aria-describedby="descriptionId"
+        :title="
+          sourceStatus && sourceStatus.status !== 'available'
+            ? t('media.card.offlineHelp')
+            : undefined
+        "
+        class="asset-image-button"
+        :style="previewStyle"
+        :aria-label="
           t(
-            `media.card.${sourceStatus.status === "missing" ? "offline" : "inaccessible"}`,
+            `media.card.${choice ? (chosen ? 'remove' : 'select') : 'inspect'}`,
+            {
+              name: asset.name,
+            },
           )
-        }}</span
+        "
+        :aria-pressed="choice ? !!chosen : !!selected"
+        :disabled="choice && mutationDisabled"
+        @click="$emit('select', asset)"
       >
-      <span
-        v-if="asset.state.locked"
-        class="asset-lock-mark"
-        :aria-label="t('media.card.lockedState')"
-        :title="t('media.card.lockedState')"
-        ><Icon name="lock" :size="14"
-      /></span>
-      <span
-        v-if="asset.state.favorite"
-        class="asset-favorite-mark"
-        :aria-label="t('media.card.favoriteState')"
-        :title="t('media.card.favoriteState')"
-        ><Icon name="heart" :size="14"
-      /></span>
-      <span v-if="choice" class="choice-mark"
-        ><Icon v-if="chosen" name="check" :size="14" /><span v-else
-          >+</span
-        ></span
-      >
-    </button>
+        <img
+          v-if="asset.thumbnailUri && !failed"
+          crossorigin="anonymous"
+          :src="nearby ? thumbnailUrl(asset.id) : undefined"
+          :alt="nearby ? asset.name : ''"
+          decoding="async"
+          loading="lazy"
+          @error="failed = true"
+        />
+      </button>
+      <div :id="descriptionId" class="asset-thumbnail-details">
+        <div v-if="!asset.thumbnailUri || failed" class="thumbnail-empty">
+          <Icon
+            :name="asset.mediaType === 'audio' ? 'volume' : 'film'"
+            :size="30"
+          />
+          <span>{{
+            sourceInfo.requiresReframedExport
+              ? t("media.source.kind360")
+              : !sourceInfo.previewSupported
+                ? t("media.source.previewUnavailable")
+                : asset.mediaType === "audio"
+                  ? t("media.card.audioRecording")
+                  : t("media.card.noPreview")
+          }}</span>
+        </div>
+        <span class="asset-type"
+          ><Icon
+            :name="
+              asset.mediaType === 'video'
+                ? 'play'
+                : asset.mediaType === 'audio'
+                  ? 'volume'
+                  : 'image'
+            "
+            :size="12"
+          />{{ t(`media.source.${kind}`) }}</span
+        >
+        <span v-if="asset.duration !== undefined" class="asset-duration">{{
+          formatDuration(asset.duration)
+        }}</span>
+        <span
+          v-if="sourceStatus && sourceStatus.status !== 'available'"
+          class="asset-source-status"
+          >{{
+            t(
+              `media.card.${sourceStatus.status === "missing" ? "offline" : "inaccessible"}`,
+            )
+          }}</span
+        >
+        <span
+          v-if="asset.state.locked"
+          class="asset-lock-mark"
+          role="img"
+          :aria-label="t('media.card.lockedState')"
+          :title="t('media.card.lockedState')"
+          ><Icon name="lock" :size="14"
+        /></span>
+        <span
+          v-if="asset.state.favorite"
+          class="asset-favorite-mark"
+          role="img"
+          :aria-label="t('media.card.favoriteState')"
+          :title="t('media.card.favoriteState')"
+          ><Icon name="heart" :size="14"
+        /></span>
+        <span v-if="choice" class="choice-mark" aria-hidden="true"
+          ><Icon v-if="chosen" name="check" :size="14" /><span v-else
+            >+</span
+          ></span
+        >
+      </div>
+    </div>
     <div class="asset-caption">
       <span class="asset-name" :title="asset.name">{{ asset.name }}</span>
       <span v-if="asset.state.rejected" class="asset-rejected-mark">

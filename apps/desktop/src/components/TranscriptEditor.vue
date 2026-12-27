@@ -1242,7 +1242,7 @@ onBeforeUnmount(() => {
                 <button
                   class="transcript-row-select"
                   :aria-current="selectedId === segment.id ? 'true' : undefined"
-                  :aria-label="
+                  :title="
                     t('transcript.selectSegment', { time: time(segment.start) })
                   "
                   @click="select(segment)"

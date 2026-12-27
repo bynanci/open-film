@@ -166,6 +166,20 @@ function loadTimelineEditor() {
   return (timelineEditorModulePromise ??=
     import("./components/TimelineEditor.vue"));
 }
+// Warm the code only. A first visit still owns the editor, draft and data.
+function prepareWorkspace(item: Tab) {
+  if (
+    item !== "edit" ||
+    !activeComposition.value ||
+    timelineEditorModulePromise
+  )
+    return;
+  const request = loadTimelineEditor();
+  void request.catch(() => {
+    if (timelineEditorModulePromise === request)
+      timelineEditorModulePromise = undefined;
+  });
+}
 const TimelineEditor = defineAsyncComponent({
   loader: loadTimelineEditor,
   loadingComponent: WorkspaceLoading,
@@ -1062,8 +1076,11 @@ function pauseRenderedPlayer() {
   renderedPlayer.value?.pause();
 }
 async function stopComparisonPreviews(): Promise<boolean> {
-  if ((await projectVersionsPanel.value?.stopPreview()) === false) return false;
-  return (await creativeVariantComparisonModal.value?.stopPreview()) !== false;
+  if ((await projectVersionsPanel.value?.stopPreview?.()) === false)
+    return false;
+  return (
+    (await creativeVariantComparisonModal.value?.stopPreview?.()) !== false
+  );
 }
 async function setWorkspace(workspace: Tab): Promise<boolean> {
   if (workspace !== tab.value && !(await stopComparisonPreviews()))
@@ -1184,7 +1201,7 @@ async function changeTab(next: Tab) {
     editorMountRequested.value = true;
     if (!(await setWorkspace(next))) return;
     if (
-      mountedEditor &&
+      typeof mountedEditor?.reload === "function" &&
       mountedEditor === timelineEditor.value &&
       !mountedEditor.hasPending
     )
@@ -3564,7 +3581,7 @@ onUnmounted(() => {
         <a
           class="wordmark"
           href="#"
-          :aria-label="t('app.navigation.home')"
+          :aria-label="t('app.navigation.home', { brand: 'OpenFilm' })"
           @click.prevent="changeTab('library')"
           ><svg
             class="wordmark-logo"
@@ -3732,24 +3749,26 @@ onUnmounted(() => {
       data-testid="workspace-sidebar"
     >
       <nav :aria-label="t('app.navigation.label')" class="main-nav">
-        <button
-          v-for="item in tabs"
-          :key="item"
-          type="button"
-          :class="{ current: tab === item }"
-          :aria-label="t(`app.navigation.${item}`)"
-          :aria-describedby="
-            item === 'library' && missingCount + inaccessibleCount > 0
-              ? 'library-nav-attention'
-              : undefined
-          "
-          :aria-current="tab === item ? 'page' : undefined"
-          :title="compactSidebar ? t(`app.navigation.${item}`) : undefined"
-          :disabled="!!busy || relinkBusy || collectBusy"
-          @click="changeTab(item)"
-        >
-          <Icon :name="workspaceIcons[item]" :size="18" />
-          <span class="nav-label">{{ t(`app.navigation.${item}`) }}</span>
+        <div v-for="item in tabs" :key="item" class="workspace-nav-item">
+          <button
+            type="button"
+            :class="{ current: tab === item }"
+            :aria-label="t(`app.navigation.${item}`)"
+            :aria-describedby="
+              item === 'library' && missingCount + inaccessibleCount > 0
+                ? 'library-nav-attention'
+                : undefined
+            "
+            :aria-current="tab === item ? 'page' : undefined"
+            :title="compactSidebar ? t(`app.navigation.${item}`) : undefined"
+            :disabled="!!busy || relinkBusy || collectBusy"
+            @pointerenter="prepareWorkspace(item)"
+            @focus="prepareWorkspace(item)"
+            @click="changeTab(item)"
+          >
+            <Icon :name="workspaceIcons[item]" :size="18" />
+            <span class="nav-label">{{ t(`app.navigation.${item}`) }}</span>
+          </button>
           <span
             v-if="item === 'library' && missingCount + inaccessibleCount > 0"
             class="nav-attention-count"
@@ -3768,7 +3787,7 @@ onUnmounted(() => {
               )
             }}</span
           >
-        </button>
+        </div>
       </nav>
       <section v-show="!expertMode" class="workspace-sidebar-progress">
         <h2 class="sidebar-section-title">{{ t("app.workflow.label") }}</h2>
@@ -4270,7 +4289,8 @@ onUnmounted(() => {
                   }}<small>{{ library.roots.join(" · ") }}</small></span
                 ><button
                   class="text-button"
-                  :aria-label="
+                  :aria-label="`${t('app.library.locate')} · ${library.name}`"
+                  :title="
                     t('app.library.relinkLibrary', { name: library.name })
                   "
                   :disabled="!!busy || activeJobs.length > 0 || relinkBusy"
@@ -4618,11 +4638,10 @@ onUnmounted(() => {
                       ><button
                         v-if="selectedAsset.rating"
                         class="text-button clear-rating"
-                        :aria-label="t('app.inspector.clearRating')"
                         :disabled="!!busy"
                         @click="rateAsset(selectedAsset, 0)"
                       >
-                        {{ t("app.actions.clear") }}
+                        {{ t("app.inspector.clearRating") }}
                       </button>
                     </div>
                   </div>

@@ -147,7 +147,7 @@ const precisionFactory = component<{
 ]);
 const timelineFactory = component<{
   precisionEditor?: Ref<unknown>;
-  transcriptEditor: Ref<unknown>;
+  transcriptPanel: Ref<unknown>;
   editMode: Ref<"story" | "precision" | "transcript">;
   selectedClipId: Ref<string>;
   chooseClip: (clip: Clip) => void;
@@ -156,7 +156,7 @@ const timelineFactory = component<{
   keyboard: (event: KeyboardEvent) => void;
 }>("TimelineEditor", [
   "precisionEditor",
-  "transcriptEditor",
+  "transcriptPanel",
   "editMode",
   "selectedClipId",
   "chooseClip",
@@ -324,6 +324,8 @@ function timeline(child: Partial<Barrier>) {
   });
   const instance = timelineFactory({
     ...reactivity,
+    defineAsyncComponent: vue.defineAsyncComponent,
+    WorkspaceLoading: { render: () => null },
     useId: () => "precision-navigation-timeline",
     preferences: { editorInspectorOpen: undefined },
     setEditorInspectorOpen: vi.fn(),
@@ -357,7 +359,7 @@ function timeline(child: Partial<Barrier>) {
   });
   if (instance.precisionEditor)
     instance.precisionEditor.value = vue.proxyRefs(child);
-  instance.transcriptEditor.value = {
+  instance.transcriptPanel.value = {
     hasPending: false,
     flush: transcriptFlush,
   };
@@ -1006,6 +1008,17 @@ describe("Precision navigation retains in-flight mutation submissions", () => {
     expect(h.instance.selectedClipId.value).toBe("other-clip");
     await h.instance.setEditMode("story");
     expect(h.instance.editMode.value).toBe("story");
+  });
+  it("ignores only the loading view and flushes the real transcript as soon as it mounts", async () => {
+    const h = timeline({ hasPending: vue.ref(false), flush: async () => true });
+    const panel = h.instance.transcriptPanel.value;
+    h.instance.transcriptPanel.value = {};
+    h.transcriptFails();
+    expect(await h.exposed.flush()).toBe(true);
+    expect(h.transcriptFlush).not.toHaveBeenCalled();
+    h.instance.transcriptPanel.value = panel;
+    expect(await h.exposed.flush()).toBe(false);
+    expect(h.transcriptFlush).toHaveBeenCalledOnce();
   });
   it.each(["composition", "transcript"] as const)(
     "preserves failed %s draft barriers and their existing flush order",
