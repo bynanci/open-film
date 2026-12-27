@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { expect, it, vi } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { startServer } from "../../apps/server/src/server.js";
@@ -36,7 +36,9 @@ vi.mock("node:child_process", async (original) => ({
 }));
 
 it("serves the workspace while the OS probe is pending and cancels idle startup on close", async () => {
-  const root = await mkdtemp(join(tmpdir(), "openfilm-owner-startup-"));
+  const root = await mkdtemp(
+    join(await realpath(tmpdir()), "openfilm-owner-startup-"),
+  );
   const options = {
     port: 0,
     projectRoot: root,
