@@ -122,9 +122,18 @@ def inspect_addon(tool, node, owner, arch, folder):
     target = folder / Path(relative).name
     with target.open("xb") as handle:
         handle.write(data)
-    raw = execute([tool, "/NOLOGO", "/HEADERS", "/DEPENDENTS", target.name], folder)
-    require(target.read_bytes() == data, "addon changed during inspection")
-    parsed = linkage.parse_linkage("win32", raw)
+    observations = []
+    for flags in linkage.DUMPBIN_COMMANDS:
+        observations.append(execute([tool, "/NOLOGO", *flags, target.name], folder))
+        require(target.read_bytes() == data, "addon changed during inspection")
+    raw = "\n".join(observations)
+    try:
+        parsed = linkage.parse_linkage("win32", raw)
+    except ValueError:
+        # Only the dependency view of the fixed, byte-verified public addon.
+        # Preserve enough context for reviewing MSVC output format changes.
+        print(json.dumps({"package": name, "dependents": observations[-1][:2048]}), file=sys.stderr)
+        raise
     require(parsed["architecture"] == arch, "dumpbin architecture mismatch")
     imports = {item.casefold() for item in parsed["imports"]}
     delayed = {item.casefold() for item in parsed["delayImports"]}

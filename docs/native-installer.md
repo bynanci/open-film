@@ -142,7 +142,8 @@ MSVC dumpbin. Only vswhere receives the setup discovery variables, including
 `ProgramData`. The other tools keep the narrower environment. The helper
 verifies the reviewed Koffi and resvg addon bytes, PE
 architecture, regular imports and delay imports without loading either addon.
-The output retains the actual dumpbin observations. It grants no installer
+Run `/HEADERS` and `/DEPENDENTS` separately so that section headers do
+not interrupt dependency lists. The output retains both observations. It grants no installer
 or distribution approval.
 
 Koffi 3.5.1 uses a delayed `NODE.EXE` import for Node-API. The linkage

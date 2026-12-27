@@ -16,6 +16,9 @@ import sys
 from pathlib import Path, PurePosixPath
 
 LIMIT = 8 * 1024 * 1024
+# A combined dump can interleave section-header records with the import table.
+# Collect independent observations without ignoring unknown dependency rows.
+DUMPBIN_COMMANDS = (("/HEADERS",), ("/DEPENDENTS",))
 
 
 def file_hash(path):
@@ -251,7 +254,7 @@ def inspect_linkage(root: Path, policy: dict, *, policy_file_sha256=None):
     executable = shutil.which(program)
     if not executable:
         raise ValueError("target inspection tool unavailable: " + program)
-    commands = {"linux":[["--file-header","--program-headers","--dynamic","--version-info"]],"win32":[["/HEADERS","/DEPENDENTS"]],"darwin":[["-hv"],["-L"],["-l"]]}[platform]
+    commands = {"linux":[["--file-header","--program-headers","--dynamic","--version-info"]],"win32":DUMPBIN_COMMANDS,"darwin":[["-hv"],["-L"],["-l"]]}[platform]
     observations, executions = {}, []
     for path in policy.get("files", {}):
         checked_file(root,path)

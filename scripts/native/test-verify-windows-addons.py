@@ -132,18 +132,26 @@ class AddonTests(unittest.TestCase):
                     m.execute(["tool"], self.root)
 
     def test_dumpbin_imports_must_match_the_addon_and_architecture(self):
-        header = "8664 machine (x64)\nImage has the following dependencies:\n    KERNEL32.dll\n    ADVAPI32.dll\n"
-        koffi = header + "Image has the following delay load dependencies:\n    NODE.EXE\nSummary"
-        resvg = header + "    bcrypt.dll\n    ntdll.dll\nSummary"
+        header = "8664 machine (x64)\nSECTION HEADER #1\n    .text name\n  Summary"
+        imports = "Image has the following dependencies:\n    KERNEL32.dll\n    ADVAPI32.dll\n"
+        koffi = imports + "Image has the following delay load dependencies:\n    NODE.EXE\nSummary"
+        resvg = imports + "    bcrypt.dll\n    ntdll.dll\nSummary"
         for owner, raw in (("koffi", koffi), ("@resvg/resvg-js", resvg)):
-            for idx, text in enumerate((raw, raw.replace("8664 machine (x64)", "AA64 machine (ARM64)"),
-                                        raw.replace("ADVAPI32.dll", "unexpected.dll"), header)):
+            for idx, (headers, dependencies) in enumerate((
+                (header, raw), (header.replace("8664 machine (x64)", "AA64 machine (ARM64)"), raw),
+                (header, raw.replace("ADVAPI32.dll", "unexpected.dll")), (header, imports),
+                (header, raw.replace("KERNEL32.dll", "unexpected.import-format")),
+            )):
                 root = self.root / (owner.replace("/", "_") + str(idx))
                 root.mkdir()
-                with patch.object(m, "installed_bytes", return_value=image("x64")), patch.object(m, "execute", return_value=text):
+                with patch.object(m, "installed_bytes", return_value=image("x64")), patch.object(
+                    m, "execute", side_effect=[headers, dependencies]
+                ) as run:
                     if idx == 0:
                         result = m.inspect_addon("tool", "node", owner, "x64", root)
-                        self.assertEqual(result["dumpbin"], text)
+                        self.assertEqual(result["dumpbin"], headers+"\n"+dependencies)
+                        self.assertEqual([call.args[0][1:-1] for call in run.call_args_list],
+                                         [["/NOLOGO", "/HEADERS"], ["/NOLOGO", "/DEPENDENTS"]])
                     else:
                         with self.assertRaises(ValueError):
                             m.inspect_addon("tool", "node", owner, "x64", root)
