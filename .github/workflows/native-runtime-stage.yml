@@ -1,11 +1,11 @@
-# Modified by OpenFilm contributors on 2026-11-17. See LICENSE and NOTICE.
+# Modified by OpenFilm contributors on 2026-12-27. See LICENSE and NOTICE.
 name: Native runtime review candidate
 on:
   workflow_dispatch:
     inputs:
       platform:
         type: choice
-        options: [windows-2022, macos-15-intel]
+        options: [windows-2022, windows-2025, macos-15-intel, macos-26-intel, macos-15, macos-26]
         required: true
       source_run_id:
         description: Successful same-repository, same-commit run holding reviewed inputs

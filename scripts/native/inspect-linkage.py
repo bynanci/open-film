@@ -90,15 +90,24 @@ def parse_linkage(platform, raw):
     elif platform == "win32":
         architecture = "x64" if re.search(r"8664 machine \(x64\)", raw, re.I) else "arm64" if re.search(r"AA64 machine \(ARM64\)", raw, re.I) else None
         in_dependencies = False
+        delay_load = False
+        delayed = []
         for line in raw.splitlines():
-            if re.search(r"following (?:delay load )?dependencies", line, re.I):
+            heading = re.fullmatch(r"\s*Image has the following (delay[- ]load )?dependencies:\s*", line, re.I)
+            if heading:
                 in_dependencies = True
+                delay_load = bool(heading.group(1))
             elif line.strip() == "Summary":
                 in_dependencies = False
-            elif in_dependencies and re.fullmatch(r"\s+[^\s]+\.dll\s*", line, re.I):
+            elif in_dependencies and (re.fullmatch(r"\s+[^\s]+\.dll\s*", line, re.I) or
+                                      delay_load and re.fullmatch(r"\s+node\.exe\s*", line, re.I)):
                 imports.append(line.strip())
+                if delay_load:
+                    delayed.append(line.strip())
             elif in_dependencies and line.strip():
                 raise ValueError("unmodeled PE import record")
+        if len({name.casefold() for name in imports}) != len(imports):
+            raise ValueError("duplicate PE import")
     elif platform == "darwin":
         if "Fat headers" in raw or "architecture " in raw:
             raise ValueError("unreviewed universal Mach-O")
@@ -122,7 +131,10 @@ def parse_linkage(platform, raw):
         raise ValueError("missing or unsupported binary architecture")
     if len(imports) != len(set(imports)) or len(imports) > 512:
         raise ValueError("duplicate or oversized import inventory")
-    return {"architecture": architecture, "imports": imports, "runpaths": runpaths, "symbolVersions": needed, "interpreter": interpreter, "providedSymbolVersions": provided}
+    result = {"architecture": architecture, "imports": imports, "runpaths": runpaths, "symbolVersions": needed, "interpreter": interpreter, "providedSymbolVersions": provided}
+    if platform == "win32":
+        result["delayImports"] = delayed
+    return result
 
 
 def loader_path(importer, value, platform):
@@ -179,10 +191,23 @@ def inspect_observations(root, policy, observations, *, observation_mode="fixtur
         search += [loader_path(path, value, policy["platform"]) for value in parsed["runpaths"]]
         resolved = []
         imports = parsed["imports"] + ([parsed["interpreter"]] if parsed["interpreter"] else [])
+        if policy["platform"] == "win32":
+            arch = policy["architecture"]
+            addon = f"node_modules/@koromix/koffi-win32-{arch}/win32_{arch}/koffi.node"
+            if path == addon and not any(n.casefold() == "node.exe" for n in parsed["delayImports"]):
+                raise ValueError("missing Koffi Node host")
         for name in imports:
             system_name = next((allowed for allowed in systems if allowed == name or policy["platform"] == "win32" and allowed.casefold() == name.casefold()), None)
             candidates = []
-            if name.startswith("@loader_path/"):
+            if policy["platform"] == "win32" and name.casefold() == "node.exe":
+                # Koffi resolves Node-API exports from the process already hosting
+                # the addon. Only the staged Node executable can fill this role.
+                hosts = [p for p in files if PurePosixPath(p).name.casefold() == "node.exe"]
+                if (path != addon or system_name is not None or hosts != ["bin/node.exe"]
+                        or name not in parsed["delayImports"]):
+                    raise ValueError("invalid or ambiguous Koffi Node host")
+                candidates = ["bin/node.exe"]
+            elif name.startswith("@loader_path/"):
                 candidates = [loader_path(path, name, "darwin")]
             elif name.startswith("@rpath/") and policy["platform"] == "darwin":
                 suffix = safe_path(name[len("@rpath/"):])

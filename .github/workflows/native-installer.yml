@@ -4,7 +4,7 @@ on:
     inputs:
       platform:
         type: choice
-        options: [ubuntu-24.04, windows-2022, macos-15-intel]
+        options: [ubuntu-24.04, windows-2022, windows-2025, macos-15-intel, macos-26-intel, macos-15, macos-26]
         required: true
       runtime_run_id:
         description: Source workflow run containing the reviewed runtime artifact
@@ -72,7 +72,7 @@ jobs:
         shell: bash
         env:
           EXPECTED_MANIFEST_SHA256: ${{ inputs.manifest_sha256 }}
-        run: pnpm exec tsx scripts/native/verify.ts apps/desktop/src-tauri/resources/runtime "$EXPECTED_MANIFEST_SHA256"
+        run: pnpm exec tsx scripts/native/verify.ts apps/desktop/src-tauri/resources/runtime "$EXPECTED_MANIFEST_SHA256" "$RUNNER_TEMP/openfilm-macos-deployment.json"
       - name: Resolve exact native target paths
         id: native-target
         shell: bash
@@ -89,7 +89,7 @@ jobs:
         shell: bash
         env:
           NATIVE_TARGET: ${{ steps.native-target.outputs.triple }}
-        run: pnpm --filter @openfilm/desktop tauri build --config src-tauri/tauri.bundle.conf.json --bundles app,dmg --target "$NATIVE_TARGET" -- --locked --message-format=json
+        run: pnpm --filter @openfilm/desktop tauri build --config src-tauri/tauri.bundle.conf.json --config "$RUNNER_TEMP/openfilm-macos-deployment.json" --bundles app,dmg --target "$NATIVE_TARGET" -- --locked --message-format=json
       - name: Build Linux candidate
         if: runner.os == 'Linux'
         shell: bash

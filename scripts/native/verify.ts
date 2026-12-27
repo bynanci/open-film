@@ -1,6 +1,7 @@
+import { macOSDeploymentConfig } from "./macos-deployment.js";
 import { verifyOwnedLaunch } from "./verify-launch.js";
 import { runtimeEnvironment } from "../../apps/server/src/native-launcher.js";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawn } from "node:child_process";
@@ -10,14 +11,18 @@ import {
   runtimePath,
   verifyRuntimeBundle,
 } from "../../apps/server/src/runtime-manifest.js";
-const [bundle, expected] = process.argv.slice(2);
+const [bundle, expected, macOSConfigPath] = process.argv.slice(2);
 if (!bundle || !expected || !/^[a-f0-9]{64}$/u.test(expected))
   throw new Error(
-    "Usage: verify.ts <bundle> <independently-reviewed-manifest-sha256>",
+    "Usage: verify.ts <bundle> <independently-reviewed-manifest-sha256> [macos-config-output]",
   );
 const root = resolve(bundle);
 const manifest = await verifyRuntimeBundle(root, { manifestSha256: expected });
 assertDistributableRuntime(manifest);
+const deployment =
+  manifest.platform === "darwin"
+    ? await macOSDeploymentConfig(root, manifest)
+    : undefined;
 const config = JSON.parse(
   await readFile(resolve("apps/desktop/src-tauri/tauri.conf.json"), "utf8"),
 ) as { version: string };
@@ -62,12 +67,17 @@ try {
     },
   );
   const { ready, closed } = await verifyOwnedLaunch(child);
+  if (deployment && macOSConfigPath)
+    await writeFile(macOSConfigPath, JSON.stringify(deployment), {
+      flag: "wx",
+    });
   console.log(
     JSON.stringify({
       verified: true,
       files: manifest.files.length,
       platform: manifest.platform,
       architecture: manifest.architecture,
+      macOSMinimumSystemVersion: deployment?.bundle.macOS.minimumSystemVersion,
       ready,
       closed,
       automaticUpdates: false,

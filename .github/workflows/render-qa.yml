@@ -46,6 +46,14 @@ jobs:
         with:
           node-version: 26.15.1
           cache: pnpm
+      - name: Check the native dispatch guard on the actual host
+        env:
+          NATIVE_RUNNER_LABEL: ${{ matrix.runner }}
+        run: |
+          node scripts/native/capture-cargo-build.mjs runner installer "$NATIVE_RUNNER_LABEL"
+          if [[ "$RUNNER_OS" != Linux ]]; then
+            node scripts/native/capture-cargo-build.mjs runner runtime-stage "$NATIVE_RUNNER_LABEL"
+          fi
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"

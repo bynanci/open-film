@@ -67,6 +67,16 @@ jobs:
             [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($openfilmBoot))).ToLowerInvariant()
           })
           @{ identicalBootQueries=(@($openfilmBootHashes | Select-Object -Unique).Count -eq 1); bootHashes=$openfilmBootHashes } | ConvertTo-Json | Out-File (Join-Path $openfilmEvidence "owner-scope.json") -Encoding utf8
+      - name: Check pinned Windows addon headers and imports
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python -I -B scripts/native/test-inspect-linkage.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -I -B scripts/native/test-verify-windows-addons.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -I -B scripts/native/verify-windows-addons.py --output "$env:RUNNER_TEMP/openfilm-windows-evidence/native-addons.json"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify source persistence and frame-rate regressions
         env:
           OPENFILM_FONT_PIXEL_QA_DIR: ${{ runner.temp }}/openfilm-windows-evidence/font-pixels
