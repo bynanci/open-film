@@ -2715,6 +2715,69 @@ test("rapid acceptance during a held manual save reserves one receipt and reject
   await unchangedSource();
 });
 
+test("reviews only the selected saved transcript segment without touching adjacent speech or the film", async ({
+  page,
+  request,
+}) => {
+  const { asset, compositionId } = await createSource(request, "One segment");
+  const initial = await transcribe(request, asset.id);
+  const second = initial.document!.segments[1]!;
+  const baseline = await immutableCut(request, asset.id, compositionId);
+  await initialLocale(page);
+  await page.goto("/");
+  await transcriptMode(page);
+  await selectRow(page, 1);
+  await tools(page, "suggestions");
+  const selected = button(page, "reviewSelected");
+  await expect(selected).toBeEnabled();
+  await expect(selected).toHaveAccessibleDescription(/glossary/);
+  await expect(button(page, "languageReview")).toBeEnabled();
+  const draft = "Keep the surrounding words in this line.";
+  await field(page).fill(draft);
+  const pending = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === `/api/assets/${asset.id}/review` &&
+      response.request().method() === "POST",
+  );
+  await selected.click();
+  const response = await pending;
+  expect(response.status()).toBe(202);
+  expect(response.request().postDataJSON()).toEqual({
+    source: "language",
+    segmentIds: [second.id],
+    batchSize: 1,
+  });
+  const { job } = (await response.json()) as { job: Job };
+  await waitJob(request, job.id);
+  const { batches } = await get<{ batches: ReviewBatch[] }>(
+    request,
+    `/review/jobs/${job.id}/batches`,
+  );
+  expect(batches).toHaveLength(1);
+  expect(batches[0]).toMatchObject({
+    status: "completed",
+    segmentIds: [second.id],
+  });
+  const card = page.getByTestId("review-suggestion");
+  await expect(card).toHaveCount(1);
+  await expect(card.getByTestId("review-before")).toHaveText(draft);
+  expect(
+    await card.getByTestId("review-after").locator("ins").textContent(),
+  ).toBe(" [fixture reviewed]");
+  const current = await transcript(request, asset.id);
+  expect(current.document!.segments[0]).toEqual(initial.document!.segments[0]);
+  expect(current.document!.segments[1]!.text).toBe(draft);
+  expect(
+    (await suggestions(request, asset.id, "pending")).suggestions.map(
+      (s) => s.target.segmentId,
+    ),
+  ).toEqual([second.id]);
+  expect(await immutableCut(request, asset.id, compositionId)).toEqual(
+    baseline,
+  );
+  await unchangedSource();
+});
+
 test("retrying a cancelled review saves the manual draft first and rejects the old batch before another provider attempt", async ({
   page,
   request,

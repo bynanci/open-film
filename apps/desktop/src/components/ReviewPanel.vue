@@ -28,6 +28,8 @@ const props = defineProps<{
   projectId: string;
   assetId: string;
   revision?: string;
+  selectedSegmentId?: string;
+  selectedSegmentTime?: string;
   jobs?: readonly Job[];
   flush: () => Promise<boolean>;
 }>();
@@ -275,8 +277,19 @@ async function pageRecovery(direction: number) {
   );
   await refresh();
 }
-async function run(source: "glossary" | "language") {
+async function run(
+  source: "glossary" | "language",
+  scope: "all" | "selected" = "all",
+) {
   if (uncertainAcceptance.value || projectBusy.value) return;
+  // Capture the selection before saving. Losing it must never turn a one-line
+  // request into a full transcript sent to a language provider.
+  const segmentId = props.selectedSegmentId;
+  if (
+    scope === "selected" &&
+    (source !== "language" || !segmentId || !provider.value?.available)
+  )
+    return;
   await reserve(async ({ assetId, current }) => {
     if (
       !(await props.flush()) ||
@@ -285,7 +298,21 @@ async function run(source: "glossary" | "language") {
       projectBusy.value
     )
       return false;
-    await api.runReview(assetId, { source });
+    if (scope === "selected") {
+      if (
+        !segmentId ||
+        segmentId !== props.selectedSegmentId ||
+        !provider.value?.available
+      )
+        return false;
+      await api.runReview(assetId, {
+        source,
+        segmentIds: [segmentId],
+        batchSize: 1,
+      });
+    } else {
+      await api.runReview(assetId, { source });
+    }
     if (!current()) return false;
     emit("activity");
     await refresh(0);
@@ -627,6 +654,25 @@ onBeforeUnmount(() => {
       >
         {{ t("transcript.grantConsent") }}
       </button>
+      <template v-if="selectedSegmentId && selectedSegmentTime">
+        <p id="review-selected-scope" class="editor-note">
+          {{
+            t("transcript.languageSelectionScope", {
+              time: selectedSegmentTime,
+            })
+          }}
+        </p>
+        <button
+          class="editor-button"
+          :disabled="
+            busy || !!uncertainAcceptance || projectBusy || !provider.available
+          "
+          aria-describedby="review-selected-scope"
+          @click="run('language', 'selected')"
+        >
+          {{ t("transcript.reviewSelected") }}
+        </button>
+      </template>
       <button
         class="editor-button"
         :disabled="

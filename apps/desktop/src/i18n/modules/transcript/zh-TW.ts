@@ -100,7 +100,10 @@ export default {
     suggestionsCount: "尚無建議 | {count} 項建議 | {count} 項建議",
     noSuggestions: "尚無待審建議。可尋找詞彙符合項目，或使用選配的語言審閱。",
     providerMissing: "尚未設定語言審閱供應者，仍可使用詞彙建議。",
-    languageReview: "執行語言審閱",
+    languageReview: "校對整份逐字稿",
+    reviewSelected: "只校對所選段落",
+    languageSelectionScope:
+      "單段校對會提供 {time} 這段的文字與識別碼、語言和詞彙表。",
     remoteConsent: "同意後，語言審閱才會將逐字稿文字與詞彙傳給此供應者。",
     grantConsent: "同意所列審閱資料",
     revokeConsent: "撤銷文字審閱同意",

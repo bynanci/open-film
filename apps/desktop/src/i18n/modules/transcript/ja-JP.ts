@@ -119,7 +119,10 @@ export default {
       "確認待ちの提案はありません。用語の一致を検索するか、任意の言語レビューを実行できます。",
     providerMissing:
       "言語レビューのプロバイダーが未設定です。用語の提案は引き続き利用できます。",
-    languageReview: "言語レビューを実行",
+    languageReview: "文字起こし全体を校正",
+    reviewSelected: "選択した区間だけを校正",
+    languageSelectionScope:
+      "個別に校正する場合、{time} の区間のテキストと ID、言語、用語集を送信します。",
     remoteConsent:
       "同意後にのみ、文字起こしと用語をこのプロバイダーに送信します。",
     grantConsent: "記載のレビューデータに同意",

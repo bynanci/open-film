@@ -1644,6 +1644,8 @@ onBeforeUnmount(() => {
         /><ReviewPanel
           v-else
           ref="reviewPanel"
+          :selected-segment-id="selected?.id"
+          :selected-segment-time="selected ? time(selected.start) : undefined"
           :project-id="projectId"
           :asset-id="asset.id"
           :revision="state?.revision"

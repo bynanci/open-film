@@ -120,7 +120,10 @@ export default {
       "No pending suggestions. Find glossary matches or run an optional language review.",
     providerMissing:
       "No language review provider is configured. Glossary suggestions are still available.",
-    languageReview: "Run language review",
+    languageReview: "Review entire transcript",
+    reviewSelected: "Review selected segment",
+    languageSelectionScope:
+      "Single-segment review shares the text and ID at {time}, transcript language and glossary.",
     remoteConsent:
       "Language review sends transcript text and terminology to this provider only after you grant consent.",
     grantConsent: "Allow declared review data",
