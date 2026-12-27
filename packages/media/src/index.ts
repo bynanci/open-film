@@ -808,7 +808,24 @@ async function sampleVerifiedFrame(
   signal?: AbortSignal,
 ): Promise<RepresentativeFrameBytes> {
   const filters = await previewVideoFilters(asset, signal);
-  const args = [
+  const seek =
+    asset.mediaType === "image" || sourceTimeSeconds === 0
+      ? []
+      : ["-ss", sourceTimeSeconds.toFixed(6)];
+  const probe = asset.metadata["openfilm.ffprobe"] as
+    { format?: { format_name?: unknown } } | undefined;
+  const format = probe?.format?.format_name;
+  // For these probed SDR formats FFmpeg can seek to a prior keyframe and
+  // discard intervening frames before delivering the requested sample.
+  const seekInput =
+    seek.length > 0 &&
+    asset.mediaType === "video" &&
+    asset.hdr === false &&
+    (asset.codec === "vp9" || asset.codec === "h264") &&
+    typeof format === "string" &&
+    format.split(",").some((name) => name === "mov" || name === "matroska");
+  const inputOptions = await localMediaInputOptions(path, signal);
+  const args = (early: boolean) => [
     "-v",
     "error",
     "-nostdin",
@@ -816,12 +833,11 @@ async function sampleVerifiedFrame(
     "1",
     "-filter_threads",
     "1",
-    ...(await localMediaInputOptions(path, signal)),
+    ...inputOptions,
+    ...(early ? ["-accurate_seek", ...seek] : []),
     "-i",
     path,
-    ...(asset.mediaType === "image" || sourceTimeSeconds === 0
-      ? []
-      : ["-ss", sourceTimeSeconds.toFixed(6)]),
+    ...(early ? [] : seek),
     "-frames:v",
     "1",
     "-vf",
@@ -838,17 +854,44 @@ async function sampleVerifiedFrame(
     "mjpeg",
     "pipe:1",
   ];
-  const result = await runProcess("ffmpeg", args, {
-    signal,
-    timeoutMs: 120_000,
-    maxOutputBytes: 512 * 1024,
-  });
-  if (
-    result.stdout.length < 4 ||
-    result.stdout[0] !== 0xff ||
-    result.stdout[1] !== 0xd8 ||
-    result.stdout[2] !== 0xff
-  )
+  const deadline = performance.now() + 120_000;
+  const decode = (early: boolean) => {
+    checkAbort(signal);
+    const timeoutMs = Math.floor(deadline - performance.now());
+    if (timeoutMs <= 0) throw new Error("ffmpeg exceeded its time limit");
+    return runProcess("ffmpeg", args(early), {
+      signal,
+      timeoutMs,
+      maxOutputBytes: 512 * 1024,
+    });
+  };
+  const valid = (bytes: Buffer) =>
+    bytes.length >= 4 &&
+    bytes[0] === 0xff &&
+    bytes[1] === 0xd8 &&
+    bytes[2] === 0xff &&
+    bytes.at(-2) === 0xff &&
+    bytes.at(-1) === 0xd9;
+  let result: ProcessOutput | undefined;
+  if (seekInput) {
+    try {
+      const fast = await decode(true);
+      if (!fast.stderr && valid(fast.stdout)) result = fast;
+    } catch (error) {
+      // Some indexes cannot be sought. Only a decoder exit is recoverable,
+      // never a cancellation, launch failure, timeout or output bound.
+      checkAbort(signal);
+      if (
+        !(error instanceof Error) ||
+        !/^ffmpeg exited [0-9]+:/u.test(error.message)
+      )
+        throw error;
+    }
+  }
+  // No frame or a seek error falls back to the original post-input trim
+  // on the same hash-verified snapshot, using only the remaining time.
+  result ??= await decode(false);
+  if (!valid(result.stdout))
     throw new Error(
       "FFmpeg did not produce a valid bounded JPEG representative frame.",
     );
