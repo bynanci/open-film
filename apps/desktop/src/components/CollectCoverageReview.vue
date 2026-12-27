@@ -351,8 +351,7 @@ onBeforeUnmount(reset);
             :disabled="!offset"
             @click="offset -= 50"
           >
-            {{ t("collectDelivery.previous") }}</button
-          ><span>{{
+            {{ t("collectDelivery.previous") }}</button><span>{{
             t("collectDelivery.pageCount", {
               first: offset + 1,
               last: offset + entries.length,

@@ -180,8 +180,7 @@ function accept() {
         :disabled="busy || disabled || !referenceId"
         @click="run"
       >
-        {{ t("primaryColor.measure") }}</button
-      ><button
+        {{ t("primaryColor.measure") }}</button><button
         v-if="busy || report"
         class="editor-button"
         :disabled="applied"

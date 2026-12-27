@@ -204,8 +204,9 @@ onBeforeUnmount(() => {
           type="submit"
           :disabled="unavailable || !source.trim()"
         >
-          {{ t(editId ? "transcript.saveTerm" : "transcript.addTerm") }}</button
-        ><button
+          {{
+            t(editId ? "transcript.saveTerm" : "transcript.addTerm")
+          }}</button><button
           v-if="editId"
           class="editor-button"
           type="button"
@@ -232,8 +233,7 @@ onBeforeUnmount(() => {
           :disabled="unavailable"
           @click="edit(entry)"
         >
-          <span>{{ entry.source }}</span
-          ><span aria-hidden="true">→</span
+          <span>{{ entry.source }}</span><span aria-hidden="true">→</span
           ><strong>{{
             entry.replacement || t("transcript.removeMatchedText")
           }}</strong
@@ -256,8 +256,9 @@ onBeforeUnmount(() => {
     </ul>
     <div v-if="pages > 1" class="editor-actions">
       <button class="editor-button" :disabled="page === 0" @click="page--">
-        {{ t("transcript.previousPage") }}</button
-      ><span>{{ t("transcript.page", { page: page + 1, pages }) }}</span
+        {{ t("transcript.previousPage") }}</button><span>{{
+        t("transcript.page", { page: page + 1, pages })
+      }}</span
       ><button
         class="editor-button"
         :disabled="page >= pages - 1"

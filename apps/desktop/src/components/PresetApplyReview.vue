@@ -415,8 +415,12 @@ onBeforeUnmount(() => tasks.cancel());
     <p v-if="working" role="status">{{ t("presets.working") }}</p>
     <div class="preset-actions">
       <button type="button" :disabled="!canReview" @click="makeReview">
-        {{ t("presets.previewChanges") }}</button
-      ><button type="button" @click="close">{{ t("presets.cancel") }}</button>
+        {{ t("presets.previewChanges") }}</button><button
+        type="button"
+        @click="close"
+      >
+        {{ t("presets.cancel") }}
+      </button>
     </div>
     <section v-if="review && !review.plan" class="preset-result">
       <p>{{ t("presets.exactChange", { name: review.snapshot.name }) }}</p>
@@ -469,8 +473,9 @@ onBeforeUnmount(() => tasks.cancel());
       <p>{{ t("presets.undoHint") }}</p>
       <details>
         <summary>{{ t("presets.identity") }}</summary>
-        <code>{{ review.snapshot.canonicalId }}</code
-        ><code>{{ review.reviewSha256 }}</code>
+        <code>{{ review.snapshot.canonicalId }}</code><code>{{
+          review.reviewSha256
+        }}</code>
       </details>
       <button type="button" :disabled="working || disabled" @click="accept">
         {{ t("presets.accept") }}

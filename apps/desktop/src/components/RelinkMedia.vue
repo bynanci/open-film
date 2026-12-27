@@ -555,12 +555,13 @@ watch(
       >
         <legend>{{ assetName(match.assetId) }}</legend>
         <div class="relink-original">
-          <span>{{ t("media.relink.previous") }}</span
-          ><code :title="originalPath(match.assetId)">{{
-            originalPath(match.assetId)
-              ? compactPath(originalPath(match.assetId)!)
-              : t("media.relink.detailsUnavailable")
-          }}</code
+          <span>{{ t("media.relink.previous") }}</span><code
+            :title="originalPath(match.assetId)"
+            >{{
+              originalPath(match.assetId)
+                ? compactPath(originalPath(match.assetId)!)
+                : t("media.relink.detailsUnavailable")
+            }}</code
           ><template
             v-if="
               assetsById.get(match.assetId)?.uri &&

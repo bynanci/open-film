@@ -292,8 +292,7 @@ watch(
             @keydown.esc.stop.prevent="closePreview"
           >
             <div class="preview-heading">
-              <strong>{{ assetMap.get(playingAssetId)?.name }}</strong
-              ><button
+              <strong>{{ assetMap.get(playingAssetId)?.name }}</strong><button
                 type="button"
                 class="icon-button"
                 :aria-label="t('app.storyGraph.storyboard.closePreview')"
@@ -369,8 +368,7 @@ watch(
               t("app.composition.target", {
                 duration: duration(beat.targetDuration),
               })
-            }}</span
-            ><template v-if="getBeatClips(beat.id).length"
+            }}</span><template v-if="getBeatClips(beat.id).length"
               ><span aria-hidden="true">·</span
               ><span class="timing-actual">{{
                 t("app.story.actual", {

@@ -48,8 +48,7 @@ const { t } = useI18n();
     >
       <span class="editor-beat-number">{{
         formatNumber(index + 1, { minimumIntegerDigits: 2 })
-      }}</span
-      ><span class="editor-beat-copy"
+      }}</span><span class="editor-beat-copy"
         ><strong>{{ group.title }}</strong
         ><small :title="group.intent">{{
           group.intent || t("editor.beats.intentHint")

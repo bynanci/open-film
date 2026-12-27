@@ -1034,8 +1034,7 @@ onBeforeUnmount(() => {
           :disabled="busy || (!state?.canUndo && !hasPending)"
           @click="undo('undo')"
         >
-          {{ t("transcript.undo") }}</button
-        ><button
+          {{ t("transcript.undo") }}</button><button
           class="editor-button"
           :disabled="busy || !state?.canRedo || hasPending"
           @click="undo('redo')"
@@ -1121,8 +1120,10 @@ onBeforeUnmount(() => {
                 class="editor-button"
                 @click="flush"
               >
-                {{ t("transcript.retrySave") }}</button
-              ><button class="editor-button" @click="downloadDraft">
+                {{ t("transcript.retrySave") }}</button><button
+                class="editor-button"
+                @click="downloadDraft"
+              >
                 {{ t("transcript.downloadDraft") }}</button
               ><button
                 class="editor-button"
@@ -1145,8 +1146,10 @@ onBeforeUnmount(() => {
                 discardConfirmation = false;
               "
             >
-              {{ t("transcript.discardDraft") }}</button
-            ><button class="editor-button" @click="discardConfirmation = false">
+              {{ t("transcript.discardDraft") }}</button><button
+              class="editor-button"
+              @click="discardConfirmation = false"
+            >
               {{ t("transcript.cancel") }}
             </button>
           </div>
@@ -1174,8 +1177,7 @@ onBeforeUnmount(() => {
                   :disabled="!currentMatch || busy || searchBusy"
                   @click="replace(false)"
                 >
-                  {{ t("transcript.replaceCurrent") }}</button
-                ><button
+                  {{ t("transcript.replaceCurrent") }}</button><button
                   class="editor-button"
                   :disabled="
                     !searchIsCurrent ||
@@ -1204,8 +1206,7 @@ onBeforeUnmount(() => {
                     { count: formatNumber(search?.totalMatches ?? 0) },
                     search?.totalMatches ?? 0,
                   )
-                }}</span
-                ><button
+                }}</span><button
                   class="editor-button"
                   :disabled="!currentMatch || searchBusy"
                   @click="seekMatch(-1)"
@@ -1246,8 +1247,9 @@ onBeforeUnmount(() => {
                   "
                   @click="select(segment)"
                 >
-                  <time>{{ time(segment.start) }}</time
-                  ><span>{{ segment.text }}</span>
+                  <time>{{ time(segment.start) }}</time><span>{{
+                    segment.text
+                  }}</span>
                 </button>
                 <div
                   v-if="selectedId === segment.id"
@@ -1290,8 +1292,7 @@ onBeforeUnmount(() => {
                       "
                       @click="split()"
                     >
-                      {{ t("transcript.splitPlayhead") }}</button
-                    ><button
+                      {{ t("transcript.splitPlayhead") }}</button><button
                       class="editor-button"
                       :disabled="busy || segment.text.length < 2"
                       @click="split(true)"
@@ -1364,8 +1365,7 @@ onBeforeUnmount(() => {
                   { count: formatNumber(state.total) },
                   state.total,
                 )
-              }}</span
-              ><button
+              }}</span><button
                 class="editor-button"
                 :disabled="busy || state.offset === 0"
                 @click="loadPage(Math.max(0, state.offset - 100))"
@@ -1386,8 +1386,11 @@ onBeforeUnmount(() => {
               </button>
             </div>
             <div v-if="rememberableCorrection" class="transcript-remember">
-              <span>{{ t("transcript.rememberCorrection") }}</span
-              ><button class="editor-button" :disabled="busy" @click="remember">
+              <span>{{ t("transcript.rememberCorrection") }}</span><button
+                class="editor-button"
+                :disabled="busy"
+                @click="remember"
+              >
                 {{ t("transcript.remember") }}
               </button>
             </div>
@@ -1452,8 +1455,7 @@ onBeforeUnmount(() => {
                     refreshRevisions();
                   "
                 >
-                  {{ t("transcript.previousPage") }}</button
-                ><span>{{
+                  {{ t("transcript.previousPage") }}</button><span>{{
                   t("transcript.page", {
                     page: Math.floor(revisionOffset / 100) + 1,
                     pages: Math.ceil(revisionTotal / 100),
@@ -1564,8 +1566,10 @@ onBeforeUnmount(() => {
             >
               <p>{{ t("transcript.retranscribeWarning") }}</p>
               <button class="editor-button" @click="transcription">
-                {{ t("transcript.continueTranscription") }}</button
-              ><button class="editor-button" @click="transcribeWarning = false">
+                {{ t("transcript.continueTranscription") }}</button><button
+                class="editor-button"
+                @click="transcribeWarning = false"
+              >
                 {{ t("transcript.keepCurrent") }}
               </button>
             </div>
@@ -1584,8 +1588,7 @@ onBeforeUnmount(() => {
               class="precision-job"
               role="status"
             >
-              <span>{{ t("transcript.transcribe") }}</span
-              ><progress
+              <span>{{ t("transcript.transcribe") }}</span><progress
                 :value="job.progress"
                 max="1"
                 :aria-label="t('transcript.transcribe')"

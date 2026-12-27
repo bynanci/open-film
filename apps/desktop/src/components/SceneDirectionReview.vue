@@ -555,8 +555,7 @@ onBeforeUnmount(() => {
               :aria-pressed="previewId === action.id"
               @click="preview(action)"
             >
-              {{ t("editor.direction.preview") }}</button
-            ><button
+              {{ t("editor.direction.preview") }}</button><button
               class="editor-button"
               type="button"
               data-testid="direction-skip"
@@ -593,8 +592,7 @@ onBeforeUnmount(() => {
             :disabled="busy || reopenRequired"
             @click="sendPending"
           >
-            {{ t("editor.direction.retry") }}</button
-          ><button
+            {{ t("editor.direction.retry") }}</button><button
             v-else
             class="editor-button primary"
             data-testid="direction-accept"

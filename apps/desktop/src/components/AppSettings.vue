@@ -195,10 +195,11 @@ onBeforeUnmount(() => previousFocus?.focus());
               <Icon name="folder" />
             </button>
           </div>
-          <small>{{ t("app.settings.storageHint") }}</small
-          ><span v-if="pickerFailed" role="alert">{{
-            t("app.create.pickerFailed")
-          }}</span></label
+          <small>{{ t("app.settings.storageHint") }}</small><span
+            v-if="pickerFailed"
+            role="alert"
+            >{{ t("app.create.pickerFailed") }}</span
+          ></label
         >
       </div>
       <WorkspaceModeSwitch />

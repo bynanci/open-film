@@ -168,8 +168,7 @@ const references = computed(() =>
             data-testid="primary-apply"
             :disabled="blocked || !valid"
           >
-            {{ t("primaryColor.apply") }}</button
-          ><button
+            {{ t("primaryColor.apply") }}</button><button
             class="editor-button"
             type="button"
             @click="draft = { ...PRIMARY_COLOR_IDENTITY }"

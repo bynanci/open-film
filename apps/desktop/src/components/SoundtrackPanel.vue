@@ -602,8 +602,7 @@ function startPlayback() {
             </div>
             <div class="editor-actions">
               <button class="editor-button" @click="configure('add')">
-                {{ t("editor.sound.applyDuck") }}</button
-              ><button
+                {{ t("editor.sound.applyDuck") }}</button><button
                 v-if="selectedAudio.audioAutomation?.ducking?.length"
                 class="editor-button"
                 @click="configure('remove')"
