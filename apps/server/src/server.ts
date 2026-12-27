@@ -6139,7 +6139,13 @@ export async function startServer(options: ServerOptions = {}) {
           return;
         }
         if (method === "GET" && route === "/api/jobs") {
-          const jobs = application.catalog.listJobs();
+          const jobs = application.catalog
+            .listJobs()
+            .map((job) =>
+              job.type === "proxy" && job.status === "running"
+                ? application.proxyCache.withLiveProgress(job)
+                : job,
+            );
           const analysisRecovery = Object.fromEntries(
             Object.entries(
               application.intelligence.analysisRecoveryStatuses(jobs),

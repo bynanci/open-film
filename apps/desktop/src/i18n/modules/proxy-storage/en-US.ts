@@ -61,6 +61,8 @@ export default {
     jobTitle: "Preview preparation",
     status: {
       queued: "Queued",
+      encoding: "Encoding",
+      checking: "Checking preview",
       running: "Preparing",
       cancelling: "Stopping…",
       ready: "Ready",

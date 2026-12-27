@@ -60,6 +60,8 @@ This makes a lightweight copy of the whole source, shared by cuts from that
 source. Choose **Reload preview** when you are ready to switch the current player.
 Exports still use originals.
 
+Check progress in the window that started the job. The percentage during encoding follows the processed time in this source. At 99% OpenFilm checks the file. Wait for **Ready** before switching previews. Short clips may finish between updates. Cancelling preview preparation leaves the original intact.
+
 In Library, preparing or retrying a page starts only the corresponding jobs.
 Choose **Run queued** to run all pending jobs.
 

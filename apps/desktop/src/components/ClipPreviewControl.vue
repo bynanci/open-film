@@ -42,6 +42,27 @@ const preparing = computed(
   () =>
     state.value?.status === "running" || state.value?.status === "cancelling",
 );
+// The source read and job list refresh independently. Never display another
+// attempt's clock, including the previous asset during a rapid selection.
+const encoding = computed(() => {
+  const current = job.value;
+  if (
+    !current ||
+    !state.value ||
+    current.id !== state.value.jobId ||
+    state.value.status !== "running" ||
+    current.status !== "running" ||
+    current.proxyCache?.cancelRequestedAt
+  )
+    return undefined;
+  if (current.stage === "encoding" || current.stage === "checking")
+    return current;
+  return undefined;
+});
+const progress = computed(() => {
+  const fraction = encoding.value?.progress;
+  return fraction && fraction > 0 && fraction < 1 ? fraction : undefined;
+});
 const ready = computed(() => state.value?.status === "ready");
 
 const hint = computed(() =>
@@ -192,15 +213,22 @@ onBeforeUnmount(() => {
         {{ t("proxyStorage.cancel") }}
       </button>
       <span role="status" aria-live="polite">
-        {{ state ? t(`proxyStorage.status.${state.status}`) : "" }}
+        {{
+          state
+            ? t(`proxyStorage.status.${encoding?.stage ?? state.status}`)
+            : ""
+        }}
       </span>
+      <span v-if="progress !== undefined && !error" aria-hidden="true"
+        >{{ Math.round(progress * 100) }}%</span
+      >
     </div>
     <p v-if="error" role="alert">{{ error }}</p>
     <progress
       v-else-if="preparing || submitting"
       :aria-label="t('proxyStorage.clipHeading')"
       max="1"
-      :value="job?.id === state?.jobId ? job?.progress : undefined"
+      :value="progress"
     />
   </section>
 </template>

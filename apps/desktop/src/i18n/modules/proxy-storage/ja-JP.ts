@@ -61,6 +61,8 @@ export default {
     jobTitle: "プレビュー準備",
     status: {
       queued: "待機中",
+      encoding: "変換中",
+      checking: "プレビューを検証中",
       running: "準備中",
       cancelling: "停止中…",
       ready: "準備完了",

@@ -2977,8 +2977,19 @@ async function proxyStorageChanged(projectId: string) {
   }
 }
 function jobTitle(job: Job): string {
-  if (job.type === "proxy")
-    return `${t("proxyStorage.jobTitle")} · ${t(`proxyStorage.status.${job.status === "completed" ? "ready" : job.proxyCache?.cancelRequestedAt && job.status === "running" ? "cancelling" : job.status}`)}`;
+  if (job.type === "proxy") {
+    const status =
+      job.status === "completed"
+        ? "ready"
+        : job.status !== "running"
+          ? job.status
+          : job.proxyCache?.cancelRequestedAt
+            ? "cancelling"
+            : job.stage === "encoding" || job.stage === "checking"
+              ? job.stage
+              : "running";
+    return `${t("proxyStorage.jobTitle")} · ${t(`proxyStorage.status.${status}`)}`;
+  }
   if (job.type === "analysis-run")
     return t(`app.import.analysis.status.${job.status}`);
   if (job.type === "scene-script-review")
@@ -3989,7 +4000,7 @@ onUnmounted(() => {
               class="job-status"
               >{{
                 job.status === "running" || job.status === "queued"
-                  ? job.type === "import" || (job.progress ?? 0) > 0
+                  ? (job.progress ?? 0) > 0
                     ? `${progress(job)}%`
                     : t("app.activity.inProgress")
                   : t(`app.activity.status.${job.status}`)
@@ -3998,28 +4009,26 @@ onUnmounted(() => {
           </div>
           <progress
             v-if="job.status === 'running' || job.status === 'queued'"
-            :value="
-              job.type === 'import' || (job.progress ?? 0) > 0
-                ? progress(job)
-                : undefined
-            "
+            :value="(job.progress ?? 0) > 0 ? progress(job) : undefined"
             max="100"
             :aria-label="
-              job.type === 'render'
-                ? t('app.activity.previewProgress')
-                : job.type === 'analysis-run'
-                  ? t('app.import.analysis.progress')
-                  : ['transcribe', 'waveform', 'scenes'].includes(job.type)
-                    ? t('precision.analysis')
-                    : [
-                          'glossary-review',
-                          'language-review',
-                          'scene-script-review',
-                        ].includes(job.type)
-                      ? job.type === 'scene-script-review'
-                        ? t('scriptReview.running')
-                        : t('transcript.jobStages.reviewing')
-                      : t('app.activity.importProgress')
+              job.type === 'proxy'
+                ? t('proxyStorage.jobTitle')
+                : job.type === 'render'
+                  ? t('app.activity.previewProgress')
+                  : job.type === 'analysis-run'
+                    ? t('app.import.analysis.progress')
+                    : ['transcribe', 'waveform', 'scenes'].includes(job.type)
+                      ? t('precision.analysis')
+                      : [
+                            'glossary-review',
+                            'language-review',
+                            'scene-script-review',
+                          ].includes(job.type)
+                        ? job.type === 'scene-script-review'
+                          ? t('scriptReview.running')
+                          : t('transcript.jobStages.reviewing')
+                        : t('app.activity.importProgress')
             "
           />
           <AnalysisJobActions

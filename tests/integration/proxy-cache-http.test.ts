@@ -315,6 +315,90 @@ it.each(["direct", "normalized-alias", "symlink-alias", "hardlink-alias"])(
   },
 );
 
+it("shows live, monotone encoding progress without recording a completed proxy early", async () => {
+  let report: ((value: number) => void) | undefined;
+  let started!: () => void;
+  let release!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const resume = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const observed: number[] = [];
+  const f = await fixture({
+    proxyGenerator: async (asset, output, signal, options) => {
+      report = options?.onProgress;
+      started();
+      await resume;
+      await createProxy(asset, output, signal, {
+        ...options,
+        onProgress: (value) => {
+          observed.push(value);
+          report?.(value);
+        },
+      });
+    },
+  });
+  const active = async () => {
+    const jobs = (await (await fetch(`${f.base}/jobs`)).json()).jobs as Job[];
+    return jobs.find((job) => job.type === "proxy")!;
+  };
+  expect(
+    (
+      await f.post("/proxy-cache/queue", {
+        projectId: f.projectId,
+        requestId: "encode-progress",
+        assetIds: ["video"],
+      })
+    ).status,
+  ).toBe(202);
+  expect(
+    (await f.post("/proxy-cache/run", { projectId: f.projectId })).status,
+  ).toBe(202);
+  try {
+    await ready;
+    expect(report).toBeTypeOf("function");
+    for (const value of [0.412, 0.409, NaN, -1, Infinity]) report?.(value);
+    const encoding = await active();
+    expect(encoding).toMatchObject({
+      status: "running",
+      stage: "encoding",
+      progress: 0.41,
+    });
+    expect(encoding.proxyCache?.output).toBeUndefined();
+    const peer = await OpenFilmApplication.openForExport(f.project);
+    try {
+      expect(peer.catalog.getJob(encoding.id)).toMatchObject({
+        progress: 0,
+        stage: "verifying",
+      });
+    } finally {
+      peer.close();
+    }
+    report?.(1);
+    expect(await active()).toMatchObject({ status: "running", progress: 0.98 });
+  } finally {
+    release();
+  }
+  await expect
+    .poll(async () => (await active()).status, { timeout: 15_000 })
+    .toBe("completed");
+  expect(observed.length).toBeGreaterThan(0);
+  expect(
+    observed.every(
+      (value) => Number.isFinite(value) && value > 0 && value <= 1,
+    ),
+  ).toBe(true);
+  report?.(0.9);
+  expect(await active()).toMatchObject({
+    status: "completed",
+    stage: "ready",
+    progress: 1,
+  });
+  expect((await active()).proxyCache?.output?.hash).toMatch(/^[a-f0-9]{64}$/u);
+});
+
 it("keeps cancellation outside the mutation queue and waits for owned work to settle", async () => {
   let started!: () => void;
   const ready = new Promise<void>((resolve) => {

@@ -150,6 +150,15 @@ export class ProxyCacheService {
   private running?: Promise<ProxyRunResult>;
   private readonly controllers = new Map<string, AbortController>();
   private readonly imported = new Map<string, MediaAsset>();
+  // The FIFO owns a single encoder. Keep its clock in memory so progress
+  // cannot contend with project writes or overwrite a peer's cancellation.
+  private encoding?: {
+    jobId: string;
+    task: ProxyCacheTask;
+    signal: AbortSignal;
+    progress: number;
+    stage: "encoding" | "checking";
+  };
   private readonly maintenance: ProxyCacheMaintenance;
   private diskProtection?: { identity: string; ids: Set<string> };
   private readonly streamed = new Map<string, string>();
@@ -696,6 +705,27 @@ export class ProxyCacheService {
     }
   }
 
+  withLiveProgress(job: Job): Job {
+    const live = this.encoding;
+    const task = job.proxyCache;
+    if (
+      !live ||
+      live.signal.aborted ||
+      job.id !== live.jobId ||
+      job.type !== "proxy" ||
+      job.status !== "running" ||
+      !task ||
+      task.cancelRequestedAt !== undefined ||
+      task.projectId !== live.task.projectId ||
+      task.assetId !== live.task.assetId ||
+      task.generation !== live.task.generation ||
+      task.owner.token !== live.task.owner.token ||
+      task.inputFingerprint !== live.task.inputFingerprint
+    )
+      return job;
+    return { ...job, stage: live.stage, progress: live.progress };
+  }
+
   private currentTask(
     id: string,
     task: ProxyCacheTask,
@@ -862,12 +892,38 @@ export class ProxyCacheService {
         task.sourceHash,
         async (snapshot) => {
           this.currentTask(jobId, task, lease, signal);
+          const live: NonNullable<ProxyCacheService["encoding"]> = {
+            jobId,
+            task,
+            signal,
+            progress: 0,
+            stage: "encoding",
+          };
+          this.encoding = live;
           await this.generator(
             { ...asset, uri: pathToFileURL(snapshot).href },
             output,
             signal,
-            { maximumBytes: remaining },
+            {
+              maximumBytes: remaining,
+              onProgress: (fraction) => {
+                if (
+                  signal.aborted ||
+                  live.stage !== "encoding" ||
+                  !Number.isFinite(fraction)
+                )
+                  return;
+                // Whole percentages bound UI updates. Publication is the
+                // only operation that can mark a preview 100% ready.
+                live.progress = Math.max(
+                  live.progress,
+                  Math.min(98, Math.round(fraction * 100)) / 100,
+                );
+              },
+            },
           );
+          live.stage = "checking";
+          live.progress = 0.99;
         },
         { signal, temporaryRoot: work, maximumBytes },
       );
@@ -1064,6 +1120,7 @@ export class ProxyCacheService {
         });
       return status;
     } finally {
+      if (this.encoding?.signal === signal) this.encoding = undefined;
       clearInterval(monitor);
       if (this.controllers.get(jobId) === controller)
         this.controllers.delete(jobId);

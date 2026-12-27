@@ -27,6 +27,7 @@ import type {
   SourceInput,
 } from "@openfilm/plugin-sdk";
 import { resolveTimestamp } from "@openfilm/metadata";
+import { proxyProgress } from "./proxy-progress.js";
 import { probeColor, previewIssue, hdrToneMapFilter } from "./color.js";
 import { localMediaInputOptions } from "./input-policy.js";
 import { withVerifiedSourceFile } from "./verified-source.js";
@@ -864,7 +865,10 @@ export async function createProxy(
   asset: MediaAsset,
   output: string,
   signal?: AbortSignal,
-  options: { maximumBytes?: number } = {},
+  options: {
+    maximumBytes?: number;
+    onProgress?: (fraction: number) => void;
+  } = {},
 ): Promise<void> {
   if (
     options.maximumBytes !== undefined &&
@@ -872,6 +876,8 @@ export async function createProxy(
   )
     throw new Error("Proxy byte bound must be a positive safe integer.");
   await ensureDerivedOutput(asset, output);
+  const onStdout = proxyProgress(asset.duration, options.onProgress);
+  const progress = onStdout ? ["-progress", "pipe:1", "-nostats"] : [];
   if (asset.mediaType === "audio") {
     const issue = previewIssue(asset);
     if (issue) throw new Error(issue);
@@ -881,6 +887,7 @@ export async function createProxy(
         "-v",
         "error",
         "-nostdin",
+        ...progress,
         "-threads",
         "1",
         ...(await localMediaInputOptions(localPath(asset.uri), signal)),
@@ -903,7 +910,7 @@ export async function createProxy(
           : ["-fs", String(options.maximumBytes)]),
         output,
       ],
-      { signal, timeoutMs: 600000 },
+      { signal, timeoutMs: 600000, onStdout },
     );
     return;
   }
@@ -918,6 +925,7 @@ export async function createProxy(
       "-v",
       "error",
       "-nostdin",
+      ...progress,
       "-threads",
       "2",
       "-filter_threads",
@@ -954,7 +962,7 @@ export async function createProxy(
         : ["-fs", String(options.maximumBytes)]),
       output,
     ],
-    { signal, timeoutMs: 600000 },
+    { signal, timeoutMs: 600000, onStdout },
   );
 }
 
