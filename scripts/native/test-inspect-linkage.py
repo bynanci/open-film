@@ -96,6 +96,73 @@ Version needs section '.gnu.version_r':
         root,policy,obs=self.fixture()
         (root/"bin/tool").unlink(); (root/"bin/tool").symlink_to("lib/libcodec.so")
         with self.assertRaises(ValueError): linkage.inspect_observations(root,policy,obs)
+    def test_macos_homebrew_install_names_are_never_system_or_bundled_imports(self):
+        for prefix in ('@@HOMEBREW_CELLAR@@', '@@HOMEBREW_PREFIX@@', '/opt/homebrew', '/usr/local/Cellar'):
+            with self.subTest(prefix=prefix):
+                root,policy,_=self.fixture()
+                name=prefix+'/ffmpeg-full/9.1_1/lib/libavdevice.63.dylib'
+                raw=MACH.replace('@loader_path/lib/libcodec.dylib',name)
+                policy.update(platform='darwin',architecture='arm64')
+                policy['baseline']['architecture']='arm64'
+                policy['files']={'bin/tool':linkage.file_hash(root/'bin/tool')}
+                policy['systemImports']={'/usr/lib/libSystem.B.dylib':{'reason':'fixture OS','symbolVersions':[]}}
+                with self.assertRaisesRegex(ValueError,'unsupported import path'):
+                    linkage.inspect_observations(root,policy,{'bin/tool':raw})
+                policy['systemImports'][name]={'reason':'fixture OS','symbolVersions':[]}
+                with self.assertRaisesRegex(ValueError,'developer path'):
+                    linkage.inspect_observations(root,policy,{'bin/tool':raw})
+
+    def windows_addon(self, arch="x64"):
+        root,policy,_=self.fixture()
+        addon=f"node_modules/@koromix/koffi-win32-{arch}/win32_{arch}/koffi.node"
+        (root/addon).parent.mkdir(parents=True)
+        (root/addon).write_bytes(b"fixture addon")
+        (root/"bin/node.exe").write_bytes(b"fixture host")
+        machine="8664 machine (x64)" if arch=="x64" else "AA64 machine (ARM64)"
+        policy.update(platform="win32",architecture=arch,entrypoints=[addon])
+        policy["baseline"]["architecture"]=arch
+        policy["files"]={p:linkage.file_hash(root/p) for p in [addon,"bin/node.exe"]}
+        policy["systemImports"]={n:{"reason":"fixture OS","symbolVersions":[]} for n in ["KERNEL32.dll","ADVAPI32.dll"]}
+        raw=machine+"\n  Image has the following dependencies:\n    KERNEL32.dll\n    ADVAPI32.dll\n  Image has the following delay load dependencies:\n    NODE.EXE\n  Summary\n"
+        return root,policy,{addon:raw,"bin/node.exe":machine+"\n  Summary\n"},addon
+
+    def test_pe_koffi_delay_host_is_bound_to_the_inventory(self):
+        for arch in ("x64","arm64"):
+            root,policy,obs,_=self.windows_addon(arch)
+            result=linkage.inspect_observations(root,policy,obs)
+            addon,host=result["binaries"]
+            self.assertEqual(addon["delayImports"],["NODE.EXE"])
+            self.assertEqual(addon["resolved"][-1],{"import":"NODE.EXE","kind":"bundled","path":"bin/node.exe"})
+            self.assertEqual(host["sha256"],linkage.file_hash(root/"bin/node.exe"))
+
+    def test_pe_koffi_host_rejects_unreviewed_imports_aliases_and_wrong_host(self):
+        for fault in ("normal","missing","duplicate","other-exe","alias","system","foreign-addon","host-absent",
+                      "missing-observation","wrong-architecture","tampered-host","adjacent-shadow"):
+            with self.subTest(fault=fault):
+                root,policy,obs,addon=self.windows_addon()
+                if fault=="normal":obs[addon]=obs[addon].replace("delay load ","")
+                if fault=="missing":obs[addon]=obs[addon].replace("NODE.EXE","")
+                if fault=="duplicate":obs[addon]=obs[addon].replace("NODE.EXE","NODE.EXE\n    node.exe")
+                if fault=="other-exe":obs[addon]=obs[addon].replace("NODE.EXE","OTHER.EXE")
+                if fault=="alias":obs[addon]=obs[addon].replace("NODE.EXE","bin/node.exe")
+                if fault=="system":policy["systemImports"]["Node.exe"]={"reason":"fixture","symbolVersions":[]}
+                if fault=="foreign-addon":
+                    policy["entrypoints"]=["bin/tool"]
+                    obs["bin/tool"]=obs.pop(addon)
+                    policy["files"].pop(addon)
+                    policy["files"]["bin/tool"]=linkage.file_hash(root/"bin/tool")
+                if fault=="host-absent":policy["files"].pop("bin/node.exe")
+                if fault=="missing-observation":obs.pop("bin/node.exe")
+                if fault=="wrong-architecture":obs["bin/node.exe"]="AA64 machine (ARM64)"
+                if fault=="tampered-host":(root/"bin/node.exe").write_bytes(b"changed")
+                if fault=="adjacent-shadow":
+                    shadow=str(Path(addon).with_name("NODE.EXE").as_posix())
+                    (root/shadow).write_bytes(b"shadow")
+                    policy["files"][shadow]=linkage.file_hash(root/shadow)
+                    policy["entrypoints"].append(shadow)
+                    obs[shadow]=obs["bin/node.exe"]
+                with self.assertRaises(ValueError):linkage.inspect_observations(root,policy,obs)
+
     def test_pe_adjacent_and_macho_loader_relative(self):
         for platform,arch,raw,library,system in [("win32","x64",PE,"codec.dll","KERNEL32.dll"),("darwin","arm64",MACH,"lib/libcodec.dylib","/usr/lib/libSystem.B.dylib")]:
             with self.subTest(platform=platform):

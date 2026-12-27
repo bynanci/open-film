@@ -1,5 +1,43 @@
 # Reproducible render QA (D7A)
 
+## 2026-12-27 — process ownership on all three hosts
+
+The render matrix also runs the review and media analysis recovery suites
+on Linux, Windows Server 2025 and macOS 26. Previously, the recovery tests
+skipped the dead-child cases on macOS and the Windows workflow tested the
+platform queries with mocks. Each suite now opens a disposable project while
+a real worker holds it, terminates and reaps a separate test worker, and
+checks recovery and preserved results. The occupied PID case changes the
+reservation token on a live child. It does not force OS-level PID reuse.
+
+The matrix invokes the actual Tauri Node runner in a temporary checkout path
+with spaces, Chinese characters and URL delimiters. A recorder checks the
+module URL and original arguments before Cargo. This covers the script
+entry point on each host. A signed installer still needs its own lifecycle
+checks on a clean account.
+
+## 2026-12-27 — macOS 26 ARM64 render checks
+
+The Sequoia leg passed on the final [PR #181 run](https://github.com/bynanci/open-film/actions/runs/52091121186)
+after earlier capacity delays. The Darwin job now requests
+[`macos-26`](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-arm64-Readme.md).
+At review, the published image was `20261215.0569.1` with macOS 26.7.3
+and Homebrew 7.0.21. Setup checks the actual ARM64 host and macOS 26 release
+family so GitHub can refresh the image. The label cannot guarantee queue time.
+
+The [reviewed Homebrew formula](https://github.com/Homebrew/homebrew-core/blob/cd48aced257a14dcfba6edeace0dad33bd9c8773/Formula/f/ffmpeg-full.rb)
+still pins `ffmpeg-full` 9.1_1. On Linux we verified the 25,959,125-byte
+`arm64_tahoe` bottle against the formula and its OCI index and manifest.
+All 102 runtime dependency names, versions, license conclusions and 47 direct
+dependencies matched the [previous Sequoia review](https://github.com/bynanci/open-film/blob/806c8a35bcee727dd36a1496e5ce7395c49bccef/fixtures/render-qa/darwin-ffmpeg-full-review.json).
+The bottle digests changed for 99 dependencies. The three inspected ARM64
+Mach-O files target macOS 26.0 and retain GPL, version3 and libzimg support.
+The filter library contains both `zscale` and `tonemap`.
+
+Each candidate still requires hosted installation, dependency and linkage
+checks, both live filter rows, decoded output tests and finishing checks.
+This static review only covers the CI tool.
+
 ## 2026-12-27 — Noto download recovery
 
 The Windows job `161064522501` for [PR #181](https://github.com/bynanci/open-film/pull/181)
@@ -12,7 +50,17 @@ and SHA-256 checks still apply to every file, including the OFL.
 
 A Linux staging check simulated three HTTP 503 responses per raw URL and
 retrieved all four fonts and the license from the live API. All five digests
-matched. The Windows job still needs a hosted rerun.
+matched. The [Windows rerun on Server 2022](https://github.com/bynanci/open-film/actions/runs/52091121186)
+passed. The hosted job did not need to exercise every retry path.
+
+## 2026-12-27 — Windows Server 2025 checks
+
+Both the x64 render and media recovery checks now explicitly request the
+[Windows Server 2025 image](https://github.com/actions/runner-images/blob/main/images/windows/Windows2025-VS2026-Readme.md).
+Media recovery also inspects the pinned Koffi and resvg native addons with
+the installed MSVC tools before testing media. A separate, manually selected
+Windows Server 2022 lane remains available for runtime staging and packaging.
+A hosted CI check does not establish clean-machine installation or trust.
 
 ## 2026-11-08 — back off repeated pinned-tool service failures
 
@@ -192,7 +240,7 @@ A failed decoder, missing data, invalid units or a perturbation that stayed with
 the limit cannot be counted as an observed negative. Temporary media and font
 copies are removed even on failure. Only bounded, path-free numerical JSON remains.
 
-## Hosted workflow and remaining gates
+## Original hosted workflow and remaining gates
 
 `Render QA` adds `ubuntu-24.04` x64, `windows-2022` x64 and `macos-15` ARM64,
 with fail-fast disabled and no PR/push path bypass. Node 24.14.0, pnpm 11.11.0 and
@@ -581,7 +629,7 @@ also dropped the upstream two-component version. All three stages now read
 `9.1` as published, including the hosted evidence validator. An admission
 for `9.1` rejects `9.10`, `9.1.0` and a different package revision.
 
-The [static review](https://github.com/bynanci/open-film/blob/main/fixtures/render-qa/darwin-ffmpeg-full-review.json)
+The [static review](https://github.com/bynanci/open-film/blob/806c8a35bcee727dd36a1496e5ce7395c49bccef/fixtures/render-qa/darwin-ffmpeg-full-review.json)
 records Homebrew `ffmpeg-full` 9.1_1 for macOS 15 ARM64. On Linux we matched
 the formula checksum to Homebrew metadata, the registry index to the formula,
 the Sequoia manifest to the index and the 26,216,794-byte bottle to both the

@@ -4,28 +4,37 @@
   "purpose": "CI test-tool admission; no runtime redistribution approval.",
   "replaces": {
     "formula": "ffmpeg-full",
-    "packageVersion": "9.0.2_3",
-    "formulaSha256": "8d8bf3817e76df43e02c1028666c87bf71220edc19357e88645fab47fab52894",
-    "bottleSha256": "64d139fb62d60e85fd92874bbc63a147db212c9db4658e08ca8ec538ef8059f5",
-    "manifestSha256": "9e342a981161284a92efd02c4d7dc7bfa9947091718bbc1a13e157032bfe0b86",
+    "packageVersion": "9.1_1",
+    "formulaSha256": "58f22e8ced109d092d3d30de3d0b76c250845434823effb3d303ba6f78fd6709",
+    "bottleSha256": "48297ed1575aab624a9eea842cbe1b7b9e4c20603059bd92f8b6083a6ef39301",
+    "manifestSha256": "85be93371d2dcab59450dfbd10340ea6b6d3b6ec60567d15a2889d96f1f4269b",
     "previousReplacement": {
       "formula": "ffmpeg-full",
-      "packageVersion": "9.0.2_1",
-      "formulaSha256": "2cc3ffea0ad8bc1c135e3506717207d82f07fe242672dd4403ce41081ba55a8a",
-      "bottleSha256": "ace8d43d3be69e4a2b1203ad584970f63a39eb38e4f842b224991a27f126573c",
-      "manifestSha256": "889312d5673d64fd1e560c221cc98566aaed92f786c14d022c60632c32cdecf2",
+      "packageVersion": "9.0.2_3",
+      "formulaSha256": "8d8bf3817e76df43e02c1028666c87bf71220edc19357e88645fab47fab52894",
+      "bottleSha256": "64d139fb62d60e85fd92874bbc63a147db212c9db4658e08ca8ec538ef8059f5",
+      "manifestSha256": "9e342a981161284a92efd02c4d7dc7bfa9947091718bbc1a13e157032bfe0b86",
       "previousReplacement": {
-        "formula": "ffmpeg",
+        "formula": "ffmpeg-full",
         "packageVersion": "9.0.2_1",
-        "formulaSha256": "1f3e7264a319af3096a9487b6847cf8dc1f888c7798a66b5f91bde1459a7a421",
-        "bottleSha256": "65ba8ccb4778a0554346f416cd9a64c6cce2f92c7af5effb48deb6b757f01678",
-        "observedRunId": "41098660221"
+        "formulaSha256": "2cc3ffea0ad8bc1c135e3506717207d82f07fe242672dd4403ce41081ba55a8a",
+        "bottleSha256": "ace8d43d3be69e4a2b1203ad584970f63a39eb38e4f842b224991a27f126573c",
+        "manifestSha256": "889312d5673d64fd1e560c221cc98566aaed92f786c14d022c60632c32cdecf2",
+        "previousReplacement": {
+          "formula": "ffmpeg",
+          "packageVersion": "9.0.2_1",
+          "formulaSha256": "1f3e7264a319af3096a9487b6847cf8dc1f888c7798a66b5f91bde1459a7a421",
+          "bottleSha256": "65ba8ccb4778a0554346f416cd9a64c6cce2f92c7af5effb48deb6b757f01678",
+          "observedRunId": "41098660221"
+        },
+        "observedRunId": "44073895574",
+        "observedFailure": "Exact formula/bottle admission rejected live Homebrew metadata before rendering; old runtime results remain historical."
       },
-      "observedRunId": "44073895574",
-      "observedFailure": "Exact formula/bottle admission rejected live Homebrew metadata before rendering; old runtime results remain historical."
+      "observedRunId": "48994090571",
+      "observedFailure": "Homebrew offered FFmpeg 9.1 before the revision 1 rebuild. The previous 9.0.2_3 pin rejected its formula and bottle before installation."
     },
-    "observedRunId": "48994090571",
-    "observedFailure": "Homebrew offered FFmpeg 9.1 before the revision 1 rebuild. The previous 9.0.2_3 pin rejected its formula and bottle before installation."
+    "bottleTag": "arm64_sequoia",
+    "reason": "Move the ARM64 Render QA job from macOS 15 Sequoia to macOS 26 Tahoe while retaining the reviewed FFmpeg source and formula revision."
   },
   "formula": {
     "name": "ffmpeg-full",
@@ -40,14 +49,14 @@
     "sourceSha256": "1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433",
     "license": "GPL-3.0-or-later",
     "recipeComparison": "Both reviewed and manifest-source formulae match the embedded recipe exactly after removal of generated bottle blocks.",
-    "revisionChanges": "Upgrade FFmpeg 9.0.2_3 to 9.1_1. The 9.1_1 build retains GPL, version3 and libzimg support."
+    "revisionChanges": "The macOS 26 ARM64 bottle retains FFmpeg 9.1_1, GPL, version3 and libzimg support."
   },
   "bottle": {
-    "tag": "arm64_sequoia",
-    "bytes": 26216794,
-    "sha256": "48297ed1575aab624a9eea842cbe1b7b9e4c20603059bd92f8b6083a6ef39301",
-    "manifestSha256": "85be93371d2dcab59450dfbd10340ea6b6d3b6ec60567d15a2889d96f1f4269b",
-    "manifestBytes": 135603,
+    "tag": "arm64_tahoe",
+    "bytes": 25959125,
+    "sha256": "e07501f16094bc37fa672a178c02183528d16632f168c4ec02c2cf9aa004647d",
+    "manifestSha256": "a8d2912830fd7355b3dca21cae06049f0863b3032e1fa8231222f5f071d150eb",
+    "manifestBytes": 135595,
     "upstreamLicense": "GPL-3.0-or-later",
     "licenseTextSha256": {
       "COPYING.GPLv2": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643",
@@ -71,11 +80,11 @@
   "selectedMachO": [
     {
       "name": "ffmpeg",
-      "unrelocatedSha256": "b47809998f9567089c46b56bbdc1863e0e2c6a066ca66ce1e16b1fba6ed9481d",
-      "bytes": 510400,
+      "unrelocatedSha256": "202488587160cfac7aa1abbd802918be186234ad72c5f1ec27cae23e16cac5dc",
+      "bytes": 493904,
       "architecture": "arm64",
-      "minimumMacOS": "15.0.0",
-      "sdk": "15.4.0",
+      "minimumMacOS": "26.0.0",
+      "sdk": "26.5.0",
       "loadLocations": [
         "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.1_1/lib/libavdevice.63.dylib",
         "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.1_1/lib/libavfilter.12.dylib",
@@ -170,11 +179,11 @@
     },
     {
       "name": "ffprobe",
-      "unrelocatedSha256": "f6fd17aef69fd06b9a551a33cd80656a3b50d9c4e82b3a6ec599ca9dfea5fba3",
+      "unrelocatedSha256": "93a59e061eebe19d3d5c4a9b106bced8330d843dcb2fb302d5010a86eab7f337",
       "bytes": 303024,
       "architecture": "arm64",
-      "minimumMacOS": "15.0.0",
-      "sdk": "15.4.0",
+      "minimumMacOS": "26.0.0",
+      "sdk": "26.5.0",
       "loadLocations": [
         "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.1_1/lib/libavdevice.63.dylib",
         "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.1_1/lib/libavfilter.12.dylib",
@@ -269,11 +278,11 @@
     },
     {
       "name": "libavfilter.12.8.100.dylib",
-      "unrelocatedSha256": "8add144599a1bc0aeff28666ba5ef9487b5db226e1d5e06b77ee03df50977a98",
-      "bytes": 3499328,
+      "unrelocatedSha256": "0dbd5f1c4127fd7762a437bec0240e011cbe7964db1b6bb0c433f6dfa44fa552",
+      "bytes": 3400256,
       "architecture": "arm64",
-      "minimumMacOS": "15.0.0",
-      "sdk": "15.4.0",
+      "minimumMacOS": "26.0.0",
+      "sdk": "26.5.0",
       "loadLocations": [
         "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.1_1/lib/libswscale.10.dylib",
         "@@HOMEBREW_CELLAR@@/ffmpeg-full/9.1_1/lib/libavformat.63.dylib",
@@ -365,21 +374,21 @@
       "name": "aom",
       "buildPackageVersion": "3.15.3",
       "declaredDirectly": true,
-      "buildBottleSha256": "39acbc6e2fc0c0e02623a314fc1247153288cd4c30d8945e45e4629da963f784",
+      "buildBottleSha256": "1700f28827f8c737481b7f0b702aadd0c2c760108a3cf9fa8c227e4bfe17e518",
       "upstreamSbomLicenseConcluded": "BSD-2-Clause"
     },
     {
       "name": "aribb24",
       "buildPackageVersion": "1.0.4",
       "declaredDirectly": true,
-      "buildBottleSha256": "4f5a5fb9f91e28f11bbf33dda14a54b36510cecc834a29f0ba28d980a57760fc",
+      "buildBottleSha256": "68aed54c8d78b72dcc8306e91e004c2afcf193563be22adca2774fa094121ee5",
       "upstreamSbomLicenseConcluded": "LGPL-3.0-only"
     },
     {
       "name": "brotli",
       "buildPackageVersion": "1.2.1",
       "declaredDirectly": false,
-      "buildBottleSha256": "7b92f3978056e44ac3f4bb6f5fc1ec31278a6b5972706236e8988e7c255cb3d4",
+      "buildBottleSha256": "c5a6fba2965b2423acfbf5084a4d8291bf95b96bbc64b534c8ef83a480413e49",
       "upstreamSbomLicenseConcluded": "MIT"
     },
     {
@@ -393,602 +402,602 @@
       "name": "cairo",
       "buildPackageVersion": "1.18.6",
       "declaredDirectly": false,
-      "buildBottleSha256": "2eb1ea8f47088a4bddf68c052eef3ef5e52a5bc1369118d432db6bea2e363853",
+      "buildBottleSha256": "e067e63e664c7d95bdff0a08a293b4a0182a26f38b750f5f7958012e00823416",
       "upstreamSbomLicenseConcluded": "LGPL-2.1-only OR MPL-1.1"
     },
     {
       "name": "cjson",
       "buildPackageVersion": "1.7.19",
       "declaredDirectly": false,
-      "buildBottleSha256": "02864d4e743d0b31edf050ab99325b77cbd34bde4a0fee2258c4903fb7cac621",
+      "buildBottleSha256": "3949c4efc1e2bb3de33dff83f7bb3322465f4e459b05b9c8ecafb50f9589453a",
       "upstreamSbomLicenseConcluded": "MIT"
     },
     {
       "name": "dav1d",
       "buildPackageVersion": "1.5.5",
       "declaredDirectly": true,
-      "buildBottleSha256": "fb6c682102acf636d05f80ce535e9dbc3963d3940051c27fb1c51dd526b4a125",
+      "buildBottleSha256": "b6d59d5f336a5f3b053e5e4de4aecd17c0d6c2a6e38e116fa5803241f7af1019",
       "upstreamSbomLicenseConcluded": "BSD-2-Clause"
     },
     {
       "name": "flac",
       "buildPackageVersion": "1.5.0",
       "declaredDirectly": false,
-      "buildBottleSha256": "c9698bcebe8e99ab84adf49a347cad5a9f122c45b80622a9fe2acbaeab902545",
+      "buildBottleSha256": "82b19ded7c732c245a9e325c191de60f7d17bb3370afdc98d159852cf3f9dbd5",
       "upstreamSbomLicenseConcluded": "BSD-3-Clause AND GPL-2.0-or-later AND ISC AND LGPL-2.0-or-later AND LGPL-2.1-or-later AND LicenseRef-Homebrew-public-domain AND (GPL-2.0-or-later OR LGPL-2.1-or-later)"
     },
     {
       "name": "fontconfig",
       "buildPackageVersion": "2.18.4",
       "declaredDirectly": true,
-      "buildBottleSha256": "cec32d9ebf57d27a1c7e7b306d6fa3fdbbaeccfeec06d14ab5a6d46662b1820b",
+      "buildBottleSha256": "3eee46f2e8f28d1afc33ca4cecdddfc7af61bbb91a63909e35b4801e788f088c",
       "upstreamSbomLicenseConcluded": "HPND-sell-variant AND Unicode-3.0 AND MIT-Modern-Variant AND MIT AND LicenseRef-Homebrew-public-domain"
     },
     {
       "name": "freetype",
       "buildPackageVersion": "2.15.0",
       "declaredDirectly": true,
-      "buildBottleSha256": "74ee3577ff475f019e379070f89dca205e9d90742fe18623722ea455482a4d05",
+      "buildBottleSha256": "ebd689edade12b47b19101a31ee018dc6c156b0f4fb2f852741c0c44fbf99fd0",
       "upstreamSbomLicenseConcluded": "FTL"
     },
     {
       "name": "frei0r",
       "buildPackageVersion": "3.9.0",
       "declaredDirectly": true,
-      "buildBottleSha256": "a6f57f9a7f3dd80b95e429960c7a59b11ed9f696717fca9d714ab808a8644698",
+      "buildBottleSha256": "1bb614ba5a28592519fe7be353319ac99619fe3bbc28d4ae7c53a5baf24b0e63",
       "upstreamSbomLicenseConcluded": "GPL-2.0-or-later"
     },
     {
       "name": "fribidi",
       "buildPackageVersion": "1.0.18",
       "declaredDirectly": false,
-      "buildBottleSha256": "a6b2601a1cfa7c14ecc0b98a2018a5ec1b11a8ca939918442b770964abf601ca",
+      "buildBottleSha256": "ae519b32a32cdee65b95c9f89bbe6d0ad995de5d4e0431f7486e055ffec9ad66",
       "upstreamSbomLicenseConcluded": "GPL-2.0-or-later AND LGPL-2.1-or-later"
     },
     {
       "name": "gettext",
       "buildPackageVersion": "1.0",
       "declaredDirectly": false,
-      "buildBottleSha256": "98a116d35792ccd730360ffc8c0d8fc5799b2282b96bb7696192c573f064a331",
+      "buildBottleSha256": "3af5392939e50a6ef73e42799fc3ead6ef72fe0040c0a45183d04a4008306d6a",
       "upstreamSbomLicenseConcluded": "GPL-3.0-or-later AND LGPL-2.1-or-later"
     },
     {
       "name": "ggml",
       "buildPackageVersion": "1.2.0",
       "declaredDirectly": true,
-      "buildBottleSha256": "8273dadb1c28d0033cd5ea418c51782a018ca4c792be3c04f142619239f1678b",
+      "buildBottleSha256": "06c5e7ca52e3f5e56e61a43bf7c50c7991ff63a01964d968cd06094fe2dc3cac",
       "upstreamSbomLicenseConcluded": "MIT"
     },
     {
       "name": "giflib",
       "buildPackageVersion": "6.1.3",
       "declaredDirectly": false,
-      "buildBottleSha256": "cfd0ce71b021f10c57fe01270b77703a82c56032afd078a48d7ad48c603ae0de",
+      "buildBottleSha256": "5bf0850f756c9fe9469d628d1833b0d44db914e44b6b67037e91312c0d0f560d",
       "upstreamSbomLicenseConcluded": "MIT"
     },
     {
       "name": "glib",
       "buildPackageVersion": "2.90.2",
       "declaredDirectly": false,
-      "buildBottleSha256": "dd40f39cd7e7f58755022628bd75ff0a38fc18b92090339a99251f006cec2c15",
+      "buildBottleSha256": "4ead3a7743d291c1ce010e9033b528c687b31035d6b737ec4df5ca2d20b63d0e",
       "upstreamSbomLicenseConcluded": "LGPL-2.1-or-later"
     },
     {
       "name": "gmp",
       "buildPackageVersion": "6.3.0",
       "declaredDirectly": false,
-      "buildBottleSha256": "b30bf31c50c294e0981d2a7cb4c149e9c43f50f3cf4f7f552c3dcf9da66b95b5",
+      "buildBottleSha256": "fa46330de5d003bd9294ae042c8f4ae0a51bcb8c57de2c94c073ff4a7ffa10c3",
       "upstreamSbomLicenseConcluded": "LGPL-3.0-or-later OR GPL-2.0-or-later"
     },
     {
       "name": "gnutls",
       "buildPackageVersion": "3.8.14",
       "declaredDirectly": true,
-      "buildBottleSha256": "0f91625c5ac8e6d4542de6eb8b484fa78074dc9b23c01afa7471cd08f2d9791f",
+      "buildBottleSha256": "5509d03e9fe545ff0848d3a5ee1c23a2e6ae077e6755cd0b04cca4b2d15b7872",
       "upstreamSbomLicenseConcluded": "LGPL-2.1-or-later AND GPL-3.0-only"
     },
     {
       "name": "graphite2",
       "buildPackageVersion": "1.3.15",
       "declaredDirectly": false,
-      "buildBottleSha256": "bcbf8282acc59c6ed6a0c9a7cf076935735c21de1495bb4e22c3d6bf32f31ee0",
+      "buildBottleSha256": "c05e664c8872f3a9e08ada587a33d71b841673126840fe0cd301300c1f59acea",
       "upstreamSbomLicenseConcluded": "MIT OR MPL-2.0 OR LGPL-2.1-or-later OR GPL-2.0-or-later"
     },
     {
       "name": "harfbuzz",
       "buildPackageVersion": "15.2.0",
       "declaredDirectly": true,
-      "buildBottleSha256": "2ff0502456c4f74bed13cba420f13e25e4ddf511f91259958eeda940df48475e",
+      "buildBottleSha256": "e3e72f48df09d84ff1cc5f7857c123f8ca89158374a206cc8d5f549558b6e1b6",
       "upstreamSbomLicenseConcluded": "MIT"
     },
     {
       "name": "highway",
       "buildPackageVersion": "1.4.0",
       "declaredDirectly": false,
-      "buildBottleSha256": "bf5268ae192ebd188db4892567d45eedfa42ed1d1d41665c8822e7934ccf9a9c",
+      "buildBottleSha256": "4a17f51ff9c2f22f412db35dacc63860a7e1c722f08fbf308f05f9f4db21db0d",
       "upstreamSbomLicenseConcluded": "Apache-2.0 OR BSD-3-Clause"
     },
     {
       "name": "icu4c@79",
       "buildPackageVersion": "79.1",
       "declaredDirectly": false,
-      "buildBottleSha256": "7d05da26db392a008abe89706adcf8b089e08d3431535ac95a5c984ceda88153",
+      "buildBottleSha256": "4424c58d257d07b28086814a575baa9e462560460fdea5455581d99062896cec",
       "upstreamSbomLicenseConcluded": "Unicode-3.0"
     },
     {
       "name": "imath",
       "buildPackageVersion": "3.2.3",
       "declaredDirectly": false,
-      "buildBottleSha256": "4f6c05dd778e795b70d60af8daacc72dfa4b92ecbaece682ad98c36df92be150",
+      "buildBottleSha256": "cd0092341705d6b55ef5e9cf76ef8d5b079af1e4bb3a0d403ae0f308e9775e19",
       "upstreamSbomLicenseConcluded": "BSD-3-Clause"
     },
     {
       "name": "jpeg-turbo",
       "buildPackageVersion": "3.2.1",
       "declaredDirectly": false,
-      "buildBottleSha256": "802413c7772789ae8c9d0444042e9a766bcff1beae3919ea5716022aa9dafce7",
+      "buildBottleSha256": "d11374b84a9782d88a6f33409c564e92e172a3fb8658eb09aa297063c8271e61",
       "upstreamSbomLicenseConcluded": "IJG AND Zlib AND BSD-3-Clause"
     },
     {
       "name": "jpeg-xl",
       "buildPackageVersion": "0.13.0",
       "declaredDirectly": true,
-      "buildBottleSha256": "e11d2fe169633d3d6a5efeb8fc3ceb253eb310c48af5c1dad619556ad5f400d8",
+      "buildBottleSha256": "138aa37344d6ed5690616ece9a901a88d5ebd8871e083771692e6b00d1e631d5",
       "upstreamSbomLicenseConcluded": "BSD-3-Clause"
     },
     {
       "name": "json-c",
       "buildPackageVersion": "0.19",
       "declaredDirectly": false,
-      "buildBottleSha256": "5624048dbb067f1a6d3784081029c3d738edeefd57188ce6724bb93d01aa53aa",
+      "buildBottleSha256": "f2da9c816501d9c3c0e5f883b60b3d2758b35a3995e20d541d4b029d8b35ef13",
       "upstreamSbomLicenseConcluded": "MIT"
     },
     {
       "name": "lame",
       "buildPackageVersion": "4.1",
       "declaredDirectly": true,
-      "buildBottleSha256": "e8734fa6582fcb12a485d7dcbdaded755d8b010d3b4b304b7ad5c3c54ad4952e",
+      "buildBottleSha256": "a1d93a3d4659ba1ed1ceba8893fabb148b059da0815e950ca67ffcad03b96f70",
       "upstreamSbomLicenseConcluded": "LGPL-2.0-or-later"
     },
     {
       "name": "leptonica",
       "buildPackageVersion": "1.87.0",
       "declaredDirectly": false,
-      "buildBottleSha256": "305a35821bb0d618e614c791e7fcd9e58e92b08d5763b4b4e1dbdcf69619d034",
+      "buildBottleSha256": "6932bf1645434e6c93d7bd4ca86623c55bdbd6d386833ebbdae969c581d4d303",
       "upstreamSbomLicenseConcluded": "BSD-2-Clause"
     },
     {
       "name": "libarchive",
       "buildPackageVersion": "3.8.11",
       "declaredDirectly": true,
-      "buildBottleSha256": "93fd0ff4cb92c465817383520120baae8d404fb1c97e7bd1c48ed2d23687ab4e",
+      "buildBottleSha256": "ae94cc6cd4ecd7bed1cc80889b704806eba9d43c6e9afefc7f5ce7191f64ee92",
       "upstreamSbomLicenseConcluded": "BSD-2-Clause"
     },
     {
       "name": "libass",
       "buildPackageVersion": "0.17.5_1",
       "declaredDirectly": true,
-      "buildBottleSha256": "b893a0f114554c1b9ea3e046d8102d59c6cf98106936da144835310cab2878f3",
+      "buildBottleSha256": "29ac9a179908bc0c3d918b0f41fc40f7fbdfbc8819fa774ac85f0620b9281dc3",
       "upstreamSbomLicenseConcluded": "ISC"
     },
     {
       "name": "libb2",
       "buildPackageVersion": "0.98.1",
       "declaredDirectly": false,
-      "buildBottleSha256": "cc4304b760722128b914944f85788795f1f02de3072d1fd8e921b836b508776f",
+      "buildBottleSha256": "4c161a089a39249a589b88d39f57998c6a2183426647ce886708861774b001eb",
       "upstreamSbomLicenseConcluded": "CC0-1.0"
     },
     {
       "name": "libbluray",
       "buildPackageVersion": "1.5.0",
       "declaredDirectly": true,
-      "buildBottleSha256": "90d5839c5058c8fc7a1b5504a75c350bdd4ee65617a47c02c80d992fd3bba70c",
+      "buildBottleSha256": "6f27f52be0330c4e36c59a6beb6a12255e8e6d51448d35d889246419d20ac042",
       "upstreamSbomLicenseConcluded": "LGPL-2.1-or-later"
     },
     {
       "name": "libdatrie",
       "buildPackageVersion": "0.2.14",
       "declaredDirectly": false,
-      "buildBottleSha256": "59dcf66f922dd1edaa379fb0ef30034585a7a1760ad0887c95afc0ff00ea667c",
+      "buildBottleSha256": "77f8ac3d31bc58f8e000a6b065fa1eeff3c0f832e1d4e3c5fa67b464307c4e87",
       "upstreamSbomLicenseConcluded": "LGPL-2.1-or-later"
     },
     {
       "name": "libdeflate",
       "buildPackageVersion": "1.27",
       "declaredDirectly": false,
-      "buildBottleSha256": "5f6f58850d6a03b085349cbe34287dff12a03fcf7e0b0f4658c93d604af87a90",
+      "buildBottleSha256": "0cf0a482f5290ce9ed9cc8e0eb8c8185d5ea7851f7a1ac7dadb3d29897716b6e",
       "upstreamSbomLicenseConcluded": "MIT"
     },
     {
       "name": "libidn2",
       "buildPackageVersion": "2.3.8",
       "declaredDirectly": false,
-      "buildBottleSha256": "1eb02bfa40ec00b7ea64d8608fcf2115069d99de5a35eb3e2b3ac444a695ea46",
+      "buildBottleSha256": "f8f1b459f15a4ac11d2dce786a9140509782227b7d499cbdf3a1279dd325d90b",
       "upstreamSbomLicenseConcluded": "(GPL-2.0-or-later OR LGPL-3.0-or-later) AND (Unicode-TOU AND Unicode-DFS-2016) AND GPL-3.0-or-later AND LGPL-2.1-or-later AND FSFAP-no-warranty-disclaimer"
     },
     {
       "name": "libmicrohttpd",
       "buildPackageVersion": "1.0.11",
       "declaredDirectly": false,
-      "buildBottleSha256": "e0da7cfb9ae55936c7573c4b0a8d6d5910363e447822d6ec257e3849dcaf99cb",
+      "buildBottleSha256": "f89b293d974f566933429bc9a7199a82c82208042d490142e94bb64a0b3e704a",
       "upstreamSbomLicenseConcluded": "LGPL-2.1-or-later"
     },
     {
       "name": "libogg",
       "buildPackageVersion": "1.3.6",
       "declaredDirectly": true,
-      "buildBottleSha256": "2423ff6b931f0393cd314052a7328a61fdd6f1d8519b65c4dff5ab560f82c52d",
+      "buildBottleSha256": "4d9d14f8e36ed913c02201bfc01682ba3f550de412e9a24e3ef9aed4f1b8a23d",
       "upstreamSbomLicenseConcluded": "BSD-3-Clause"
     },
     {
       "name": "libomp",
       "buildPackageVersion": "23.1.7",
       "declaredDirectly": false,
-      "buildBottleSha256": "fb1add8ed517bc2a4af1e2e370f88dadb1fb89e453d9869bb875e9a9b2134ad5",
+      "buildBottleSha256": "c1b2bd7abc8aa09696df79e65c82ef1993c2054973a88e2a34ae60e53589cd49",
       "upstreamSbomLicenseConcluded": "MIT"
     },
     {
       "name": "libplacebo",
       "buildPackageVersion": "7.387.0",
       "declaredDirectly": true,
-      "buildBottleSha256": "a96048b194f3423ef6fc5c888fa349ea70979fb3135719b8c5290889ff6e44cd",
+      "buildBottleSha256": "ef19764cff218aade9c8cfadb88c9899efaac51c701b756cadb83d79164a8ce9",
       "upstreamSbomLicenseConcluded": "LGPL-2.1-or-later"
     },
     {
       "name": "libpng",
       "buildPackageVersion": "1.6.59",
       "declaredDirectly": false,
-      "buildBottleSha256": "6461c4dde6a693b559c531357b32126bd649ab67f53db5a5b70c25a5c12de4f1",
+      "buildBottleSha256": "de1c24778cb63a442682c1e6a391560662046a68c2f0c207ecb4abbc81e98cff",
       "upstreamSbomLicenseConcluded": "libpng-2.0"
     },
     {
       "name": "librist",
       "buildPackageVersion": "0.2.21",
       "declaredDirectly": true,
-      "buildBottleSha256": "81b5dbb422327d14f6bd0d876f381a29754dc94af8af9a3c5ad058060532070a",
+      "buildBottleSha256": "841424150ad66b41cbd3dc00bc2651fd82a30059e56b58691a3dfa0df1180167",
       "upstreamSbomLicenseConcluded": "BSD-2-Clause"
     },
     {
       "name": "libsamplerate",
       "buildPackageVersion": "0.2.2",
       "declaredDirectly": true,
-      "buildBottleSha256": "d51907988e3ab62f6e49ddd1253a723fd5964b78a0361453e8d9b75a2106b4e7",
+      "buildBottleSha256": "a5245adca05c76e8f9593494b5909903ffe44c5173b7b713b6c5dec75005953b",
       "upstreamSbomLicenseConcluded": "BSD-2-Clause"
     },
     {
       "name": "libsndfile",
       "buildPackageVersion": "1.2.2_1",
       "declaredDirectly": false,
-      "buildBottleSha256": "2d6a8173ef41359c3da4c78a5d5eb402846e480c509b868f671b80a17726f9c4",
+      "buildBottleSha256": "7788d515f9bc665779112b28a86810a2ac4bc5fb94a763df5d1188e461efce98",
       "upstreamSbomLicenseConcluded": "LGPL-2.1-or-later"
     },
     {
       "name": "libsodium",
       "buildPackageVersion": "1.0.22",
       "declaredDirectly": false,
-      "buildBottleSha256": "b231db8b0f993cb764b57560b69f484efe059ec87e47887505aa2d5872cc5a01",
+      "buildBottleSha256": "665929906297818edf15955cf4e4faefca7d717271c9fa448291989d2511d266",
       "upstreamSbomLicenseConcluded": "ISC"
     },
     {
       "name": "libsoxr",
       "buildPackageVersion": "0.1.3",
       "declaredDirectly": true,
-      "buildBottleSha256": "164c5e70f213a0cdd5b9a764da773e79bc35753efc54d46e0710aee172de3640",
+      "buildBottleSha256": "6fd815529e1078139d7965e7bb7e92b4fa5680e74ca671357aaf4c0e1ea1dc95",
       "upstreamSbomLicenseConcluded": "LGPL-2.1-or-later"
     },
     {
       "name": "libssh",
       "buildPackageVersion": "0.12.2_1",
       "declaredDirectly": true,
-      "buildBottleSha256": "69507118740589ed52f4b4328694eeed6a07166527e001f0d43f9c6a86b09d1f",
+      "buildBottleSha256": "37a64163e5cc0960e54354c4159aa32d1f89cab7f2c338d5efe202ecbc1d41a2",
       "upstreamSbomLicenseConcluded": "LGPL-2.1-or-later"
     },
     {
       "name": "libtasn1",
       "buildPackageVersion": "4.21.0",
       "declaredDirectly": false,
-      "buildBottleSha256": "973e0fd7d529808f53fa9ae281020bcbcc750a1dff60e5e5bc37c0da274cca5e",
+      "buildBottleSha256": "ae01713eec0bd922b903ed2bf514dc085ec3108636c4ead84614b23a2c33f267",
       "upstreamSbomLicenseConcluded": "LGPL-2.1-or-later"
     },
     {
       "name": "libthai",
       "buildPackageVersion": "0.1.30",
       "declaredDirectly": false,
-      "buildBottleSha256": "428726b804e7bb80faef7381ba27b0be1a0087e54746d0f355c0af7575220ac6",
+      "buildBottleSha256": "683257ceaae0ebf522c07e2fd39b82863ff54d35ac8a985d9d62597bda8a05b3",
       "upstreamSbomLicenseConcluded": "LGPL-2.1-or-later"
     },
     {
       "name": "libtiff",
       "buildPackageVersion": "4.7.2",
       "declaredDirectly": false,
-      "buildBottleSha256": "e971adc15ce3387a9c68a10ff1cf431755faf0e86b9d3a6daf668efc2f6f31d8",
+      "buildBottleSha256": "9a0ff1ac153879e9fb324951f33fc52c797149a6de44176e4fb80f0c8adad9a8",
       "upstreamSbomLicenseConcluded": "libtiff"
     },
     {
       "name": "libudfread",
       "buildPackageVersion": "1.2.0",
       "declaredDirectly": false,
-      "buildBottleSha256": "a563689c17ca21d204a228773ec9380b5b0880bd3b0ab322170f8596be7f844a",
+      "buildBottleSha256": "c30a3d1c34e209bd79301f3626e0e617ed841979ae1e33b0acc066c9643f9dea",
       "upstreamSbomLicenseConcluded": "LGPL-2.1-or-later"
     },
     {
       "name": "libunibreak",
       "buildPackageVersion": "8.0.1",
       "declaredDirectly": false,
-      "buildBottleSha256": "840390fa9037b1a870aa8c703a8040c137b2699eb80a59f207b1548b4e2d7a04",
+      "buildBottleSha256": "d3886397eb0c32473b50792a788f54c8243ae68d05a96608875030b870c9b6b9",
       "upstreamSbomLicenseConcluded": "Zlib"
     },
     {
       "name": "libunistring",
       "buildPackageVersion": "1.5",
       "declaredDirectly": false,
-      "buildBottleSha256": "5001abe192babcfaf0f97ad322e2e59958d0d991de3da9f2e941b24924b8a2b8",
+      "buildBottleSha256": "b803434415743b204ffc6bc5415ebfceeaf3dbcb86c0c4ea8a6fc63d2a04f441",
       "upstreamSbomLicenseConcluded": "GPL-2.0-or-later OR LGPL-3.0-or-later"
     },
     {
       "name": "libvidstab",
       "buildPackageVersion": "1.1.2",
       "declaredDirectly": true,
-      "buildBottleSha256": "1499410c829a5312dd38682273c2778295491d91432d4b7eb6cb6e52250c35f4",
+      "buildBottleSha256": "e6808d2f543809c806b81c690719b23c14c177cbb0cb1f42c27d559b4cb1b172",
       "upstreamSbomLicenseConcluded": "GPL-2.0-or-later"
     },
     {
       "name": "libvmaf",
       "buildPackageVersion": "3.2.1",
       "declaredDirectly": true,
-      "buildBottleSha256": "d3cf35724639ceb6d9d92ee25a7fa4953f7ff952dc4be90aa83eb006910248b4",
+      "buildBottleSha256": "703f56cd94ba6bb86ee1463bec792d8ad6f9841f67152fa6e93040b966bbf82f",
       "upstreamSbomLicenseConcluded": "BSD-2-Clause-Patent"
     },
     {
       "name": "libvorbis",
       "buildPackageVersion": "1.3.7",
       "declaredDirectly": true,
-      "buildBottleSha256": "c28d1e0b461a4cf6f5aee72e664ac6f5f6f3efaab44f15b91924f08474cfafe1",
+      "buildBottleSha256": "99c0de7ff87f4648bb17acd0324a15563e975b7492dbd4f11fd656a8eb6b5622",
       "upstreamSbomLicenseConcluded": "BSD-3-Clause"
     },
     {
       "name": "libvpx",
       "buildPackageVersion": "1.17.0",
       "declaredDirectly": true,
-      "buildBottleSha256": "dd7924c0a05fa5f840f17ab9f5fac72d8672d75b2a7d44dbbf811274f70d17d6",
+      "buildBottleSha256": "f98fa074f8eef7b2de3346fb83d4da15e7e6284fd13bf65210d855043f78f8c1",
       "upstreamSbomLicenseConcluded": "BSD-3-Clause"
     },
     {
       "name": "libx11",
       "buildPackageVersion": "1.8.14",
       "declaredDirectly": true,
-      "buildBottleSha256": "fdc6503c67fb5814bf7de665629b8dbda0807eda7b07d3c2668807768b4ae103",
+      "buildBottleSha256": "38fbafb4e0ff48cf924f110e1e11442df06091298dfce50b82866dcb7355cb1b",
       "upstreamSbomLicenseConcluded": "MIT"
     },
     {
       "name": "libxau",
       "buildPackageVersion": "1.0.12",
       "declaredDirectly": false,
-      "buildBottleSha256": "e8a5fedbd9e5c49f10006171decc5b1e56c48fbd4267e7668f813e47c0da984f",
+      "buildBottleSha256": "503040606c5d29dd415f2c8dcba7e181d259e4cdff02d1d8bde4e9ea5244765a",
       "upstreamSbomLicenseConcluded": "MIT"
     },
     {
       "name": "libxcb",
       "buildPackageVersion": "1.17.0",
       "declaredDirectly": true,
-      "buildBottleSha256": "cce8d9e12c3f0b2fdbffbb3f7ba02f7e25cf3fa495b3e759d34a6264599543b3",
+      "buildBottleSha256": "059edd054b17234abb0ce8a34dcbbd927e104445d09a3f5904ea82f7c5aa7ded",
       "upstreamSbomLicenseConcluded": "MIT"
     },
     {
       "name": "libxdmcp",
       "buildPackageVersion": "1.1.5",
       "declaredDirectly": false,
-      "buildBottleSha256": "b09a915dae5b45371a86f20a4ccce13c16c7a8eadc843b665e91bc5b2d2143ce",
+      "buildBottleSha256": "34ca0da1c319eeea93ce31badfb5c29c8876cea644754279e93f6cf032ab5cb1",
       "upstreamSbomLicenseConcluded": "MIT"
     },
     {
       "name": "libxext",
       "buildPackageVersion": "1.3.7",
       "declaredDirectly": false,
-      "buildBottleSha256": "71225436c92940977248a28433951e8e26732d3a9eed954ce1999a770f93f98e",
+      "buildBottleSha256": "7cf2c8903d82f28e0e854c8d6d3dff46ea98c5512724e5349af40f1edca88e9c",
       "upstreamSbomLicenseConcluded": "MIT"
     },
     {
       "name": "libxrender",
       "buildPackageVersion": "0.9.13",
       "declaredDirectly": false,
-      "buildBottleSha256": "d281b755455ee77f28bcf83c93501b525d7eb2c7a4b8eb8fdf640ee2c6e4b69b",
+      "buildBottleSha256": "cc2f74e28c8a822020f025403796b560f937e46bfdae46b83f5d4860aaec7cc7",
       "upstreamSbomLicenseConcluded": "MIT"
     },
     {
       "name": "little-cms2",
       "buildPackageVersion": "2.20",
       "declaredDirectly": false,
-      "buildBottleSha256": "e04ebf2fc43c8ea39680a2255da8b6a7060ee38e5e1f159c8182c6344dd4c679",
+      "buildBottleSha256": "c434b974c1afdc696c5475a743081cda752c842a7645eed54235b874df2b8175",
       "upstreamSbomLicenseConcluded": "MIT"
     },
     {
       "name": "llama.cpp",
       "buildPackageVersion": "1.1.1",
       "declaredDirectly": false,
-      "buildBottleSha256": "cf4828e3eab24210df3c9488330e8b4e1b2f59c09d8665c15017d9acf632253f",
+      "buildBottleSha256": "cb6992b50d4f772e94ce8a05a901842f7ed78660aaa9073f6412bff63f791df1",
       "upstreamSbomLicenseConcluded": "MIT"
     },
     {
       "name": "lz4",
       "buildPackageVersion": "1.11.1",
       "declaredDirectly": false,
-      "buildBottleSha256": "69c0c38e660f81b36bbd165a77d7619d2b8b6b175bf670a4840aaaaddd86a520",
+      "buildBottleSha256": "9ab0175d769ca830f573defafb22b020f3e9b4e0862ee6ee9f47e0b46a29468d",
       "upstreamSbomLicenseConcluded": "BSD-2-Clause"
     },
     {
       "name": "lzo",
       "buildPackageVersion": "2.10",
       "declaredDirectly": false,
-      "buildBottleSha256": "6bb0401c41a18fd37071ec9591fe053a808f07552ff7ea22542faa470eb8e589",
+      "buildBottleSha256": "9863be33af38858d028657bdfbceaff00465b23a9857ce6ed93e2ad24f6adbd8",
       "upstreamSbomLicenseConcluded": "GPL-2.0-or-later"
     },
     {
       "name": "mpg123",
       "buildPackageVersion": "1.34.1",
       "declaredDirectly": false,
-      "buildBottleSha256": "1321f639d916fffc2475b9f08eaf8b40676032677c23e284e691de6a7fc3fd17",
+      "buildBottleSha256": "9f7ef75d41b996af35a01cc5ad83132a4625331d7719531701c8853e82eb5381",
       "upstreamSbomLicenseConcluded": "LGPL-2.1-only"
     },
     {
       "name": "nettle",
       "buildPackageVersion": "4.0",
       "declaredDirectly": false,
-      "buildBottleSha256": "01050aa13ce3825fc1b81f1a3c5994a165301b9d5223a9fb9015d122bde5ca3e",
+      "buildBottleSha256": "ba11eb261bc502c28c9cd695f8354306d0a31cb1e55c3d3f1568e051293a0f10",
       "upstreamSbomLicenseConcluded": "GPL-2.0-or-later OR LGPL-3.0-or-later"
     },
     {
       "name": "opencore-amr",
       "buildPackageVersion": "0.1.6",
       "declaredDirectly": true,
-      "buildBottleSha256": "48a7944b5baf1d23777ff16d0f1b44ba3fb1872728e578e245993019895b0075",
+      "buildBottleSha256": "38dea780c6b453fcae6c1addb3054b0d14a4c216183a319e26575f61fda8050b",
       "upstreamSbomLicenseConcluded": "Apache-2.0"
     },
     {
       "name": "openexr",
       "buildPackageVersion": "3.5.5",
       "declaredDirectly": false,
-      "buildBottleSha256": "a46bcebe989ec649e36d8c6fb0e7f5f1b851114a49de43d07db33bf71f4e3160",
+      "buildBottleSha256": "7401c3eb1420c3b2c6d05a80babbcebe609b508b5c54be7100152d640342b34d",
       "upstreamSbomLicenseConcluded": "BSD-3-Clause"
     },
     {
       "name": "openjpeg",
       "buildPackageVersion": "2.5.4_1",
       "declaredDirectly": true,
-      "buildBottleSha256": "5f2c17c1be495ddc03d00c721b7144f63e9f5098cbee3147cb67610f3875a516",
+      "buildBottleSha256": "175f4e65750a8bc968e01b36259e7adb979dc32dbc22c0f4c980bb56e7b494b8",
       "upstreamSbomLicenseConcluded": "BSD-2-Clause"
     },
     {
       "name": "openjph",
       "buildPackageVersion": "0.33.0",
       "declaredDirectly": false,
-      "buildBottleSha256": "10894d7efd2668cb91f649ec1146b87a323eb79b05c355fe13e462b498ffec29",
+      "buildBottleSha256": "48eb4a1cbceb65e27ba655df61bb32064f1659328f5da3ccb9b16a382fe2ab5e",
       "upstreamSbomLicenseConcluded": "BSD-2-Clause"
     },
     {
       "name": "openssl@4",
       "buildPackageVersion": "4.1.1",
       "declaredDirectly": false,
-      "buildBottleSha256": "5113ce59c9aa7434c1bc3fd30e0c6d8d37454e345d1dba5fbe2d0492a88fc8b9",
+      "buildBottleSha256": "6d57611572fb35a691f9ed59e1b1c40901e5db16b7db2d644b69803583444959",
       "upstreamSbomLicenseConcluded": "Apache-2.0"
     },
     {
       "name": "opus",
       "buildPackageVersion": "1.6.1",
       "declaredDirectly": true,
-      "buildBottleSha256": "85d6f1e885117016478e468f92033f648d9bab05210708fe195cacefe5be8266",
+      "buildBottleSha256": "5e8146a64fab2683ea447aaa7d0de0b1d717539b4cdabd1fedd4a510e4be0d1e",
       "upstreamSbomLicenseConcluded": "BSD-3-Clause"
     },
     {
       "name": "p11-kit",
       "buildPackageVersion": "0.26.6",
       "declaredDirectly": false,
-      "buildBottleSha256": "5d529f086a87a2d2e6dc22b48e43502943cbd900bc2e3350a32b1337078eabb2",
+      "buildBottleSha256": "9ed312a272c9972e1122b0957e63e944d2875d38bec6c865cc9248114487d2cc",
       "upstreamSbomLicenseConcluded": "BSD-3-Clause"
     },
     {
       "name": "pango",
       "buildPackageVersion": "1.59.0",
       "declaredDirectly": false,
-      "buildBottleSha256": "5b6ff64dcceaf3e971b903dce9b9e0eba6eb44da3092159ea334237b10d27761",
+      "buildBottleSha256": "717a20a6029cb03a37edbd1df22795bc7b41f5b1021bbfeaa111bd4d1fc20a10",
       "upstreamSbomLicenseConcluded": "LGPL-2.0-or-later"
     },
     {
       "name": "pcre2",
       "buildPackageVersion": "10.49",
       "declaredDirectly": false,
-      "buildBottleSha256": "0ec47d18c50f5770db2b3f07b5b85644284cc6ee8e07e23b11d2727e95932b77",
+      "buildBottleSha256": "475d36ffae1f472554eac1fd96ca3ead3840c3d8fd2d34b257d2d7c4c1e5a17f",
       "upstreamSbomLicenseConcluded": "BSD-3-Clause"
     },
     {
       "name": "pixman",
       "buildPackageVersion": "0.46.4",
       "declaredDirectly": false,
-      "buildBottleSha256": "86f5fc013d2b22bbe41c1c14661287bf8e8e4c3ac95cd05b08b886d24918fe34",
+      "buildBottleSha256": "2b011051909d7f9ad432a76d32c0490f796ad545f7acbd6445356024f0c712e5",
       "upstreamSbomLicenseConcluded": "MIT"
     },
     {
       "name": "qrencode",
       "buildPackageVersion": "4.1.1_1",
       "declaredDirectly": true,
-      "buildBottleSha256": "8f2cb82a0924e1d5b2ce0f5edbc59884bfb35b5ab8a7dae5a7b3f362679e278a",
+      "buildBottleSha256": "52a9ea0465a3446c8b0930bbd7c0d5ac0c84c350992fe4937de39301758e2f20",
       "upstreamSbomLicenseConcluded": "LGPL-2.1-or-later"
     },
     {
       "name": "rav1e",
       "buildPackageVersion": "0.8.1",
       "declaredDirectly": true,
-      "buildBottleSha256": "61118a13d9f434197f16808350136c7aafc898526937e3ce2917566e77c2672b",
+      "buildBottleSha256": "66ef57034787b9e1328abec79bb85ca9fd65c5f4a2bb800be9b5a58ecab849a5",
       "upstreamSbomLicenseConcluded": "BSD-2-Clause"
     },
     {
       "name": "rubberband",
       "buildPackageVersion": "4.0.0",
       "declaredDirectly": true,
-      "buildBottleSha256": "5ac29718f68b181de61e81dd42bc85cc74cb1fc4ed5fdca541a94224bc43feaa",
+      "buildBottleSha256": "65ba1e050a7368f043369932bfc493de4f33f9dda9f6863250960559b5bdf1d8",
       "upstreamSbomLicenseConcluded": "GPL-2.0-or-later"
     },
     {
       "name": "sdl2-compat",
       "buildPackageVersion": "2.32.76",
       "declaredDirectly": true,
-      "buildBottleSha256": "ee8bc75ce84d5185e1ae78202048738106c03d93536b367d72c9d2c82cac86f8",
+      "buildBottleSha256": "a21dc9f50e007ec2a632bf307cf311ef36b8a31f84d3f883827c9f0deb706af3",
       "upstreamSbomLicenseConcluded": "Zlib"
     },
     {
       "name": "sdl3",
       "buildPackageVersion": "3.4.22",
       "declaredDirectly": false,
-      "buildBottleSha256": "5182bf06d7f654fb53beac1902c8e681a7d4929243d6f0d4ec71e806813896e1",
+      "buildBottleSha256": "4b763f4c11d31f3b2dd1307d9e03e1398732f5df1ff14d9ec66b3569e9146a8e",
       "upstreamSbomLicenseConcluded": "Zlib"
     },
     {
       "name": "shaderc",
       "buildPackageVersion": "2026.5",
       "declaredDirectly": false,
-      "buildBottleSha256": "30d5ab5629449818562e3b09e75e545978a2111ec7074e3b9fc3af2e44a89d62",
+      "buildBottleSha256": "4779bec027f8999f8809b0b5e9ffef6f9828e732edf3f3dc9e175db6a55a237a",
       "upstreamSbomLicenseConcluded": "Apache-2.0"
     },
     {
       "name": "snappy",
       "buildPackageVersion": "1.3.1",
       "declaredDirectly": true,
-      "buildBottleSha256": "0b5ff66b47727b8af0cc62797ff3bd88632be5a6de6d03786a706114d8883488",
+      "buildBottleSha256": "11f6a15644bc2dece119e6d0cf912e702ed5355ec706409a57bb8d482ff022b0",
       "upstreamSbomLicenseConcluded": "BSD-3-Clause"
     },
     {
       "name": "speex",
       "buildPackageVersion": "1.2.1",
       "declaredDirectly": true,
-      "buildBottleSha256": "885ccb79dee4ad080d2c5ee20ab55569b0dfee064535a537568dd78adff88dcb",
+      "buildBottleSha256": "a7608ef62c92fd11d5eed0e3643e769087e4f0eb6de3a321fa602d6dd041387d",
       "upstreamSbomLicenseConcluded": "BSD-3-Clause"
     },
     {
       "name": "srt",
       "buildPackageVersion": "1.5.7_1",
       "declaredDirectly": true,
-      "buildBottleSha256": "49961e6bb35fb555930142ccea104dacd22cc0d4de367741f6539ebe83a3624b",
+      "buildBottleSha256": "def16cad7b4d1d7a2e498b9e46e59798612130e9170af096e60ee9e642737e24",
       "upstreamSbomLicenseConcluded": "MPL-2.0"
     },
     {
       "name": "svt-av1",
       "buildPackageVersion": "4.3.0",
       "declaredDirectly": true,
-      "buildBottleSha256": "99c39895e407e8a344ceb3d4139b102cab2c35e1b380051b19b3896ad82975bc",
+      "buildBottleSha256": "8e980b08d0073e24fcd7ce255745020719396cc96f6ce83dee146722e210a5e2",
       "upstreamSbomLicenseConcluded": "BSD-3-Clause"
     },
     {
       "name": "tesseract",
       "buildPackageVersion": "5.5.5",
       "declaredDirectly": true,
-      "buildBottleSha256": "14d926e272b15e66c191a55f51a142b5bee5c4174dea1ad5f37bbd37468ee850",
+      "buildBottleSha256": "a001de99294eb1b94508759e434ee58315b7060851e23ac14f40b18f049658b8",
       "upstreamSbomLicenseConcluded": "Apache-2.0"
     },
     {
       "name": "theora",
       "buildPackageVersion": "1.2.0",
       "declaredDirectly": true,
-      "buildBottleSha256": "0474983a6d3f2982c2b34586f12c58d5363ed4e67e6642686d295a4c62533d6e",
+      "buildBottleSha256": "b611f6607b0d916bd49ec4b88113cd230d7c0199865b287e75b1ae769bae64b0",
       "upstreamSbomLicenseConcluded": "BSD-3-Clause"
     },
     {
@@ -1002,35 +1011,35 @@
       "name": "vulkan-loader",
       "buildPackageVersion": "1.4.363.0",
       "declaredDirectly": false,
-      "buildBottleSha256": "4b99cecb4fe7115a6faf770cfa9e8f14426c24baa6e4566e2473fe5beedad5af",
+      "buildBottleSha256": "6d5ee00d4104774f3ae56e5e9441a59a6a6f5d800f937f4e926a8f9e01ed046f",
       "upstreamSbomLicenseConcluded": "Apache-2.0"
     },
     {
       "name": "webp",
       "buildPackageVersion": "1.6.0",
       "declaredDirectly": true,
-      "buildBottleSha256": "3f5c1ccc592312b2170bc1ea673f902aa65fc479aa9a4c308ff0b1b1a35315fe",
+      "buildBottleSha256": "89d7380c156284433cf5a130b82423b1a3d83b4aac88fe88ba35d174bcc9d3b6",
       "upstreamSbomLicenseConcluded": "BSD-3-Clause"
     },
     {
       "name": "whisper.cpp",
       "buildPackageVersion": "1.9.6",
       "declaredDirectly": true,
-      "buildBottleSha256": "0e028d24f8e0a5d7bf7f8167d81d6034458228dbe75fc17e1a1ed1e07390efa4",
+      "buildBottleSha256": "8399aa3bbc282efe6b063cc3c97952b41ff117e309f79b5cf0f9e6f40944f46a",
       "upstreamSbomLicenseConcluded": "MIT"
     },
     {
       "name": "x264",
       "buildPackageVersion": "r3222",
       "declaredDirectly": true,
-      "buildBottleSha256": "a613d44ead5d3999270970f41283eadfad8001061faf063945def6b8fb5145f4",
+      "buildBottleSha256": "b631667b5ad55c6c3ae383484f658c5b4ba14da8a2fbb1d537975695852529ca",
       "upstreamSbomLicenseConcluded": "GPL-2.0-or-later"
     },
     {
       "name": "x265",
       "buildPackageVersion": "4.4",
       "declaredDirectly": true,
-      "buildBottleSha256": "18e89a5822e2f4f91f919c5bf2fbac31433a561c48174fc15e13b4911a1232ac",
+      "buildBottleSha256": "46dd2b3656ec8e99438a789b627e41a25e3a24407dc76a3a6b88cf159b447858",
       "upstreamSbomLicenseConcluded": "GPL-2.0-or-later"
     },
     {
@@ -1044,35 +1053,35 @@
       "name": "xvid",
       "buildPackageVersion": "1.3.7",
       "declaredDirectly": true,
-      "buildBottleSha256": "e7e300ab7d6f6872713f63145b650c66d0d9841a691eb44c4ab3adf06ce57f33",
+      "buildBottleSha256": "3a95088d2a638b37179758a0abdc7324ab03097b02f2216b67989ae87d3b3892",
       "upstreamSbomLicenseConcluded": "GPL-2.0-or-later"
     },
     {
       "name": "xz",
       "buildPackageVersion": "5.8.5",
       "declaredDirectly": true,
-      "buildBottleSha256": "b0519a63e2489668884ccf7260a35a8357f65c72b44659ef993f424bcdd428bd",
+      "buildBottleSha256": "58830f1135725271937d2a70246d6dfc63dc87212a55d0722709798f9a12686a",
       "upstreamSbomLicenseConcluded": "0BSD AND GPL-2.0-or-later"
     },
     {
       "name": "zeromq",
       "buildPackageVersion": "4.3.5_2",
       "declaredDirectly": true,
-      "buildBottleSha256": "03990812828803732fe5253d9940e1a769012068f9af165804d2dd30255aa3c4",
+      "buildBottleSha256": "76e3d40941eb6d5d2ea5f94c017fd3503b68aee2aefc017291ab38b729fbcf08",
       "upstreamSbomLicenseConcluded": "MPL-2.0"
     },
     {
       "name": "zimg",
       "buildPackageVersion": "3.0.6",
       "declaredDirectly": true,
-      "buildBottleSha256": "ee8314ce01c48102e3f977540d6095a444ceb8bce71f1868199c47cad4ce12e4",
+      "buildBottleSha256": "2beb74e61904dd631d9dfc8e43ae710572041e93058d759b77c37b20c6a9a431",
       "upstreamSbomLicenseConcluded": "WTFPL"
     },
     {
       "name": "zstd",
       "buildPackageVersion": "1.6.0",
       "declaredDirectly": false,
-      "buildBottleSha256": "7c49194de54641895c5c965446472552d4619e30170eb8fd9d10eef223919730",
+      "buildBottleSha256": "406c93bb4ed7d09e857ba4d00e30fb72c2f6e7d610bd5e888a498b9269c957c4",
       "upstreamSbomLicenseConcluded": "(BSD-3-Clause OR GPL-2.0-only) AND BSD-2-Clause AND MIT"
     }
   ]

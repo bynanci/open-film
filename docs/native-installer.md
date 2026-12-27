@@ -135,6 +135,49 @@ Windows candidates use NSIS current-user installation and require an installed
 WebView2 runtime; the workflow does not silently bootstrap WebView2. Use the
 platform's supported WebView2 installation process on the test machine.
 
+On a Windows runner with the frozen dependencies installed, run
+`python -I -B scripts/native/verify-windows-addons.py --output native-addons.json`.
+The helper uses Visual Studio Installer's vswhere to select the installed
+MSVC dumpbin. Only vswhere receives the setup discovery variables, including
+`ProgramData`. The other tools keep the narrower environment. The helper
+verifies the reviewed Koffi and resvg addon bytes, PE
+architecture, regular imports and delay imports without loading either addon.
+Run `/HEADERS` and `/DEPENDENTS` separately so that section headers do
+not interrupt dependency lists. The output retains both observations. It grants no installer
+or distribution approval.
+
+Koffi 3.5.1 uses a delayed `NODE.EXE` import for Node-API. The linkage
+inspection accepts it only for the architecture-specific Koffi addon and
+the unique, hash-verified `bin/node.exe` host. A system allowlist or another
+copy of Node cannot satisfy that import. The Windows ARM64 resvg 2.6.2
+binary also references VCRUNTIME140.dll. Availability of that runtime must
+be established on the target OS.
+
+### macOS deployment target
+
+Node 26.15.1 declares macOS 13.5 on both Intel and Apple Silicon.
+The candidate workflow uses 13.5 as its starting point. Before launching a
+verified runtime, `scripts/native/verify.ts` reads the Mach-O load commands
+of its inventoried binaries, including native addons and support libraries.
+It accepts the selected architecture and a single macOS deployment target.
+Missing, malformed or conflicting deployment information blocks packaging.
+
+After a successful launch and close, verification writes a temporary Tauri
+configuration with the highest required version. Apply this file after
+`tauri.bundle.conf.json` when building the app and disk image. An ARM64
+runtime that needs macOS 15.0 raises the requirement for that candidate.
+Intel builds compute their own minimum using their own runtime.
+
+The inspected Koffi 3.5.1 addons require macOS 11.0. The resvg-js 2.6.2
+addons declare 10.13 on Intel and 11.0 on Apple Silicon. The ARM64 Homebrew
+FFmpeg 9.1_1 Sequoia bottle declares 15.0 in ffmpeg, ffprobe and seven
+libraries. The new Tahoe CI bottle requires 26.0 for ffmpeg and ffprobe.
+These CI dependencies have no installer approval. The Sequoia package's
+unrelocated install names include `@@HOMEBREW_CELLAR@@`.
+The linkage check rejects those placeholders and developer prefix paths.
+Render QA and input hash verification provide no installer approval.
+A distributable runtime still requires a reviewed, self-contained media stack.
+
 ## Service ownership and first run
 
 Each shell starts only its own verified launcher. No arbitrary user/project JS,

@@ -112,3 +112,80 @@ it.each([
     }),
   ).rejects.toThrow();
 });
+
+it.each([
+  "valid",
+  "eager",
+  "shadow",
+  "system",
+  "wrong-owner",
+  "foreign-addon",
+  "other-exe",
+])(
+  "binds win32 Koffi's delayed Node import to the reviewed process host (%s)",
+  async (variant) => {
+    const f = await fixture();
+    const host = "bin/node.exe";
+    const addon =
+      variant === "foreign-addon"
+        ? "bin/foreign.node"
+        : "node_modules/@koromix/koffi-win32-x64/win32_x64/koffi.node";
+    const hostHash = "1".repeat(64);
+    const addonHash = "a".repeat(64);
+    const imported = variant === "other-exe" ? "OTHER.EXE" : "NODE.EXE";
+    const policy = {
+      ...f.policy,
+      files: { [host]: hostHash, [addon]: addonHash },
+      platform: "win32",
+      systemImports: variant === "system" ? { "NODE.EXE": {} } : {},
+    };
+    Object.assign(f.policy, policy);
+    f.evidence.platform = "win32";
+    f.evidence.binaries = [
+      { path: host, sha256: hostHash, architecture: "x64", resolved: [] },
+      {
+        path: addon,
+        sha256: addonHash,
+        architecture: "x64",
+        delayImports: variant === "eager" ? [] : [imported],
+        resolved: [
+          {
+            import: imported,
+            kind: "bundled",
+            path: variant === "shadow" ? addon : host,
+          },
+        ],
+      },
+    ];
+    f.evidence.tool.name = "dumpbin";
+    f.evidence.tool.executions = [host, addon].map((binary) => ({
+      binary,
+      exitCode: 0,
+    }));
+    const files = [
+      {
+        path: host,
+        sha256: hostHash,
+        size: 1,
+        executable: true,
+        component: variant === "wrong-owner" ? "ffmpeg" : "node",
+      },
+      {
+        path: addon,
+        sha256: addonHash,
+        size: 1,
+        executable: false,
+        component: "@koromix/koffi-win32-x64",
+      },
+    ];
+    const result = verifyLinkageInputs(
+      await f.save(),
+      files,
+      new Set([host, addon]),
+      { platform: "win32", architecture: "x64" },
+    );
+    if (variant === "valid")
+      await expect(result).resolves.toMatchObject({ verified: true });
+    else await expect(result).rejects.toThrow(/Koffi Node host/u);
+  },
+);
