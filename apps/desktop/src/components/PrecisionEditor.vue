@@ -58,6 +58,7 @@ import {
 import type { CommitTransactionResult } from "../composables/useTimelineEditor";
 import TimecodeField from "./TimecodeField.vue";
 import AnalysisJobActions from "./AnalysisJobActions.vue";
+import PrecisionHover from "./PrecisionHover.vue";
 import PrecisionTranscript from "./PrecisionTranscript.vue";
 import SilenceReviewPanel from "./SilenceReviewPanel.vue";
 
@@ -115,7 +116,7 @@ async function flush() {
 }
 const playing = ref(false);
 const playhead = ref(0);
-const hoverTime = ref<number>();
+const cursor = ref<{ time: number | undefined }>({ time: undefined });
 const hoverPreview = ref(false);
 const follow = ref(true);
 const snapEnabled = ref(true);
@@ -1035,7 +1036,7 @@ function startDrag(event: PointerEvent, side: "in" | "out") {
 function movePointer(event: PointerEvent) {
   if (drag && drag.pointerId !== event.pointerId) return;
   const at = pointerTime(event);
-  hoverTime.value = at;
+  cursor.value.time = at;
   if (drag) {
     if (!drag.started) {
       if (Math.abs(event.clientX - drag.startX) < 3) return;
@@ -1085,8 +1086,12 @@ function finishDrag(event: PointerEvent) {
   else if (time !== undefined && props.active && sourceVerified.value)
     seek(time);
 }
-function cancelDrag() {
+function clearHover() {
+  cursor.value.time = undefined;
   cancelHoverPreview();
+}
+function cancelDrag() {
+  clearHover();
   takeDragPreview();
   if (drag) {
     trimIn.value = drag.initialIn;
@@ -1613,8 +1618,7 @@ defineExpose({
                   :disabled="loading || pageOffset === 0"
                   @click="loadAnalysis(Math.max(0, pageOffset - pageSize))"
                 >
-                  {{ t("precision.previousPage") }}</button
-                ><button
+                  {{ t("precision.previousPage") }}</button><button
                   class="editor-button"
                   :disabled="
                     loading || pageOffset + pageSize >= data.transcriptTotal
@@ -1709,8 +1713,7 @@ defineExpose({
                 :disabled="!hasSourceDuration || analysisBusy || busy"
                 @click="analyze('waveform')"
               >
-                {{ t("precision.analyzeWaveform") }}</button
-              ><button
+                {{ t("precision.analyzeWaveform") }}</button><button
                 v-if="asset!.mediaType === 'video'"
                 class="editor-button"
                 :disabled="!hasSourceDuration || analysisBusy || busy"
@@ -1749,6 +1752,7 @@ defineExpose({
               :composition="composition"
               :assets="assets"
               :source-asset-id="asset?.id"
+              :source-playing="playing"
               :active="active"
               :busy="analysisBusy || busy"
               :waveform-ready="!!data?.waveform"
@@ -1792,8 +1796,7 @@ defineExpose({
                 {{
                   marker.label ||
                   t("precision.markerAt", { time: time(marker.time) })
-                }}</button
-              ><button
+                }}</button><button
                 v-if="marker.type === 'manual'"
                 class="editor-button danger"
                 :aria-label="
@@ -1852,8 +1855,7 @@ defineExpose({
             :data-job-id="job.id"
             role="status"
           >
-            <span>{{ jobLabel(job) }}</span
-            ><progress
+            <span>{{ jobLabel(job) }}</span><progress
               :value="job.progress"
               max="1"
               :aria-label="jobLabel(job)"
@@ -1906,8 +1908,7 @@ defineExpose({
                 :disabled="zoom <= 1"
                 @click="zoomBy(0.5)"
               >
-                {{ t("precision.zoomOut") }}</button
-              ><button
+                {{ t("precision.zoomOut") }}</button><button
                 class="editor-button"
                 :disabled="zoom >= 64"
                 @click="zoomBy(2)"
@@ -1970,10 +1971,7 @@ defineExpose({
               )
             "
             @pointermove="movePointer"
-            @pointerleave="
-              hoverTime = undefined;
-              cancelHoverPreview();
-            "
+            @pointerleave="clearHover"
             @pointerup="finishDrag"
             @pointercancel="cancelDrag"
             @wheel.prevent="onWheel"
@@ -2028,14 +2026,15 @@ defineExpose({
                 y2="100"
                 class="precision-playhead"
               />
-              <line
-                v-if="hoverTime !== undefined"
-                :x1="x(hoverTime)"
-                :x2="x(hoverTime)"
-                y1="0"
-                y2="100"
-                class="precision-hover"
-              />
+              <PrecisionHover v-slot="{ at }" :cursor="cursor">
+                <line
+                  :x1="x(at)"
+                  :x2="x(at)"
+                  y1="0"
+                  y2="100"
+                  class="precision-hover"
+                />
+              </PrecisionHover>
               <g
                 v-if="snapResult && inView(snapResult.time)"
                 class="precision-snap-indicator"
@@ -2091,13 +2090,12 @@ defineExpose({
               @pointerdown="startDrag($event, 'out')"
               @keydown="moveTrim($event, 'out')"
             />
-            <span v-if="hoverTime !== undefined" class="precision-hover-time">{{
-              time(hoverTime)
-            }}</span>
+            <PrecisionHover v-slot="{ at }" :cursor="cursor">
+              <span class="precision-hover-time">{{ time(at) }}</span>
+            </PrecisionHover>
           </div>
           <div class="precision-ruler">
-            <span>{{ time(viewStart) }}</span
-            ><span>{{ time(viewEnd) }}</span>
+            <span>{{ time(viewStart) }}</span><span>{{ time(viewEnd) }}</span>
           </div>
           <label v-if="zoom > 1" class="precision-view-start"
             ><span>{{ t("precision.viewStart") }}</span

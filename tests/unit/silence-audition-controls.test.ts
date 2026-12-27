@@ -104,6 +104,7 @@ function fixture(prepare?: (...args: unknown[]) => Promise<unknown>) {
     proposal: {} as never,
     disabled: false,
     active: true,
+    sourcePlaying: false,
   });
   const mounted = mountComponent(component, props);
   const button = (key: string) =>
@@ -280,6 +281,31 @@ it("ignores a retired playback rejection after switching before to after", async
     f.mounted.unmount();
   }
 });
+it("retires a pending audition when source playback starts and keeps the same comparison", async () => {
+  const f = fixture();
+  try {
+    await f.click("prepare");
+    await f.click("before");
+    const old = f.playbackStates[0]!;
+    old("buffering");
+    f.props.sourcePlaying = true;
+    await settle();
+    expect(f.dispose).toHaveBeenCalledTimes(1);
+    expect(f.close).toHaveBeenCalledTimes(1);
+    expect(f.button("before").props["aria-pressed"]).toBe(false);
+    f.props.sourcePlaying = false;
+    await settle();
+    expect(f.play).toHaveBeenCalledTimes(1);
+    await f.click("after");
+    old("failed");
+    await settle();
+    expect(f.button("after").props["aria-pressed"]).toBe(true);
+    expect(f.silenceAudition).toHaveBeenCalledTimes(1);
+  } finally {
+    f.mounted.unmount();
+  }
+});
+
 it("retires rendered audio on tab deactivation and staged selection changes", async () => {
   const f = fixture();
   try {

@@ -70,6 +70,7 @@ import {
 import Icon from "./components/Icon.vue";
 import GardenStones from "./components/GardenStones.vue";
 import AssetCard from "./components/AssetCard.vue";
+import LibraryWorkspace from "./components/LibraryWorkspace.vue";
 import SourceDetails from "./components/SourceDetails.vue";
 import { startGardenLighting } from "./garden-lighting";
 import {
@@ -385,7 +386,7 @@ async function waitForImportPanelMount() {
 const assets = ref<MediaAsset[]>([]);
 const assetCache = ref<Record<string, MediaAsset>>(Object.create(null));
 const cachedAssets = computed(() => Object.values(assetCache.value));
-const mediaStatus = ref<MediaStatus | null>(null);
+const mediaStatus = shallowRef<MediaStatus | null>(null);
 const mediaStatusError = ref<unknown>("");
 const checkingMedia = ref(false);
 const relinkOpen = ref(false);
@@ -400,20 +401,35 @@ const sourceVersion = ref(0);
 let statusGeneration = 0;
 let assetsGeneration = 0;
 const assetMutations = new Map<string, number>();
+// Each media check publishes an immutable snapshot, including library roots.
+// An identical set of ordered source rows need not invalidate every card and
+// timeline lane. Preserve the order used by the missing-media filter.
+const sourceRows = computed<SourceStatus[]>((previous) => {
+  const rows = mediaStatus.value?.assets ?? [];
+  if (
+    previous &&
+    previous.length === rows.length &&
+    rows.every((row, index) => {
+      const prior = previous[index]!;
+      return (
+        prior.assetId === row.assetId &&
+        prior.status === row.status &&
+        prior.message === row.message
+      );
+    })
+  )
+    return previous;
+  return rows;
+});
 const sourceStatuses = computed<Record<string, SourceStatus>>(() =>
-  Object.fromEntries(
-    mediaStatus.value?.assets.map((item) => [item.assetId, item]) ?? [],
-  ),
+  Object.fromEntries(sourceRows.value.map((item) => [item.assetId, item])),
 );
 const missingCount = computed(
-  () =>
-    mediaStatus.value?.assets.filter((item) => item.status === "missing")
-      .length ?? 0,
+  () => sourceRows.value.filter((item) => item.status === "missing").length,
 );
 const inaccessibleCount = computed(
   () =>
-    mediaStatus.value?.assets.filter((item) => item.status === "inaccessible")
-      .length ?? 0,
+    sourceRows.value.filter((item) => item.status === "inaccessible").length,
 );
 const offlineLibraries = computed(
   () =>
@@ -4125,8 +4141,10 @@ onUnmounted(() => {
         </div>
       </section>
 
-      <template v-if="tab === 'library'">
-        <div class="library-workspace">
+      <!-- Keep a single page of Library cards off-DOM. A project switch or
+           version restore discards the entire previous page. -->
+      <KeepAlive :key="`${project.id}:${projectGeneration}`">
+        <LibraryWorkspace v-if="tab === 'library'">
           <nav class="library-sidebar" :aria-label="t('app.library.view')">
             <button
               v-for="filter in [
@@ -4179,8 +4197,7 @@ onUnmounted(() => {
                       },
                       missingCount + inaccessibleCount,
                     )
-                  }}</strong
-                  ><strong v-else-if="offlineLibraries.length">{{
+                  }}</strong><strong v-else-if="offlineLibraries.length">{{
                     t("app.library.offline")
                   }}</strong
                   ><strong v-else>{{
@@ -4264,6 +4281,7 @@ onUnmounted(() => {
               </div>
             </section>
             <ProxyStoragePanel
+              v-if="tab === 'library'"
               :key="project.id"
               :project-id="project.id"
               :dependency-version="`${total}:${jobs
@@ -4444,14 +4462,13 @@ onUnmounted(() => {
                   </button>
                 </div>
                 <aside
-                  v-if="selectedAsset"
+                  v-if="tab === 'library' && selectedAsset"
                   class="asset-inspector"
                   data-stone="anchor"
                   :aria-label="t('app.inspector.label')"
                 >
                   <div class="inspector-title">
-                    <span>{{ t("app.inspector.label") }}</span
-                    ><button
+                    <span>{{ t("app.inspector.label") }}</span><button
                       class="icon-button"
                       :aria-label="t('app.inspector.close')"
                       @click="closeInspector"
@@ -4688,8 +4705,7 @@ onUnmounted(() => {
                     :disabled="offset === 0 || !!busy"
                     @click="changePage(-1)"
                   >
-                    {{ t("app.actions.previous") }}</button
-                  ><button
+                    {{ t("app.actions.previous") }}</button><button
                     class="secondary"
                     :disabled="offset + pageSize >= total || !!busy"
                     @click="changePage(1)"
@@ -4700,7 +4716,7 @@ onUnmounted(() => {
                 </div>
               </div>
             </template>
-            <template v-else>
+            <template v-else-if="tab === 'library'">
               <div v-if="!analyzed" class="empty-state">
                 <GardenStones class="empty-state-garden" />
                 <h2>
@@ -4760,8 +4776,7 @@ onUnmounted(() => {
                       { count: formatNumber(event.assetIds.length) },
                       event.assetIds.length,
                     )
-                  }}</span
-                  ><Icon name="arrow" />
+                  }}</span><Icon name="arrow" />
                 </button>
               </div>
               <div
@@ -4814,8 +4829,7 @@ onUnmounted(() => {
                       { count: formatNumber(group.assetIds.length) },
                       group.assetIds.length,
                     )
-                  }}</span
-                  ><Icon name="arrow" />
+                  }}</span><Icon name="arrow" />
                 </button>
               </div>
               <div v-else class="empty-state">
@@ -4853,8 +4867,8 @@ onUnmounted(() => {
               </button>
             </div>
           </div>
-        </div>
-      </template>
+        </LibraryWorkspace>
+      </KeepAlive>
 
       <template v-if="tab === 'story'">
         <section
@@ -5195,8 +5209,7 @@ onUnmounted(() => {
                 target: duration(activeStory.targetDuration),
                 maximum: duration(activeStory.maxDuration),
               })
-            }}</span
-            ><button
+            }}</span><button
               v-if="expertMode"
               class="secondary pipeline-action"
               :disabled="
@@ -5346,8 +5359,7 @@ onUnmounted(() => {
                 >
                   <span class="beat-number">{{
                     String(index + 1).padStart(2, "0")
-                  }}</span
-                  ><span
+                  }}</span><span
                     ><strong>{{ beat.title }}</strong
                     ><span v-if="beat.intent" class="beat-intent-summary">{{
                       beat.intent
@@ -5643,8 +5655,7 @@ onUnmounted(() => {
                             run('loadingCandidates', loadCandidates);
                           "
                         >
-                          {{ t("app.actions.previous") }}</button
-                        ><button
+                          {{ t("app.actions.previous") }}</button><button
                           class="secondary"
                           :disabled="
                             candidateOffset + 24 >= candidateIds.length
@@ -5683,8 +5694,7 @@ onUnmounted(() => {
             <div>
               <h2>{{ compositionTitle }}</h2>
               <p v-if="tab === 'export'">
-                <strong>{{ duration(activeComposition.duration) }}</strong
-                ><span
+                <strong>{{ duration(activeComposition.duration) }}</strong><span
                   >{{
                     t(
                       "app.composition.clips",

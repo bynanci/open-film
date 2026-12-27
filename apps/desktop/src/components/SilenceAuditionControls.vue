@@ -17,6 +17,7 @@ const props = defineProps<{
   reviewId: string;
   proposal: SilenceCutProposal;
   disabled: boolean;
+  sourcePlaying: boolean;
   active: boolean;
 }>();
 const emit = defineEmits<{ auditionStart: [] }>();
@@ -169,6 +170,14 @@ watch(windowSeconds, () => {
   clear();
   requestId = crypto.randomUUID();
 });
+// Native controls and source transport shortcuts can resume the original
+// clip while PCM is still buffering. Retire audio, retaining both mixes.
+watch(
+  () => props.sourcePlaying,
+  (playing) => {
+    if (playing && mode.value) stop();
+  },
+);
 watch(seamIndex, stop);
 onBeforeUnmount(clear);
 defineExpose({ stop });

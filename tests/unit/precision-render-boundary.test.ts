@@ -117,6 +117,7 @@ async function mountPrecision(
   vi.stubGlobal("Document", class {});
   vi.stubGlobal("ShadowRoot", class {});
   const wordLabels = vi.fn();
+  const editorLabels = vi.fn();
   const locale = vue.ref("en-US");
   const api = {
     intelligence: vi.fn(async () => ({
@@ -144,6 +145,7 @@ async function mountPrecision(
         useI18n: () => ({
           t: (key: string, values?: Record<string, unknown>) => {
             if (key === "precision.word") wordLabels(values);
+            if (key === "precision.title") editorLabels();
             return `${locale.value}:${key}:${JSON.stringify(values ?? {})}`;
           },
           te: () => true,
@@ -228,7 +230,7 @@ async function mountPrecision(
   cleanup.push(() => app.unmount());
   await vue.nextTick();
   await vue.nextTick();
-  return { root, wordLabels, api, request, locale };
+  return { root, wordLabels, editorLabels, api, request, locale };
 }
 
 function wordButtons(root: HostNode) {
@@ -239,25 +241,40 @@ function wordButtons(root: HostNode) {
   );
 }
 
+function denseSegments() {
+  return Array.from({ length: 100 }, (_, index) => ({
+    id: `segment-${index}`,
+    start: index * 40,
+    end: (index + 1) * 40,
+    text: `Synthetic segment ${index}`,
+    words: Array.from({ length: 40 }, (_, word) => ({
+      start: index * 40 + word,
+      end: index * 40 + word + 1,
+      text: `word-${word}`,
+    })),
+  }));
+}
+
 describe("Precision transcript render boundary", () => {
-  it("does not rebuild a dense transcript page while hovering the waveform", async () => {
-    const segments = Array.from({ length: 100 }, (_, index) => ({
-      id: `segment-${index}`,
-      start: index * 40,
-      end: (index + 1) * 40,
-      text: `Synthetic segment ${index}`,
-      words: Array.from({ length: 40 }, (_, word) => ({
-        start: index * 40 + word,
-        end: index * 40 + word + 1,
-        text: `word-${word}`,
-      })),
-    }));
-    const { root, wordLabels, api, request } = await mountPrecision(segments);
+  it("moves the waveform cursor without rebuilding the editor or dense transcript", async () => {
+    const segments = denseSegments();
+    const { root, wordLabels, editorLabels, api, request } =
+      await mountPrecision(segments);
     const surface = flatten(root).find(
       (element) => element.props.class === "precision-waveform",
     )!;
     expect(wordLabels).toHaveBeenCalledTimes(4000);
     wordLabels.mockClear();
+    expect(editorLabels).toHaveBeenCalled();
+    editorLabels.mockClear();
+    const line = () =>
+      flatten(surface).find((node) => node.props.class === "precision-hover");
+    const readout = () =>
+      flatten(surface).find(
+        (node) => node.props.class === "precision-hover-time",
+      );
+    expect(line()).toBeUndefined();
+    expect(readout()).toBeUndefined();
     const reads = api.intelligence.mock.calls.length;
     const jobReads = request.mock.calls.length;
     for (let frame = 1; frame <= 20; frame++) {
@@ -265,10 +282,80 @@ describe("Precision transcript render boundary", () => {
         clientX: frame * 10,
       });
       await vue.nextTick();
+      expect(line()?.props.x1).toBeCloseTo(frame * 10);
+      expect(line()?.props.x2).toBeCloseTo(frame * 10);
+      expect(readout()?.text).toBe(
+        new Date(frame * 50_000).toISOString().slice(14, 23),
+      );
     }
+    (surface.props.onPointerleave as () => void)();
+    await vue.nextTick();
+    expect(line()).toBeUndefined();
+    expect(readout()).toBeUndefined();
+    expect(editorLabels).not.toHaveBeenCalled();
     expect(wordLabels.mock.calls.length).toBe(0);
     expect(api.intelligence).toHaveBeenCalledTimes(reads);
     expect(request).toHaveBeenCalledTimes(jobReads);
+  });
+
+  it("updates only the active and previous rows during playback and reverse seeks", async () => {
+    const { root, wordLabels } = await mountPrecision(denseSegments());
+    const player = flatten(root).find((element) => element.tag === "video")!;
+    const words = wordButtons(root);
+    expect(words).toHaveLength(4000);
+    expect(wordLabels).toHaveBeenCalledTimes(4000);
+    for (const [at, expected, budget] of [
+      [1.25, [1], 40],
+      [40, [40], 80],
+      [2101.5, [2101], 80],
+      [39.99, [39], 80],
+      [4000, [], 40],
+    ] as const) {
+      wordLabels.mockClear();
+      player.currentTime = at;
+      (player.props.onTimeupdate as () => void)();
+      await vue.nextTick();
+      expect(
+        words.flatMap((word, index) =>
+          word.props.class === "current" ? [index] : [],
+        ),
+      ).toEqual(expected);
+      expect(wordLabels.mock.calls.length).toBeLessThanOrEqual(budget);
+    }
+  });
+
+  it("tracks word timestamps extending beyond the segment on both sides", async () => {
+    const { root } = await mountPrecision([
+      {
+        id: "extended",
+        start: 1,
+        end: 2,
+        text: "Provider timestamps",
+        words: [
+          { text: "first", start: 0, end: 1.25 },
+          { text: "last", start: 1.75, end: 3 },
+        ],
+      },
+    ]);
+    const player = flatten(root).find((element) => element.tag === "video")!;
+    const segment = flatten(root).find((node) =>
+      String(node.props.class).split(" ").includes("precision-segment"),
+    )!;
+    for (const [at, current, words] of [
+      [0.25, false, ["current", ""]],
+      [1.25, true, ["", ""]],
+      [1.75, true, ["", "current"]],
+      [2.5, false, ["", "current"]],
+      [3, false, ["", ""]],
+    ] as const) {
+      player.currentTime = at;
+      (player.props.onTimeupdate as () => void)();
+      await vue.nextTick();
+      expect(String(segment.props.class).split(" ").includes("current")).toBe(
+        current,
+      );
+      expect(wordButtons(root).map((word) => word.props.class)).toEqual(words);
+    }
   });
 
   it("keeps every overlapping word active and respects exclusive end boundaries while seeking", async () => {

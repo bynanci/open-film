@@ -3,6 +3,7 @@ import type { MediaAsset } from "@openfilm/core";
 import {
   compactPath,
   sourcePresentation,
+  sourcePreview,
 } from "../../apps/desktop/src/sourcePresentation";
 import enUS from "../../apps/desktop/src/i18n/modules/media/en-US";
 import zhTW from "../../apps/desktop/src/i18n/modules/media/zh-TW";
@@ -60,6 +61,46 @@ function translator(catalog: typeof enUS) {
     );
   };
 }
+
+describe("contact sheet preview metadata", () => {
+  it.each<[Partial<MediaAsset>, boolean, boolean]>([
+    [{ metadata: {} }, true, false],
+    [{ mediaType: "360-video" }, false, true],
+    [{ uri: "file:///memory%2Einsv?a=1" }, false, true],
+    [{ name: "camera.insp", uri: "file:///memory" }, false, true],
+    [{ metadata: { "openfilm.insta360": { level: 2 } } }, false, true],
+    [
+      { metadata: { "openfilm.insta360": { requiresReframedExport: true } } },
+      false,
+      true,
+    ],
+    [{ metadata: { "openfilm.preview": { supported: false } } }, false, false],
+    [{ metadata: { "openfilm.insta360": { level: 1 } } }, true, false],
+  ])(
+    "keeps the inspector's preview decision for %o",
+    (changes, previewSupported, requiresReframedExport) => {
+      const source = { ...asset, ...changes };
+      const expected = { previewSupported, requiresReframedExport };
+      expect(sourcePreview(source)).toMatchObject(expected);
+      expect(sourcePresentation(source)).toMatchObject(expected);
+    },
+  );
+
+  it("does not inspect EXIF or probe streams while deciding the thumbnail kind", () => {
+    const source = {
+      ...asset,
+      metadata: {
+        get "openfilm.exif"() {
+          throw new Error("read unrelated EXIF");
+        },
+        get "openfilm.ffprobe"() {
+          throw new Error("read unrelated probe");
+        },
+      },
+    };
+    expect(sourcePreview(source).previewSupported).toBe(true);
+  });
+});
 
 describe("localized source presentation", () => {
   it.each(["Orientation", "EXIF:Orientation"])(

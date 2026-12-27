@@ -3,6 +3,8 @@
 // Apache-2.0 grants; current OpenFilm first-party code is Apache-2.0. See LICENSE/NOTICE.
 
 import {
+  type Component,
+  defineAsyncComponent,
   computed,
   nextTick,
   onBeforeUnmount,
@@ -95,9 +97,6 @@ import ChromaKeyBackground from "./ChromaKeyBackground.vue";
 import TimecodeField from "./TimecodeField.vue";
 import { sameRateDropFrameChoice } from "../projectTimebase";
 import { analyzeDecodedFrame, type FrameScopeAnalysis } from "../frame-scopes";
-import TranscriptEditor from "./TranscriptEditor.vue";
-import GraphicSceneInspector from "./GraphicSceneInspector.vue";
-import GraphicSceneTemplateStudio from "./GraphicSceneTemplateStudio.vue";
 import GraphicScenePreview from "./GraphicScenePreview.vue";
 import PhotoPresentationPreview from "./PhotoPresentationPreview.vue";
 import NativeTitlePreview from "./NativeTitlePreview.vue";
@@ -113,13 +112,39 @@ import FilmLookInspector from "./FilmLookInspector.vue";
 import FilmLookFilter from "./FilmLookFilter.vue";
 import FrameScopesPanel from "./FrameScopesPanel.vue";
 import SceneDirectionReview from "./SceneDirectionReview.vue";
-import SoundtrackPanel from "./SoundtrackPanel.vue";
 import AudioTimingInspector from "./AudioTimingInspector.vue";
 import VisualQaPanel from "./VisualQaPanel.vue";
-import AudioGenerationPanel from "./AudioGenerationPanel.vue";
-import MotionGenerationPanel from "./MotionGenerationPanel.vue";
-import AudioQualityPanel from "./AudioQualityPanel.vue";
 import type { ClipTransformDraft } from "../clipTransformInteraction";
+import WorkspaceLoading from "./WorkspaceLoading.vue";
+
+// These panels are mounted only on demand. Keep setup and parsing off the
+// first Edit visit, and let Vue discard a pending mount after navigation.
+function deferredPanel<T extends Component>(
+  loader: () => Promise<{ default: T }>,
+) {
+  return defineAsyncComponent({
+    loader,
+    loadingComponent: WorkspaceLoading,
+    delay: 150,
+  });
+}
+const TranscriptEditor = deferredPanel(() => import("./TranscriptEditor.vue"));
+const GraphicSceneInspector = deferredPanel(
+  () => import("./GraphicSceneInspector.vue"),
+);
+const GraphicSceneTemplateStudio = deferredPanel(
+  () => import("./GraphicSceneTemplateStudio.vue"),
+);
+const SoundtrackPanel = deferredPanel(() => import("./SoundtrackPanel.vue"));
+const AudioGenerationPanel = deferredPanel(
+  () => import("./AudioGenerationPanel.vue"),
+);
+const MotionGenerationPanel = deferredPanel(
+  () => import("./MotionGenerationPanel.vue"),
+);
+const AudioQualityPanel = deferredPanel(
+  () => import("./AudioQualityPanel.vue"),
+);
 const audioQualityOpen = ref(false);
 import { sourcePresentation } from "../sourcePresentation";
 import { useI18n } from "vue-i18n";
@@ -206,8 +231,13 @@ const {
     height: props.projectSettings.height,
   }),
 );
-const transcriptEditor = ref<InstanceType<typeof TranscriptEditor> | null>(
-  null,
+const transcriptPanel = ref<InstanceType<typeof TranscriptEditor> | null>(null);
+// Vue forwards an async component's template ref to its loading indicator.
+// A pending import has no drafts and must not block navigation or selection.
+const transcriptEditor = computed(() =>
+  typeof transcriptPanel.value?.flush === "function"
+    ? transcriptPanel.value
+    : null,
 );
 const precisionEditor = ref<InstanceType<typeof PrecisionEditor> | null>(null);
 const precisionEditorDual = ref<InstanceType<typeof PrecisionEditor> | null>(
@@ -4614,8 +4644,10 @@ onBeforeUnmount(() => {
         }}
       </p>
       <button class="editor-button" @click="draftAction = null">
-        {{ t("editor.cancel") }}</button
-      ><button class="editor-button primary" @click="confirmDraftAction">
+        {{ t("editor.cancel") }}</button><button
+        class="editor-button primary"
+        @click="confirmDraftAction"
+      >
         {{ t("editor.confirm") }}
       </button>
     </div>
@@ -4848,7 +4880,7 @@ onBeforeUnmount(() => {
         <TranscriptEditor
           v-if="editMode === 'transcript' && selectedAsset"
           :key="`${projectId}:${selectedAsset.id}`"
-          ref="transcriptEditor"
+          ref="transcriptPanel"
           :project-id="projectId"
           :asset="selectedAsset"
           :clip="selectedClip"
@@ -6392,12 +6424,12 @@ onBeforeUnmount(() => {
                 class="editor-stat-grid"
               >
                 <div class="editor-stat">
-                  <small>{{ t("editor.clip.source") }}</small
-                  ><strong>{{ duration(selectedAsset.duration) }}</strong>
+                  <small>{{ t("editor.clip.source") }}</small><strong>{{
+                    duration(selectedAsset.duration)
+                  }}</strong>
                 </div>
                 <div class="editor-stat">
-                  <small>{{ t("editor.clip.selected") }}</small
-                  ><strong>{{
+                  <small>{{ t("editor.clip.selected") }}</small><strong>{{
                     duration(
                       (selectedClip.sourceOut ?? 0) -
                         (selectedClip.sourceIn ?? 0),
@@ -6405,8 +6437,7 @@ onBeforeUnmount(() => {
                   }}</strong>
                 </div>
                 <div class="editor-stat">
-                  <small>{{ t("editor.clip.timeline") }}</small
-                  ><strong>{{
+                  <small>{{ t("editor.clip.timeline") }}</small><strong>{{
                     duration(selectedClip.timelineDuration)
                   }}</strong>
                 </div>
@@ -6992,8 +7023,7 @@ onBeforeUnmount(() => {
                     :disabled="!replacementId || clipSourceLocked"
                     @click="replace"
                   >
-                    {{ t("editor.clip.replace") }}</button
-                  ><button
+                    {{ t("editor.clip.replace") }}</button><button
                     class="editor-button danger"
                     :disabled="clipSourceLocked"
                     @click="deleteSelected"
@@ -7387,8 +7417,7 @@ onBeforeUnmount(() => {
         v-show="editMode === 'story' || cutDeskDualMode"
         class="editor-shortcuts"
       >
-        <span>{{ t("editor.originalsSafe") }}</span
-        ><span>{{
+        <span>{{ t("editor.originalsSafe") }}</span><span>{{
           t(expertMode ? "cutDesk.shortcuts" : "editor.shortcuts")
         }}</span>
         <button

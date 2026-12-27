@@ -1,12 +1,19 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import {
+  computed,
+  onActivated,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+} from "vue";
 import { whenThumbnailNear } from "../thumbnail-viewport";
 import { useI18n } from "vue-i18n";
 import type { MediaAsset } from "@openfilm/core";
 import { thumbnailUrl, type SourceStatus } from "../api";
 import { formatDuration } from "../i18n";
 import Icon from "./Icon.vue";
-import { sourcePresentation } from "../sourcePresentation";
+import { sourcePreview } from "../sourcePresentation";
 const { t } = useI18n();
 const props = defineProps<{
   asset: MediaAsset;
@@ -35,6 +42,11 @@ onMounted(() => {
     );
 });
 onBeforeUnmount(() => stopWaiting?.());
+// A return to the Library used to remount each card, which also retried
+// transient thumbnail errors. Keep that retry on reactivation.
+onActivated(() => {
+  failed.value = false;
+});
 const previewAspect = computed(() => {
   const dimensions = props.asset.dimensions;
   if (!dimensions || dimensions.width <= 0 || dimensions.height <= 0) return 1;
@@ -51,9 +63,7 @@ const previewStyle = computed(() => ({
   "--asset-aspect-ratio": String(previewAspect.value),
   "--asset-object-fit": previewFit.value,
 }));
-const sourceInfo = computed(() =>
-  sourcePresentation(props.asset, { translate: t }),
-);
+const sourceInfo = computed(() => sourcePreview(props.asset));
 const kind = computed(() =>
   sourceInfo.value.requiresReframedExport
     ? "kind360"
