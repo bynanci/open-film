@@ -327,6 +327,9 @@ importers:
       '@tauri-apps/plugin-dialog':
         specifier: 2.9.0
         version: 2.9.0
+      fflate:
+        specifier: 0.8.4
+        version: 0.8.4
       vue:
         specifier: 3.5.48
         version: 3.5.48(typescript@6.0.3)

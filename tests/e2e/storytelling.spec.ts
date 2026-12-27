@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { createRequire } from "node:module";
 import { expect, test } from "@playwright/test";
 import { OpenFilmApplication } from "@openfilm/application";
 import { createDesktopFixture } from "./helpers.js";
@@ -487,6 +488,7 @@ test("rehearses saved lines privately and downloads a matching Storytelling scri
     );
     await reading("time").click();
     await expect(reading("script")).toBeDisabled();
+    await expect(reading("recording")).toBeDisabled();
     await expect(reading("edit")).toBeDisabled();
     await reading("time").click();
     await expect(reading("result")).toContainText("試讀用時");
@@ -542,6 +544,45 @@ test("rehearses saved lines privately and downloads a matching Storytelling scri
       status: "estimated",
     });
     expect(sheet.cues[1].timing.kind).toBe("unknown");
+    const kit = page.waitForEvent("download");
+    await reading("recording").click();
+    const archive = await kit;
+    expect(archive.url()).toMatch(/^blob:/u);
+    expect(archive.suggestedFilename()).toBe("storytelling-recording.zip");
+    const file = test.info().outputPath(archive.suggestedFilename());
+    await archive.saveAs(file);
+    const desktop = createRequire(
+      new URL("../../apps/desktop/package.json", import.meta.url),
+    );
+    const { unzipSync } = desktop("fflate") as {
+      unzipSync: (bytes: Uint8Array) => Record<string, Uint8Array>;
+    };
+    const entries = unzipSync(await readFile(file));
+    expect(Object.keys(entries).sort()).toEqual([
+      "storytelling-cues.json",
+      "storytelling-reading.txt",
+      "storytelling-script.json",
+    ]);
+    for (const kind of ["script", "cues"]) {
+      const name = "storytelling-" + kind + ".json";
+      expect(Buffer.from(entries[name]!)).toEqual(
+        await readFile(test.info().outputPath(name)),
+      );
+    }
+    const pageText = new TextDecoder("utf-8", { fatal: true }).decode(
+      entries["storytelling-reading.txt"],
+    );
+    expect(pageText).toBe(
+      [
+        "Storytelling · 錄音稿",
+        "[ ] 1  預估 00:00 – 00:02",
+        lines[0],
+        "",
+        "[ ] 2  這段畫面的可用時間待確認",
+        lines[1],
+        "",
+      ].join("\n"),
+    );
     // The middle beat is silent. The second narration belongs to beat three.
     await reading("edit").click();
     await expect(page.locator(".beat-list button.active")).toContainText(
@@ -554,21 +595,29 @@ test("rehearses saved lines privately and downloads a matching Storytelling scri
     await page.getByTestId("storytelling-prepare").click();
     await reading("toggle").click();
     await expect(reading("text")).toHaveText(lines[0]!);
-    await page.route(
-      /\/api\/compositions\/voice-cut\/editor\?view=storytelling$/u,
-      async (route) => {
-        const response = await route.fetch();
-        const json = await response.json();
-        json.story.beats[0].script.narration = "unreviewed words";
-        await route.fulfill({ response, json });
-      },
-    );
-    await reading("cues").click();
-    await expect(page.getByTestId("storytelling-error")).toHaveText(
-      uiText(locale, "storytelling.stale"),
-    );
-    await expect(reading("cues")).toHaveCount(0);
-    expect(downloads).toHaveLength(3);
+    for (const action of ["recording", "cues"]) {
+      if (action === "cues") {
+        await page.getByTestId("storytelling-prepare").click();
+        await reading("toggle").click();
+        await expect(reading("text")).toHaveText(lines[0]!);
+      }
+      await page.route(
+        /\/api\/compositions\/voice-cut\/editor\?view=storytelling$/u,
+        async (route) => {
+          const response = await route.fetch();
+          const json = await response.json();
+          json.story.beats[0].script.narration = "unreviewed words";
+          await route.fulfill({ response, json });
+        },
+        { times: 1 },
+      );
+      await reading(action).click();
+      await expect(page.getByTestId("storytelling-error")).toHaveText(
+        uiText(locale, "storytelling.stale"),
+      );
+      await expect(reading("cues")).toHaveCount(0);
+    }
+    expect(downloads).toHaveLength(4);
     expect(await readFile(join(fixture.project, "project.json"))).toEqual(
       before,
     );

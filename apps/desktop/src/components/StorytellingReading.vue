@@ -7,6 +7,7 @@ import {
   buildStorytellingNarration,
   type StorytellingNarration,
 } from "@openfilm/exporters";
+import type { NarrationDownload } from "../recording-kit";
 import { formatDuration } from "../i18n/format";
 
 const props = defineProps<{
@@ -16,7 +17,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   editNarration: [beatId: string];
-  download: [file: { kind: "script" | "cues"; json: string }];
+  download: [file: NarrationDownload];
 }>();
 const { t } = useI18n();
 const reading = shallowRef<StorytellingNarration>();
@@ -97,8 +98,13 @@ function editLine() {
   if (!line.value || props.busy || started.value !== undefined) return;
   emit("editNarration", line.value.beatId);
 }
-function save(kind: "script" | "cues") {
-  if (!reading.value || props.busy) return;
+function save(kind: NarrationDownload["kind"]) {
+  if (!reading.value || props.busy || started.value !== undefined) return;
+  if (kind === "recording") {
+    const { document, sheet } = reading.value;
+    emit("download", { kind, document, sheet });
+    return;
+  }
   emit("download", {
     kind,
     json: JSON.stringify(
@@ -211,6 +217,14 @@ function save(kind: "script" | "cues") {
       </button>
       <p class="meta">{{ t("storytelling.voice.privacy") }}</p>
       <div class="controls">
+        <button
+          type="button"
+          data-testid="reading-recording"
+          :disabled="busy || started !== undefined"
+          @click="save('recording')"
+        >
+          {{ t("storytelling.voice.recording") }}
+        </button>
         <button
           type="button"
           data-testid="reading-script"

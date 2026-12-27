@@ -35,7 +35,10 @@ export default {
       over: "Over by {duration}",
       left: "Time left {duration}",
       privacy:
-        "Download both JSON files for Storytelling. Check the saved narration before sharing it. Cue times are estimates. Rehearsal results stay here.",
+        "The recording kit includes both matching JSON files and a printable script. Review the saved words before sharing. Times are estimates. Rehearsals stay private.",
+      recording: "Download recording kit (ZIP)",
+      readingTitle: "Storytelling · Recording script",
+      readingRange: "Estimated {from} – {to}",
       script: "Download script",
       cues: "Download cue sheet",
     },

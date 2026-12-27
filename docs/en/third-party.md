@@ -10,6 +10,7 @@ historical material covered by those grants.
 | Component                     | Role                                                            | Upstream license                                                                |
 | ----------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | Vue, Vite, TypeScript tooling | Desktop UI and builds                                           | MIT (Vue/Vite); Apache-2.0 (TypeScript)                                         |
+| fflate                        | Store the narration files together in a local ZIP               | MIT                                                                             |
 | Tauri                         | Native shell                                                    | MIT OR Apache-2.0                                                               |
 | Node.js                       | Local application runtime                                       | MIT and bundled component notices                                               |
 | SQLite                        | Embedded project catalog                                        | Public domain                                                                   |

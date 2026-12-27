@@ -42,9 +42,11 @@ OpenFilm 一次只載入一個鏡頭的本機預覽，停在指定時間，保�
 
 例如，鏡頭長 2 秒，旁白讀了 3 秒，會顯示超出 1 秒。你可以自行縮短旁白或調整剪輯。試讀只採用主要影片軌上的連續片段。即使其他軌有代表鏡頭，主要影片軌隱藏時仍會顯示時間待確認。沒有對應畫面、片段不連續或互相重疊時，時間會標示為待確認，仍可試讀。
 
-請從同一次檢查下載**旁白稿和錄音提示單兩份檔案**。旁白稿保留已儲存的原文，可能含有姓名，分享前請先檢查。錄音提示單會參照旁白稿並列出預估時間。兩份檔案都不含素材、畫面指示或試讀結果。影片涵蓋範圍 JSON 仍會排除旁白。
+選「下載錄音包（ZIP）」可一次取得同一版的兩份 Storytelling JSON 和一份可列印的 `storytelling-reading.txt`。解壓縮後，錄音者可直接照文字檔逐段朗讀，錄完一段便在方框打勾。待確認的段落會保留原文，不會填入推測的時間。只需要個別 JSON 時，仍可分開下載。
 
-依下文安裝選用的 Storytelling 命令列工具後，在下載目錄執行以下指令。第二個指令會拒絕不相符的檔案。修改旁白或畫面區間後，請重新下載兩份檔案。
+錄音包含已儲存的原文，可能含有姓名，分享前請先檢查。錄音提示單參照旁白稿並列出預估時間。檔案不含素材、畫面指示或試讀結果。影片涵蓋範圍 JSON 仍會排除旁白。
+
+依下文安裝選用的 Storytelling 命令列工具後，在解壓縮後的目錄執行以下指令。第二個指令會拒絕不相符的檔案。修改旁白或畫面區間後，請重新下載兩份檔案。
 
 ```sh
 storytelling render-narrative storytelling-script.json
@@ -59,7 +61,7 @@ storytelling render-cue-sheet storytelling-script.json storytelling-cues.json
 pnpm --silent cli storytelling coverage --project film.openfilm > storytelling-coverage.json
 ```
 
-若需要報告，可另行建置 [Storytelling CLI 指定版本](https://github.com/bynanci/storytelling/tree/b01d0aa9e7cf6c2f9147733c1fe33f12ce6348be)（MIT 授權）。安裝 Rust 1.89.0 後，在該版本的 Storytelling 儲存庫根目錄執行以下指令。
+若需要報告，可另行建置 [Storytelling CLI 指定版本](https://github.com/bynanci/storytelling/tree/2966e57d09d8c4704e63fe0d13c444166bae9f4f)（MIT 授權）。安裝 Rust 1.89.0 後，在該版本的 Storytelling 儲存庫根目錄執行以下指令。
 
 ```sh
 cargo +1.89.0 build --release --locked -p storytelling-cli
@@ -77,6 +79,18 @@ storytelling render-video-coverage - < storytelling-coverage.json
 pnpm --silent cli storytelling coverage --project film.openfilm \
   --storytelling-bin /absolute/path/to/storytelling \
   --storytelling-sha256 "$STORYTELLING_SHA256"
+```
+
+若要交給另一位剪輯師，可在同一版 Storytelling 原始碼中建置[唯讀交接工具](https://github.com/bynanci/storytelling/blob/2966e57d09d8c4704e63fe0d13c444166bae9f4f/examples/consumer-sdk-v1/HANDOFF.zh-TW.md)。將涵蓋範圍與解壓縮的旁白稿放在一起，從下列指令查看缺少的鏡頭和旁白來源。兩份文件會分開檢查，清單的編號各自獨立。例如沒有旁白的段落仍可有畫面。
+
+請先在 Storytelling 儲存庫根目錄建置工具，將 `examples/consumer-sdk-v1/target/release` 加入 `PATH`，再切換至下載目錄。
+
+```sh
+cargo +1.89.0 build --release --locked --manifest-path examples/consumer-sdk-v1/Cargo.toml --bin storytelling-handoff
+```
+
+```sh
+storytelling-handoff --zh-tw --coverage storytelling-coverage.json --narrative storytelling-script.json
 ```
 
 ## 判讀報告

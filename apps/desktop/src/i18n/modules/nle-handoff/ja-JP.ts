@@ -35,7 +35,10 @@ export default {
       over: "超過 {duration}",
       left: "残り {duration}",
       privacy:
-        "Storytelling 用に 2 つの JSON をダウンロードします。原稿には保存済みの本文が含まれます。共有前に確認してください。キューの時間は目安です。計測結果は出力されません。",
+        "録音用の ZIP には対応する JSON 2 点と印刷用の台本が入ります。共有前にナレーションの原文をご確認ください。時間は目安です。試し読みの結果は含みません。",
+      recording: "録音用一式をダウンロード（ZIP）",
+      readingTitle: "Storytelling · 録音用台本",
+      readingRange: "目安 {from} – {to}",
       script: "原稿をダウンロード",
       cues: "キューシートをダウンロード",
     },
