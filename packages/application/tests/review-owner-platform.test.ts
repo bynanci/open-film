@@ -1,17 +1,41 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+interface Probe {
+  file: string;
+  args: string[];
+  options: {
+    env?: NodeJS.ProcessEnv;
+    signal: AbortSignal;
+    timeout: number;
+    maxBuffer: number;
+    windowsHide?: boolean;
+  };
+  finish(error: Error | null, output: string): void;
+}
+
 const evidence = vi.hoisted(() => ({
   platform: "win32",
   output: "",
   error: false,
   shellEnvironment: undefined as NodeJS.ProcessEnv | undefined,
   queries: 0,
+  attempts: [] as Probe[],
+  spawnError: false,
 }));
 vi.mock("node:os", () => ({
   platform: () => evidence.platform,
   hostname: () => "same-hostname",
 }));
 vi.mock("node:child_process", () => ({
+  execFile: (
+    file: string,
+    args: string[],
+    options: Probe["options"],
+    finish: Probe["finish"],
+  ) => {
+    evidence.attempts.push({ file, args, options, finish });
+    if (evidence.spawnError) throw new Error("Cannot start OS identity query");
+  },
   execFileSync: (
     _command: string,
     _args: string[],
@@ -33,6 +57,8 @@ beforeEach(() => {
   evidence.error = false;
   evidence.shellEnvironment = undefined;
   evidence.queries = 0;
+  evidence.attempts = [];
+  evidence.spawnError = false;
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -42,6 +68,126 @@ async function loadOwnerModule() {
   vi.resetModules();
   return import("../src/review-owner.js");
 }
+
+it("loads without a shell and only queries once for standalone synchronous callers", async () => {
+  const owners = await loadOwnerModule();
+  expect(owners.ownsReviewOwner({})).toBe(false);
+  expect(owners.reviewOwnerState(undefined)).toBe("unknown");
+  expect(evidence.queries).toBe(0);
+  expect(evidence.attempts).toHaveLength(0);
+  const first = owners.createReviewOwner();
+  expect(owners.createReviewOwner().host).toBe(first.host);
+  await owners.prepareReviewOwners();
+  owners.warmReviewOwners()();
+  expect(evidence.queries).toBe(1);
+  expect(evidence.attempts).toHaveLength(0);
+});
+
+it.each(["win32", "darwin"])(
+  "shares one asynchronous %s boot query across servers and concurrent opens",
+  async (platform) => {
+    evidence.platform = platform;
+    if (platform === "darwin") evidence.output = machine;
+    vi.stubEnv("PSModulePath", "C:\\untrusted\\Modules");
+    const owners = await loadOwnerModule();
+    const release1 = owners.warmReviewOwners();
+    const release2 = owners.warmReviewOwners();
+    const first = owners.prepareReviewOwners();
+    const second = owners.prepareReviewOwners();
+    expect(first).toBe(second);
+    expect(evidence.attempts).toHaveLength(1);
+    const query = evidence.attempts[0]!;
+    expect(query.options).toMatchObject({ timeout: 5000, maxBuffer: 4096 });
+    if (platform === "win32") {
+      expect(query.file).toBe(
+        "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+      );
+      expect(query.options.windowsHide).toBe(true);
+      expect(query.options.env?.PSModulePath).toBe(
+        "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Modules",
+      );
+      expect(query.args.slice(0, 3)).toEqual([
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+      ]);
+    } else {
+      expect(query.file).toBe("/usr/sbin/sysctl");
+      expect(query.args).toEqual(["-n", "kern.bootsessionuuid"]);
+    }
+    release1();
+    release2();
+    expect(query.options.signal.aborted).toBe(false);
+    query.finish(null, evidence.output + "\n");
+    await Promise.all([first, second]);
+    const owner = owners.createReviewOwner();
+    expect(owners.reviewOwnerState(owner)).toBe("alive");
+    expect(evidence.queries).toBe(0);
+    const standalone = await loadOwnerModule();
+    expect(standalone.createReviewOwner().host).toBe(owner.host);
+  },
+);
+
+it("aborts only the last idle server and ignores late evidence from a cancelled probe", async () => {
+  const owners = await loadOwnerModule();
+  const release1 = owners.warmReviewOwners();
+  const release2 = owners.warmReviewOwners();
+  const old = evidence.attempts[0]!;
+  release1();
+  release1();
+  expect(old.options.signal.aborted).toBe(false);
+  release2();
+  expect(old.options.signal.aborted).toBe(true);
+  const ready = owners.prepareReviewOwners();
+  expect(evidence.attempts).toHaveLength(2);
+  evidence.attempts[1]!.finish(null, evidence.output);
+  await ready;
+  const owner = owners.createReviewOwner();
+  old.finish(
+    null,
+    JSON.stringify({ machine, boot: "2026-10-18T00:00:00.0000000Z" }),
+  );
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(owners.createReviewOwner().host).toBe(owner.host);
+  expect(evidence.queries).toBe(0);
+});
+
+it("supersedes an unfinished warm-up for synchronous callers without overwriting reservations", async () => {
+  const owners = await loadOwnerModule();
+  const release = owners.warmReviewOwners();
+  const query = evidence.attempts[0]!;
+  const ready = owners.prepareReviewOwners();
+  const owner = owners.createReviewOwner();
+  expect(query.options.signal.aborted).toBe(true);
+  query.finish(new Error("aborted"), "");
+  await ready;
+  release();
+  expect(owners.createReviewOwner().host).toBe(owner.host);
+  expect(owners.ownsReviewOwner(owner)).toBe(true);
+  expect(evidence.queries).toBe(1);
+});
+
+it.each(["spawn", "timeout", "malformed"])(
+  "keeps the cold retry and local tokens after asynchronous %s failure",
+  async (failure) => {
+    evidence.spawnError = failure === "spawn";
+    const owners = await loadOwnerModule();
+    const ready = owners.prepareReviewOwners();
+    if (failure === "timeout")
+      evidence.attempts[0]!.finish(new Error("timeout"), evidence.output);
+    if (failure === "malformed") evidence.attempts[0]!.finish(null, "not JSON");
+    await ready;
+    const queued = owners.createReviewOwner();
+    expect(evidence.queries).toBe(0);
+    const standalone = await loadOwnerModule();
+    const verified = standalone.createReviewOwner();
+    expect(queued.host).not.toBe(verified.host);
+    expect(owners.reviewOwnerState(verified)).toBe("alive");
+    expect(owners.createReviewOwner().host).toBe(verified.host);
+    expect(owners.ownsReviewOwner(queued)).toBe(true);
+    expect(evidence.queries).toBe(2);
+  },
+);
 
 it("shares Windows OS evidence across executions without storing the machine identifier", async () => {
   const first = await loadOwnerModule();
@@ -59,7 +205,8 @@ it("uses only the trusted Windows PowerShell module directory under an inherited
     "C:\\Program Files\\PowerShell\\7\\Modules;C:\\untrusted-project\\Modules",
   );
   vi.stubEnv("PSMODULEPATH", "C:\\untrusted-case-variant\\Modules");
-  await loadOwnerModule();
+  const owners = await loadOwnerModule();
+  owners.createReviewOwner();
   expect(evidence.shellEnvironment?.PSModulePath).toBe(
     "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\Modules",
   );

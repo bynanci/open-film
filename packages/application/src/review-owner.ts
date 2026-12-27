@@ -1,49 +1,72 @@
 import { createHash, randomUUID } from "node:crypto";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { readFileSync, readlinkSync } from "node:fs";
 import { hostname, platform } from "node:os";
 import { win32 } from "node:path";
 import type { ReviewExecutionOwner } from "@openfilm/core";
 import { windowsPowerShellEnvironment } from "./windows-powershell.js";
 
+type Scope = { host: string; verifiable: boolean };
+
+function bootQuery() {
+  const options = { encoding: "utf8" as const, timeout: 5000, maxBuffer: 4096 };
+  if (platform() === "darwin")
+    return {
+      file: "/usr/sbin/sysctl",
+      args: ["-n", "kern.bootsessionuuid"],
+      options,
+    };
+  const systemRoot = process.env.SystemRoot;
+  if (platform() !== "win32" || !systemRoot || !win32.isAbsolute(systemRoot))
+    throw new Error("No verified Windows system directory.");
+  // Query the machine and kernel boot together, without user profiles or UI.
+  return {
+    file: win32.join(
+      systemRoot,
+      "System32",
+      "WindowsPowerShell",
+      "v1.0",
+      "powershell.exe",
+    ),
+    args: [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      "$ErrorActionPreference='Stop'; " +
+        "$machine=Get-ItemPropertyValue -LiteralPath 'Registry::HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Cryptography' -Name MachineGuid; " +
+        "$boot=(Get-CimInstance -ClassName Win32_OperatingSystem).LastBootUpTime.ToUniversalTime().ToString('O'); " +
+        "ConvertTo-Json -InputObject @{machine=$machine;boot=$boot} -Compress",
+    ],
+    options: {
+      ...options,
+      env: windowsPowerShellEnvironment(systemRoot),
+      windowsHide: true,
+    },
+  };
+}
+
+function readBootSync() {
+  const { file, args, options } = bootQuery();
+  return execFileSync(file, args, {
+    ...options,
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+}
+
+function unverifiedScope(): Scope {
+  // Only this process can match its own local reservations without OS proof.
+  return { host: randomUUID(), verifiable: false };
+}
+
 // A hostname alone is not enough to probe a PID from a portable project. Bind
 // owners to a verified local boot/PID scope before checking liveness.
-function processScope(): { host: string; verifiable: boolean } {
+function processScope(output?: string): Scope {
   try {
     if (platform() === "win32") {
-      const systemRoot = process.env.SystemRoot;
-      if (!systemRoot || !win32.isAbsolute(systemRoot))
-        throw new Error("No verified Windows system directory.");
-      // Windows PIDs are scoped to the local OS. Query its machine identity and
-      // kernel boot together, without profiles, user-supplied commands or UI.
-      const evidence = JSON.parse(
-        execFileSync(
-          win32.join(
-            systemRoot,
-            "System32",
-            "WindowsPowerShell",
-            "v1.0",
-            "powershell.exe",
-          ),
-          [
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            "$ErrorActionPreference='Stop'; " +
-              "$machine=Get-ItemPropertyValue -LiteralPath 'Registry::HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Cryptography' -Name MachineGuid; " +
-              "$boot=(Get-CimInstance -ClassName Win32_OperatingSystem).LastBootUpTime.ToUniversalTime().ToString('O'); " +
-              "ConvertTo-Json -InputObject @{machine=$machine;boot=$boot} -Compress",
-          ],
-          {
-            env: windowsPowerShellEnvironment(systemRoot),
-            encoding: "utf8",
-            stdio: ["ignore", "pipe", "ignore"],
-            windowsHide: true,
-            timeout: 5000,
-            maxBuffer: 4096,
-          },
-        ).trim(),
-      ) as { machine?: unknown; boot?: unknown } | null;
+      const evidence = JSON.parse((output ?? readBootSync()).trim()) as {
+        machine?: unknown;
+        boot?: unknown;
+      } | null;
       const machine = evidence?.machine;
       const boot = evidence?.boot;
       if (
@@ -72,16 +95,7 @@ function processScope(): { host: string; verifiable: boolean } {
       };
     }
     if (platform() === "darwin") {
-      const boot = execFileSync(
-        "/usr/sbin/sysctl",
-        ["-n", "kern.bootsessionuuid"],
-        {
-          encoding: "utf8",
-          stdio: ["ignore", "pipe", "ignore"],
-          timeout: 5000,
-          maxBuffer: 4096,
-        },
-      ).trim();
+      const boot = (output ?? readBootSync()).trim();
       if (
         !boot ||
         !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/iu.test(boot) ||
@@ -108,17 +122,89 @@ function processScope(): { host: string; verifiable: boolean } {
       verifiable: true,
     };
   } catch {
-    // Missing platform evidence must not turn another process's work into a
-    // crashed job. This process can still own its own newly queued reservation.
-    return { host: randomUUID(), verifiable: false };
+    return unverifiedScope();
   }
 }
 
-let scope = processScope();
-// A cold Windows CIM/PowerShell or Darwin sysctl query may hit its deadline at module startup.
-// One later query can establish proof; failed or foreign evidence never does.
-let scopeRetryAvailable =
-  !scope.verifiable && (platform() === "win32" || platform() === "darwin");
+let scope: Scope | undefined;
+let scopeRetryAvailable = true;
+interface BootProbe {
+  controller: AbortController;
+  ready: Promise<void>;
+  users: number;
+}
+let pending: BootProbe | undefined;
+
+function needsBootQuery() {
+  return platform() === "win32" || platform() === "darwin";
+}
+
+// One in-flight probe is shared by all welcome windows and project opens.
+// Any failure leaves conservative evidence and the existing single retry.
+function prepareScope() {
+  if (scope || !needsBootQuery()) return;
+  if (pending) return pending;
+  const controller = new AbortController();
+  const ready = new Promise<string>((resolve, reject) => {
+    const { file, args, options } = bootQuery();
+    execFile(
+      file,
+      args,
+      { ...options, signal: controller.signal },
+      (error, output) => {
+        if (error) reject(error);
+        else resolve(output);
+      },
+    );
+  })
+    .then(processScope, unverifiedScope)
+    .then((result) => {
+      if (pending?.controller !== controller) return;
+      scope = result;
+      pending = undefined;
+    });
+  pending = { controller, ready, users: 0 };
+  return pending;
+}
+
+function cancelProbe() {
+  const active = pending;
+  pending = undefined;
+  active?.controller.abort();
+}
+
+/** Release an idle server's probe when it closes without opening a project. */
+export function warmReviewOwners() {
+  const probe = prepareScope();
+  if (!probe) return () => undefined;
+  probe.users++;
+  let released = false;
+  return () => {
+    if (released || pending !== probe) return;
+    released = true;
+    probe.users--;
+    if (!probe.users) cancelProbe();
+  };
+}
+
+/** Opening a project needs verified evidence before synchronous reservations. */
+export function prepareReviewOwners() {
+  const probe = prepareScope();
+  if (!probe) return;
+  probe.users++;
+  return probe.ready;
+}
+
+function currentScope(): Scope {
+  // Standalone synchronous callers cannot wait for the event loop. Supersede
+  // an outstanding warm-up so its late result cannot change existing owners.
+  if (!scope) {
+    cancelProbe();
+    scope = processScope();
+  }
+  return scope;
+}
+
 const localTokens = new Map<string, string>();
 
 function validOwner(value: unknown): value is ReviewExecutionOwner {
@@ -138,8 +224,9 @@ function validOwner(value: unknown): value is ReviewExecutionOwner {
 /** Each initial reservation or retry gets a distinct, durable execution token. */
 export function createReviewOwner(): ReviewExecutionOwner {
   const token = randomUUID();
-  localTokens.set(token, scope.host);
-  return { host: scope.host, pid: process.pid, token };
+  const { host } = currentScope();
+  localTokens.set(token, host);
+  return { host, pid: process.pid, token };
 }
 
 /** Only this process may consume a queued reservation it actually created. */
@@ -156,14 +243,18 @@ export function reviewOwnerState(value: unknown): "alive" | "dead" | "unknown" {
   // upgrades the scope. Bind each token to its original host, not the new one.
   if (ownsReviewOwner(value)) return "alive";
   if (!validOwner(value)) return "unknown";
-  if (scopeRetryAvailable) {
+  let current = currentScope();
+  if (!current.verifiable && scopeRetryAvailable && needsBootQuery()) {
     scopeRetryAvailable = false;
     const verified = processScope();
-    if (verified.verifiable) scope = verified;
+    if (verified.verifiable) {
+      current = verified;
+      scope = verified;
+    }
   }
-  if (value.host !== scope.host) return "unknown";
+  if (value.host !== current.host) return "unknown";
   if (value.pid === process.pid) return "alive";
-  if (!scope.verifiable) return "unknown";
+  if (!current.verifiable) return "unknown";
   try {
     process.kill(value.pid, 0);
     return "alive";

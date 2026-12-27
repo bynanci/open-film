@@ -48,6 +48,7 @@ import {
   type CreateFilmOptions,
   resolveUserDataDirectory,
   createReviewOwner,
+  warmReviewOwners,
   resolveRenderQuality,
   validateVersionComparisonPreviewInput,
   type ReviewOptions,
@@ -7339,6 +7340,7 @@ export async function startServer(options: ServerOptions = {}) {
     server.once("error", reject);
     server.listen(port, "127.0.0.1", accept);
   });
+  server.once("close", warmReviewOwners());
   const address = server.address();
   if (address && typeof address !== "string") port = address.port;
   const close = async () => {

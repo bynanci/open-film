@@ -4,7 +4,11 @@ import {
   type VersionComparisonPreviewInput,
 } from "./version-comparison-preview.js";
 export * from "./version-comparison-preview.js";
-import { createReviewOwner, reviewOwnerState } from "./review-owner.js";
+import {
+  createReviewOwner,
+  prepareReviewOwners,
+  reviewOwnerState,
+} from "./review-owner.js";
 import { RecordAudioPreviewService } from "./record-audio-preview.js";
 export * from "./record-audio-preview.js";
 import { PrimaryColorReviewService } from "./primary-color-review.js";
@@ -297,6 +301,7 @@ export {
   createReviewOwner,
   ownsReviewOwner,
   reviewOwnerState,
+  warmReviewOwners,
 } from "./review-owner.js";
 import {
   previewScenePlan,
@@ -732,6 +737,7 @@ export class OpenFilmApplication {
         proposalTemplate,
       ]);
     validateProject(project);
+    await prepareReviewOwners();
     try {
       const info = await lstat(path);
       if (!info.isDirectory() || info.isSymbolicLink())
@@ -757,6 +763,7 @@ export class OpenFilmApplication {
     options: { intent?: "workspace" | "export" } = {},
   ): Promise<OpenFilmApplication> {
     const path = resolve(directory);
+    await prepareReviewOwners();
     safeDirectorySync(path);
     for (const name of ["project.json", "database.sqlite"]) {
       const info = await lstat(join(path, name));
