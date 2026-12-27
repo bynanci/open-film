@@ -23,6 +23,10 @@ export default {
       script: "下載旁白稿",
       cues: "下載錄音提示單",
     },
+    nextGap: "下一個待處理段落",
+    listDownload: "下載補拍與剪輯清單",
+    listTitle: "Storytelling · 補拍與剪輯清單",
+    listPrivacy: "文字檔只列出待處理的段落標題與建議動作。分享前請先檢查人名。",
     title: "Storytelling 影片涵蓋檢查",
     help: "檢查已儲存的剪輯。若段落包含多個鏡頭，可為 Storytelling 選一個代表鏡頭。選擇只會用於這次下載。",
     privacy:

@@ -25,6 +25,11 @@ export default {
       script: "原稿をダウンロード",
       cues: "キューシートをダウンロード",
     },
+    nextGap: "次の未対応のビートへ",
+    listDownload: "撮影・編集リストをダウンロード",
+    listTitle: "Storytelling ・ 追加撮影と編集の確認リスト",
+    listPrivacy:
+      "テキストには未対応のビートのタイトルと対処方法だけが含まれます。共有前に人名を確認してください。",
     title: "Storytelling の映像カバレッジ",
     help: "保存済みの編集を確認します。複数のショットがあるビートでは、Storytelling に渡す代表ショットを選べます。選択は今回のダウンロードにのみ反映されます。",
     privacy:

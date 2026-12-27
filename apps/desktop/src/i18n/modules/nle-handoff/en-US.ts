@@ -25,6 +25,11 @@ export default {
       script: "Download script",
       cues: "Download cue sheet",
     },
+    nextGap: "Next unresolved beat",
+    listDownload: "Download shot checklist",
+    listTitle: "Storytelling • Shots to add or review",
+    listPrivacy:
+      "The text file includes unresolved beat titles and suggested actions. Check names before sharing.",
     title: "Storytelling video coverage",
     help: "Check the saved cut. For a montage, choose one shot to represent the beat in Storytelling. Your choices only affect this download.",
     privacy:
