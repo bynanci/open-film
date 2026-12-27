@@ -1,5 +1,18 @@
 export default {
   storytelling: {
+    frame: {
+      show: "查看鏡頭",
+      hide: "收起鏡頭",
+      showLabel: "查看鏡頭 · {title}",
+      hideLabel: "收起鏡頭 · {title}",
+      label: "「{title}」的來源畫面",
+      first: "開頭",
+      middle: "中段",
+      last: "結尾",
+      loading: "正在讀取畫面…",
+      failed: "無法讀取畫面。請先確認素材已連結且預覽可用，再收起並重新查看。",
+      note: "來源時間 {time}。僅供取景核對，未套用剪輯效果。",
+    },
     voice: {
       edit: "回到大綱修改這段旁白",
       show: "試讀旁白與下載錄音提示單",

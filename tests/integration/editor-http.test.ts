@@ -424,6 +424,25 @@ describe("real timeline HTTP editing", () => {
   it("streams actual source bytes with range support and rejects cross-site source access", async () => {
     const { root, base } = await openEditor();
     const source = await readFile(join(root, "04-motion.mp4"));
+    // A Storytelling frame must not read a similarly named asset after a
+    // project change, including on later range requests from the decoder.
+    const { project } = await (await fetch(`${base}/api/project`)).json();
+    const id = encodeURIComponent(project.id);
+    const guarded = `${base}/api/source/motion-asset?v=review&projectId=`;
+    for (const owner of ["", "another-project", id + "&projectId=" + id]) {
+      const stale = await fetch(guarded + owner, {
+        headers: { Range: "bytes=8-127" },
+      });
+      expect(stale.status).toBe(409);
+      expect(stale.headers.get("content-type")).toContain("application/json");
+    }
+    const scoped = await fetch(guarded + id, {
+      headers: { Range: "bytes=8-127" },
+    });
+    expect(scoped.status).toBe(206);
+    expect(Buffer.from(await scoped.arrayBuffer())).toEqual(
+      source.subarray(8, 128),
+    );
     const ranged = await fetch(`${base}/api/source/motion-asset`, {
       headers: { Range: "bytes=8-127" },
     });

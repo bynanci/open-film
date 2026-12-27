@@ -589,8 +589,17 @@ export const visualQaFrameUrl = (
   sampleIndex: number,
 ): string =>
   `${prefix}/visual-qa/${encodeURIComponent(reportId)}/frames/${encodeURIComponent(String(sampleIndex))}`;
-export const sourceUrl = (id: string, version?: string | number): string =>
-  `${prefix}/source/${encodeURIComponent(id)}${version === undefined ? "" : `?v=${encodeURIComponent(version)}`}`;
+export function sourceUrl(
+  id: string,
+  version?: string | number,
+  projectId?: string,
+) {
+  const query: string[] = [];
+  if (version !== undefined) query.push(`v=${encodeURIComponent(version)}`);
+  if (projectId !== undefined)
+    query.push(`projectId=${encodeURIComponent(projectId)}`);
+  return `${prefix}/source/${encodeURIComponent(id)}${query.length ? "?" + query.join("&") : ""}`;
+}
 export const titlePreviewUrl = (
   compositionId: string,
   clipId: string,

@@ -1,5 +1,19 @@
 export default {
   storytelling: {
+    frame: {
+      show: "ショットを確認",
+      hide: "ショットを閉じる",
+      showLabel: "「{title}」のショットを確認",
+      hideLabel: "「{title}」のショットを閉じる",
+      label: "「{title}」の素材フレーム",
+      first: "冒頭",
+      middle: "中間",
+      last: "終盤",
+      loading: "フレームを読み込み中…",
+      failed:
+        "フレームを読み込めません。素材のリンクとプレビューを確認し、閉じてから開き直してください。",
+      note: "素材の時刻 {time}。構図の確認用で、タイムラインの効果は反映されません。",
+    },
     voice: {
       edit: "アウトラインでこのナレーションを編集",
       show: "ナレーションの試し読みとキューシート",

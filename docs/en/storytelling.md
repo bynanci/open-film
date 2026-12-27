@@ -10,6 +10,12 @@ Which story beats have a clear source shot in the saved cut? OpenFilm can export
 
 **Review the text before sharing.** Each row shows the title and any intent text that will appear in the JSON alongside timing information. The document uses aliases such as `unit-1` and `video-1` that apply only to this snapshot. It omits source URIs and media. People and places you mention in the text can still be identifiable.
 
+### Check framing before choosing a shot
+
+If “The train arrives” has two angles, select one and choose **Check shot**. Use **Start**, **Middle** and **End** to inspect frames around 10%, 50% and 90% of its source range. If your subject has left the frame by the end, select the other angle and check again.
+
+OpenFilm loads one local preview at a time, paused and muted. The view omits timeline effects. Changing the selection or closing the panel releases the preview. If a frame is unavailable, check the media link and preview, then hide the shot and reopen it. This check leaves the cut unchanged and adds no images to the download.
+
 ### Take a shot list on location
 
 Choose **Next unresolved beat** to move through missing shots, selections and clips that need adjustment. The list wraps to the first unresolved beat. Choosing a representative shot removes that beat from the checklist.

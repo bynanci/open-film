@@ -11,7 +11,7 @@ import {
   reviewStorytellingCoverage,
   resolveCompatibility,
 } from "@openfilm/exporters";
-import { formatDuration } from "../../apps/desktop/src/i18n/format";
+import { shotTime } from "../../apps/desktop/src/i18n/format";
 import enUS from "../../apps/desktop/src/i18n/locales/en-US";
 import zhTW from "../../apps/desktop/src/i18n/locales/zh-TW";
 import jaJP from "../../apps/desktop/src/i18n/locales/ja-JP";
@@ -85,7 +85,7 @@ it("fences Storytelling coverage across project switches and never downloads a s
       "@openfilm/exporters": { reviewStorytellingCoverage },
       "./WorkspaceLoading.vue": vue.defineComponent({ render: () => null }),
       "../api": { api: { storytellingSnapshot: editor, project } },
-      "../i18n/format": { formatDuration },
+      "../i18n/format": { shotTime },
     }),
     props,
   );

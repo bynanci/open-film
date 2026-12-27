@@ -4703,6 +4703,14 @@ export async function startServer(options: ServerOptions = {}) {
         }
         const source = /^\/api\/source\/([^/]+)$/.exec(route);
         if (method === "GET" && source) {
+          // A decoder may start a later range read after the user has
+          // switched projects. Keep project-bound readers on their own film.
+          const owners = url.searchParams.getAll("projectId");
+          if (
+            owners.length &&
+            (owners.length !== 1 || owners[0] !== application.project.id)
+          )
+            throw new HttpError(409, "The preview project changed.");
           const asset = application.catalog.getAsset(
             decodeURIComponent(source[1]!),
           );
