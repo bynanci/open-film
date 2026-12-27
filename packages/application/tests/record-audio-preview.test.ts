@@ -250,6 +250,63 @@ it("rejects a previous preview after Undo returns to the identical document revi
     6,
   );
 });
+it("prepares fresh PCM immediately after Undo and Redo without first reading the stale descriptor", async () => {
+  const { app, editor, revision } = await fixture();
+  const preview = app.recordAudioPreview;
+  const initial = await preview.prepare("c", revision);
+  const original = await preview.read(initial.id, 817, 4096);
+  const edited = await editor.edit("c", {
+    baseRevision: revision,
+    commands: [{ type: "volume", clipId: "a", volume: 0.5 }],
+  });
+  const changed = await preview.prepare("c", edited.revision);
+  const quieter = await preview.read(changed.id, 817, 4096);
+  expect(quieter).not.toEqual(original);
+
+  const undone = await editor.undo("c", edited.revision);
+  expect(undone.revision).toBe(revision);
+  const restored = await preview.prepare("c", undone.revision);
+  expect(restored.id).not.toBe(initial.id);
+  expect(await preview.read(restored.id, 817, 4096)).toEqual(original);
+  await expect(preview.read(initial.id, 0, 1)).rejects.toMatchObject({
+    code: "request.notFound",
+  });
+
+  const redone = await editor.redo("c", undone.revision);
+  expect(redone.revision).toBe(edited.revision);
+  const fresh = await preview.prepare("c", redone.revision);
+  expect(fresh.id).not.toBe(changed.id);
+  expect(await preview.read(fresh.id, 817, 4096)).toEqual(quieter);
+  await expect(preview.read(changed.id, 0, 1)).rejects.toMatchObject({
+    code: "request.notFound",
+  });
+  expect(await preview.prepare("c", redone.revision)).toEqual(fresh);
+});
+it("rejects a second project replacement during a same-revision rebuild", async () => {
+  const { app, revision } = await fixture();
+  const preview = app.recordAudioPreview;
+  const old = await preview.prepare("c", revision);
+  await app.save();
+  const render = FFmpegRenderer.prototype.render;
+  const rebuild = vi
+    .spyOn(FFmpegRenderer.prototype, "render")
+    .mockImplementationOnce(async function (this: FFmpegRenderer, ...args) {
+      const path = await render.apply(this, args);
+      await app.save();
+      return path;
+    });
+  await expect(preview.prepare("c", revision)).rejects.toMatchObject({
+    code: "timeline.conflict",
+  });
+  expect(rebuild).toHaveBeenCalledTimes(1);
+  const ready = join(app.directory, "cache", "record-audio", "ready");
+  expect(await readdir(ready)).toEqual([]);
+  await expect(preview.read(old.id, 0, 1)).rejects.toMatchObject({
+    code: "request.notFound",
+  });
+  const fresh = await preview.prepare("c", revision);
+  expect(fresh.id).not.toBe(old.id);
+});
 it("rejects stale work after actual render and never publishes a ready descriptor", async () => {
   const { app, editor, revision } = await fixture(),
     original = FFmpegRenderer.prototype.render;

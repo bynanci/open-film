@@ -432,6 +432,14 @@ export class RecordAudioPreviewService {
       checkAbort(combined);
       for (const entry of this.entries.values())
         if (entry.key === key) {
+          // Undo/Redo can restore a revision while replacing project.json.
+          // Retire the old descriptor and prepare from the verified new file.
+          if (!identity(entry.projectIdentity, projectIdentity)) {
+            await this.revoke(entry);
+            await this.assertCurrent(current);
+            checkAbort(combined);
+            continue;
+          }
           try {
             await this.assertCurrent(entry);
             await this.verifySources(entry.sources, true, combined);
