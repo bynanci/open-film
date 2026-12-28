@@ -128,12 +128,14 @@ export function validatePin(
     "Invalid evidence hash/size",
   );
 }
+type InspectFile = (fd: number, sha256: string) => void;
 /** Bound reads happen through the same regular-file handle used for hashing. */
 async function fileBytes(
   root: string,
   path: string,
   maxBytes: number,
   retain: boolean,
+  inspect?: InspectFile,
 ) {
   const source = runtimePath(root, path);
   await assertRegularInput(source);
@@ -157,6 +159,10 @@ async function fileBytes(
       hash.update(bytes);
       if (retain) chunks.push(bytes);
     }
+    const sha256 = hash.digest("hex");
+    // Inspect the same read-only descriptor before checking for any change.
+    // It is positioned at EOF and valid only for this synchronous callback.
+    inspect?.(handle.fd, sha256);
     const after = await handle.stat();
     const current = await lstat(source);
     await assertRegularInput(source);
@@ -171,7 +177,7 @@ async function fileBytes(
       "Evidence changed during read",
     );
     return {
-      pin: { path, sha256: hash.digest("hex"), size },
+      pin: { path, sha256, size },
       bytes: Buffer.concat(chunks),
     };
   } finally {
@@ -182,8 +188,9 @@ export async function pinFile(
   root: string,
   path: string,
   maxBytes = MAX_EVIDENCE_BYTES,
+  inspect?: InspectFile,
 ): Promise<FilePin> {
-  return (await fileBytes(root, path, maxBytes, false)).pin;
+  return (await fileBytes(root, path, maxBytes, false, inspect)).pin;
 }
 export async function verifyPin(
   root: string,

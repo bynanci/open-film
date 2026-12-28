@@ -1,5 +1,36 @@
 # Runtime intake and target staging — issue 141
 
+## npm registry evidence on 2026-12-28
+
+The [registry snapshot](https://github.com/bynanci/open-film/blob/main/docs/evidence/runtime-intake-141/npm-registry-2026-12-28.json)
+and [archive check](https://github.com/bynanci/open-film/blob/main/docs/evidence/runtime-intake-141/npm-signatures-2026-12-28.json)
+cover the resvg-js wrapper, four resvg-js addons and four Koffi addons for
+Windows and macOS. All nine tarballs matched the lock at
+[2fb0d5ec](https://github.com/bynanci/open-film/blob/2fb0d5ec863543324f7829d1ebb89137c7c2a768/pnpm-lock.yaml).
+All 13 signatures matched the registry's signed name, version and integrity
+tuples using the public keys also listed in
+[Corepack 0.31.0](https://github.com/nodejs/corepack/blob/v0.31.0/config.json).
+
+**Five packages remain flagged.** The resvg-js key expired on 2025-01-29.
+The date in registry metadata cannot establish a trusted signing time. Each
+Koffi archive has two signatures from one key, so there is only one signer.
+No package had a build attestation in its registry metadata. The observations
+leave the wrapper build lock, licenses, SPDX and independent review open.
+
+Run the offline check from the repository root with the historical lock.
+It uses the exact layout of the retained pnpm 12 lock documents. It reads
+the signed fields and reports `archivesChecked: false` unless you supply the
+actual files. For a byte check append the directory containing the eight addon
+tarballs and the directory containing the wrapper tarball. Use the original
+filenames recorded in the snapshot. No code from the archives is loaded.
+
+```sh
+node scripts/native/check-addon-signatures.mjs docs/evidence/runtime-intake-141/npm-registry-2026-12-28.json pnpm-lock.yaml
+```
+
+This snapshot returns 1 because of the expired key. A mismatched or missing
+required input returns 2. The output never grants distribution approval.
+
 ## Component checks on 2026-12-27
 
 [Input digests and controls](https://github.com/bynanci/open-film/blob/main/docs/evidence/runtime-intake-141/2026-12-27.json)

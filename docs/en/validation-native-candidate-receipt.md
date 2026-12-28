@@ -88,6 +88,28 @@ Required checks:
 | trust     | signature, publisher, os-trust                                      |
 | lifecycle | install, launch, close, reopen, uninstall, original-media-preserved |
 
+For Windows and macOS, `lifecycle.raw` must include exactly one
+`workstation-qa.json` and one `installers.tar.sha256` by basename. Pin the
+original schema 1.1 record and the checksum file produced by
+`scripts/native/archive-candidate.py`. Keep failed and blocked attempts under
+distinct evidence names, preserving the original bytes. The selected record
+must match the candidate SHA and target platform and architecture. Its
+`windows-installer` or `macos-installer` gate must have passed. Record creation
+and gate completion must precede or coincide with `observedAt`.
+
+| Gate input kind     | Required SHA-256 source                                  |
+| ------------------- | -------------------------------------------------------- |
+| `candidate-receipt` | Original pre-trust `candidate.json` bytes                |
+| `runtime-manifest`  | Runtime manifest pinned by both identity and final bytes |
+| `installer`         | Each sealed final installer, one input per digest        |
+| `installer-archive` | `installers.tar` digest in the workflow checksum file    |
+
+Conflicting hashes for any role fail validation. Keep the large archive
+outside `raw` and [check its bytes before review](operations/native-platform-handoff.md#check-the-workstation-record-before-review).
+Finalization checks the two retained pins and their contents. Independent
+review still covers the archive, raw logs, OS trust and actual execution.
+Linux finalization and the standalone schema 1.0 reader remain unchanged.
+
 Security must include exactly one raw file named `admission.json`, produced by
 the existing native source-admission workflow for the same candidate. The
 validator requires passing source remediation, no reasons, all four closure

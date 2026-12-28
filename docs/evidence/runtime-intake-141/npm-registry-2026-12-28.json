@@ -1,0 +1,172 @@
+{
+  "retrievedUTC": "2026-12-28T03:48:27.957911+00:00",
+  "keys": [
+    {
+      "expires": "2025-01-29T00:00:00.000Z",
+      "keyid": "SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA",
+      "keytype": "ecdsa-sha2-nistp256",
+      "scheme": "ecdsa-sha2-nistp256",
+      "key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE1Olb3zMAFFxXKHiIkQO5cJ3Yhl5i6UPp+IhuteBJbuHcA5UogKo0EWtlWwW6KSaKoTNEYL7JlCQiVnkhBktUgg=="
+    },
+    {
+      "expires": null,
+      "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U",
+      "keytype": "ecdsa-sha2-nistp256",
+      "scheme": "ecdsa-sha2-nistp256",
+      "key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEY6Ya7W++7aUPzvMTrezH6Ycx3c+HOKYCcNGybJZSCJq/fd7Qa8uuAKtdIkUQtQiEKERhAmE5lMMJhP8OkDOa2g=="
+    }
+  ],
+  "records": [
+    {
+      "name": "@resvg/resvg-js",
+      "version": "2.6.2",
+      "published": "2024-03-26T13:43:37.598Z",
+      "gitHead": "9ca058462ac529120c8cc84ddcd6fef644cc5406",
+      "hasAttestations": false,
+      "tarball": "https://registry.npmjs.org/@resvg/resvg-js/-/resvg-js-2.6.2.tgz",
+      "integrity": "sha512-xBaJish5OeGmniDj9cW5PRa/PtmuVU3ziqrbr5xJj901ZDN4TosrVaNZpEiLZAxdfnhAe7uQ7QFWfjPe9d9K2Q==",
+      "signatures": [
+        {
+          "sig": "MEUCIQDPLU3lTo/aUTjudNGGyu95Cd4mhmA5DgDQ1hfTW61eVAIgZ9SZU2C5GungVPo5tITCtGhOFvWgLO76sCxeh92hmkU=",
+          "keyid": "SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA"
+        }
+      ]
+    },
+    {
+      "name": "@resvg/resvg-js-darwin-arm64",
+      "version": "2.6.2",
+      "published": "2024-03-26T13:43:08.499Z",
+      "gitHead": "9ca058462ac529120c8cc84ddcd6fef644cc5406",
+      "hasAttestations": false,
+      "tarball": "https://registry.npmjs.org/@resvg/resvg-js-darwin-arm64/-/resvg-js-darwin-arm64-2.6.2.tgz",
+      "integrity": "sha512-nmok2LnAd6nLUKI16aEB9ydMC6Lidiiq2m1nEBDR1LaaP7FGs4AJ90qDraxX+CWlVuRlvNjyYJTNv8qFjtL9+A==",
+      "signatures": [
+        {
+          "sig": "MEQCIHUtt32C19kD2rYH60QDqhiyEEKEJOx46YngmV5VLFYuAiBdWASkT4wS7gpXLKP8PYMx8Hovq/VKMsDDCnpqXwPdbQ==",
+          "keyid": "SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA"
+        }
+      ]
+    },
+    {
+      "name": "@koromix/koffi-darwin-arm64",
+      "version": "3.5.1",
+      "published": "2026-12-17T17:02:55.207Z",
+      "gitHead": null,
+      "hasAttestations": false,
+      "tarball": "https://registry.npmjs.org/@koromix/koffi-darwin-arm64/-/koffi-darwin-arm64-3.5.1.tgz",
+      "integrity": "sha512-zG+PeEzi0EKVWmN8dQZE8SYNmtrj95si2Lg5jqV+lh7QQDd4xTIAazkyS2iRTGMGpXfFNlvzC6V8nqND5ucZSA==",
+      "signatures": [
+        {
+          "sig": "MEQCIGtDjoaBRxJ6nbQyRB13Nf8bEHZJpTM9TafU/V7snqc0AiBd3NPJpLr7f0bRdSNH/mmr4PvGbG9yneKC2rjgvLccsQ==",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        },
+        {
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U",
+          "sig": "MEUCIQC1KHcTrv/Eh//9VTp35KzeU4D5bIY1lM1iPlRiYRuzZwIgU7KC4ejK7RcEgYTNiMO8I3Cw1QOw8cmFeTT9HjAWRPY="
+        }
+      ]
+    },
+    {
+      "name": "@resvg/resvg-js-darwin-x64",
+      "version": "2.6.2",
+      "published": "2024-03-26T13:41:58.053Z",
+      "gitHead": "9ca058462ac529120c8cc84ddcd6fef644cc5406",
+      "hasAttestations": false,
+      "tarball": "https://registry.npmjs.org/@resvg/resvg-js-darwin-x64/-/resvg-js-darwin-x64-2.6.2.tgz",
+      "integrity": "sha512-GInyZLjgWDfsVT6+SHxQVRwNzV0AuA1uqGsOAW+0th56J7Nh6bHHKXHBWzUrihxMetcFDmQMAX1tZ1fZDYSRsw==",
+      "signatures": [
+        {
+          "sig": "MEQCIAP8s+0Y4amQkD7mhxV00CySXE9DOmaIXw4KtV9xOxOTAiB3G9uIa+eACpof+kxdMfm+QOOee+aRuCZj+p2PmxsSxw==",
+          "keyid": "SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA"
+        }
+      ]
+    },
+    {
+      "name": "@koromix/koffi-darwin-x64",
+      "version": "3.5.1",
+      "published": "2026-12-17T17:04:44.174Z",
+      "gitHead": null,
+      "hasAttestations": false,
+      "tarball": "https://registry.npmjs.org/@koromix/koffi-darwin-x64/-/koffi-darwin-x64-3.5.1.tgz",
+      "integrity": "sha512-vM0VWeSvfMRwDlEd2X+/cAiroe5EYweHMJLfFLNRDehYJnZ/2XPBmTZtJDD+JJZbgB7uOTlmg4YVBMsdI91ZwQ==",
+      "signatures": [
+        {
+          "sig": "MEQCICRE0/HA49Qdedjy7tpk2G1BNNMzXUUl7m1kcFEi0xMdAiAdPEcrzFmikSoT/EuLKgdA4IBd9WfSgGyTKYcaEQFbMQ==",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        },
+        {
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U",
+          "sig": "MEQCIEuzfb/fo+L71bFxr5TLchYBT4eiGqBgLSGeFQ4sCH/SAiBPTxB8T9/U3708OV1sIPEGVwNe/KMLSy2PedZokpbL6w=="
+        }
+      ]
+    },
+    {
+      "name": "@resvg/resvg-js-win32-arm64-msvc",
+      "version": "2.6.2",
+      "published": "2024-03-26T13:43:32.309Z",
+      "gitHead": "9ca058462ac529120c8cc84ddcd6fef644cc5406",
+      "hasAttestations": false,
+      "tarball": "https://registry.npmjs.org/@resvg/resvg-js-win32-arm64-msvc/-/resvg-js-win32-arm64-msvc-2.6.2.tgz",
+      "integrity": "sha512-7C/RSgCa+7vqZ7qAbItfiaAWhyRSoD4l4BQAbVDqRRsRgY+S+hgS3in0Rxr7IorKUpGE69X48q6/nOAuTJQxeQ==",
+      "signatures": [
+        {
+          "sig": "MEQCIG0VvO2/Vwae0fHTAMITpjX7iGanOsZVzlZ7EOUr+HzKAiBeM0FGsVBXNjPodiQ+FuYBDGGqp4U12Ta9HVLzgM8goA==",
+          "keyid": "SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA"
+        }
+      ]
+    },
+    {
+      "name": "@koromix/koffi-win32-arm64",
+      "version": "3.5.1",
+      "published": "2026-12-17T17:04:39.745Z",
+      "gitHead": null,
+      "hasAttestations": false,
+      "tarball": "https://registry.npmjs.org/@koromix/koffi-win32-arm64/-/koffi-win32-arm64-3.5.1.tgz",
+      "integrity": "sha512-C4KUSK9lwmug57dP22nKDt88+FE7pzVC4fMeZCMAbVW36Erta5I5avJpb5Lkt1i6I5Lh0hmJ0KMMc3OefZ0hTA==",
+      "signatures": [
+        {
+          "sig": "MEUCIQCK3bjel2gWSVIXpOhjZCtYH9QVBXr754hvR9FWLYRBsQIgG8Qt/mepu9rYXuAFR85McywFw7NGqmQbGLJLGDFbvYE=",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        },
+        {
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U",
+          "sig": "MEQCIA0ZPkRvQW91pztAj0lLPMvDWW029kHJVZyG29uHigWvAiAtmuIBYxhAGeVGDI8Uq1pZwtXRbx57cvga2O8KqsHP/Q=="
+        }
+      ]
+    },
+    {
+      "name": "@resvg/resvg-js-win32-x64-msvc",
+      "version": "2.6.2",
+      "published": "2024-03-26T13:41:53.883Z",
+      "gitHead": "9ca058462ac529120c8cc84ddcd6fef644cc5406",
+      "hasAttestations": false,
+      "tarball": "https://registry.npmjs.org/@resvg/resvg-js-win32-x64-msvc/-/resvg-js-win32-x64-msvc-2.6.2.tgz",
+      "integrity": "sha512-ZXtYhtUr5SSaBrUDq7DiyjOFJqBVL/dOBN7N/qmi/pO0IgiWW/f/ue3nbvu9joWE5aAKDoIzy/CxsY0suwGosQ==",
+      "signatures": [
+        {
+          "sig": "MEUCIQC+HaSjLJlMlgXBkU40kjH1aqh7ZBi+ktNBXcYlSUxj3gIgRgHXRlTBGmgzXUWNvtLNOfWVqI5w3BLbVlIC22q9sgg=",
+          "keyid": "SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA"
+        }
+      ]
+    },
+    {
+      "name": "@koromix/koffi-win32-x64",
+      "version": "3.5.1",
+      "published": "2026-12-17T17:04:36.660Z",
+      "gitHead": null,
+      "hasAttestations": false,
+      "tarball": "https://registry.npmjs.org/@koromix/koffi-win32-x64/-/koffi-win32-x64-3.5.1.tgz",
+      "integrity": "sha512-bQum9wgEKRQKlMSRdbt2AMFO14SJLgOqKiJUdoQLwQXu1Qx9nbj8lAVezayDk68ZbSSI+CyXLQYp0PD2OI06yg==",
+      "signatures": [
+        {
+          "sig": "MEYCIQDQocSCbohPsdrdaMJcM13AaIx0CXsMUVrbRYkiQ55LlwIhAPllhcDy8cxbHC+mwEWt9I9OjUWBOQ7HmDrTIw3DabB/",
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U"
+        },
+        {
+          "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U",
+          "sig": "MEQCIF8NlRElgVVNEs768xQryEWOa+chvlQK1nRh+LcKzzDvAiBX4wbFqK45he0uE4VFTGiF2gIXvwWl6qM3j7PRTZxTNQ=="
+        }
+      ]
+    }
+  ]
+}

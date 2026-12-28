@@ -68,6 +68,10 @@ FFmpeg release signatures remain unverified. npm registry signature fields were
 not verified against trusted registry keys. This audit acquired no keys or
 credentials and does not upgrade the inventory's `signatureVerified: false`.
 
+The [December registry check](../runtime-intake-141.md#npm-registry-evidence-on-2026-12-28)
+records nine archive comparisons separately, including five expired-key
+results. The November inventory above remains a historical record.
+
 Static direct imports were also inspected with `objdump -p` for PE and Mach-O
 load-command parsing: Windows Node names eleven system DLLs; Koffi names
 KERNEL32/ADVAPI32; resvg names kernel32/ntdll/advapi32/bcrypt. macOS Node names
