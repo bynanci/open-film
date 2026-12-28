@@ -537,7 +537,18 @@ test.describe("coarse pointer", () => {
 test("retains the decoded rendered player and its seek position across Edit and Export", async ({
   page,
 }) => {
-  await navigate(page, "edit", "zh-TW");
+  async function visit(workspace: "library" | "story" | "edit" | "export") {
+    await navigate(page, workspace, "zh-TW");
+    await expect(page.locator(`.workspace-${workspace}`)).toBeVisible();
+    // Edit reloads its snapshot and guards navigation until that read completes.
+    if (workspace === "edit") {
+      await expect(page.getByTestId("editor-save-state")).toHaveText(
+        uiText("zh-TW", "editor.save.saved"),
+        { timeout: 15_000 },
+      );
+    }
+  }
+  await visit("edit");
   await page.locator(".composition-heading > .primary").click();
   const video = page.locator(".preview-screen video");
   // Wait for actual FFmpeg completion; the usual 5s UI timeout is not a render limit.
@@ -562,7 +573,7 @@ test("retains the decoded rendered player and its seek position across Edit and 
   await expect(video).toHaveJSProperty("currentTime", 1.25);
   const original = (await video.elementHandle())!;
   for (const workspace of ["export", "edit"] as const) {
-    await navigate(page, workspace, "zh-TW");
+    await visit(workspace);
     expect(
       await original.evaluate((element) => element.isConnected),
       "the same native player stays mounted",
@@ -571,6 +582,48 @@ test("retains the decoded rendered player and its seek position across Edit and 
     await expect(video).toHaveJSProperty("volume", 0.37);
     await expect(video).toHaveJSProperty("playbackRate", 1.25);
     await expect(video).toHaveJSProperty("paused", true);
+  }
+  await original.dispose();
+
+  for (const action of ["library", "story", "toggle"] as const) {
+    const previous = await video.elementHandle();
+    await video.evaluate((element) => (element as HTMLVideoElement).play());
+    await expect(video).toHaveJSProperty("paused", false);
+    if (action === "toggle") await page.locator(".preview-toggle").click();
+    else await visit(action);
+    await expect
+      .poll(() =>
+        previous.evaluate((element) => {
+          const player = element as HTMLVideoElement;
+          return {
+            paused: player.paused,
+            src: player.getAttribute("src"),
+            network: player.networkState,
+            ready: player.readyState,
+            connected: player.isConnected,
+          };
+        }),
+      )
+      .toEqual({
+        paused: true,
+        src: null,
+        network: 0,
+        ready: 0,
+        connected: false,
+      });
+    if (action === "toggle") await page.locator(".preview-toggle").click();
+    else await visit("edit");
+    await expect(video).toHaveJSProperty("paused", true);
+    await expect(video).toHaveJSProperty("volume", 0.37);
+    await expect(video).toHaveJSProperty("playbackRate", 1.25);
+    await expect
+      .poll(() => video.evaluate((el) => (el as HTMLVideoElement).currentTime))
+      .toBeGreaterThanOrEqual(1.25);
+    await previous.evaluate((element) =>
+      element.dispatchEvent(new Event("error")),
+    );
+    await expect(page.locator(".feedback.error")).toHaveCount(0);
+    await previous.dispose();
   }
 });
 

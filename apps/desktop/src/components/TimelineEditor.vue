@@ -169,6 +169,7 @@ import {
   mapFramePixelOffsetToViewport,
   nextStableWorkspaceHeight,
   playbackBoundaryAction,
+  releasePreviewPlayer,
   restartTimeAtClipBoundary,
   roundFrameDimensions,
   ownsSourceShortcut,
@@ -3113,9 +3114,7 @@ const vSourcePreview: ObjectDirective<HTMLMediaElement> = {
     player.onpause = null;
     player.onerror = null;
     playing.value = false;
-    player.pause();
-    player.removeAttribute("src");
-    player.load();
+    releasePreviewPlayer(player);
   },
 };
 function configurePlayer() {

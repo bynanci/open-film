@@ -3,6 +3,7 @@
 // Apache-2.0 grants; current OpenFilm first-party code is Apache-2.0. See LICENSE/NOTICE.
 
 import {
+  type ObjectDirective,
   computed,
   defineAsyncComponent,
   nextTick,
@@ -55,6 +56,7 @@ import type {
 } from "@openfilm/core";
 import { sameRateDropFrameChoice } from "./projectTimebase";
 import { latestActivityJob } from "./activity-jobs";
+import { releasePreviewPlayer } from "./monitor";
 import {
   api,
   post,
@@ -1046,6 +1048,12 @@ const previewVersion = ref(0);
 const previewStale = ref(false);
 const showRenderedPreview = ref(false);
 const renderedPlayer = ref<HTMLVideoElement | null>(null);
+const renderedPreviewVisible = computed(
+  () =>
+    !!previewVersion.value &&
+    (tab.value === "export" ||
+      (tab.value === "edit" && showRenderedPreview.value)),
+);
 const projectVersionsPanel = ref<{
   stopPreview: () => Promise<boolean>;
 } | null>(null);
@@ -1269,29 +1277,60 @@ async function projectVersionRestored(restored: OpenFilmProject) {
   await setWorkspace("versions");
   await refreshInitialMedia();
 }
+function renderedPlaybackFailed(player: HTMLVideoElement) {
+  if (renderedPlayer.value === player && renderedPreviewVisible.value)
+    error.value = message("feedback.playbackFailed");
+}
 function toggleRenderedPlayback() {
   const player = renderedPlayer.value;
   if (!player) return;
-  if (
-    tab.value !== "export" &&
-    !(tab.value === "edit" && showRenderedPreview.value)
-  ) {
-    player.pause();
-    return;
-  }
-  if (player.paused)
-    void player.play().catch(() => {
-      error.value = message("feedback.playbackFailed");
-    });
+  if (player.paused && renderedPreviewVisible.value)
+    void player.play().catch(() => renderedPlaybackFailed(player));
   else player.pause();
 }
-function guardRenderedPlayback() {
-  if (
-    tab.value !== "export" &&
-    !(tab.value === "edit" && showRenderedPreview.value)
-  )
-    pauseRenderedPlayer();
-}
+
+// Edit and Export share a live player. When leaving both, keep only the
+// controls for this render so returning never starts background playback.
+let renderedResume:
+  | {
+      version: number;
+      currentTime: number;
+      volume: number;
+      muted: boolean;
+      playbackRate: number;
+    }
+  | undefined;
+const vRenderedPreview: ObjectDirective<HTMLVideoElement, number> = {
+  created(player, { value: version }) {
+    player.onplay = () => {
+      if (!renderedPreviewVisible.value) player.pause();
+    };
+    player.onerror = () => renderedPlaybackFailed(player);
+    const saved = renderedResume;
+    if (saved?.version === version) {
+      player.onloadedmetadata = () => {
+        player.onloadedmetadata = null;
+        player.volume = saved.volume;
+        player.muted = saved.muted;
+        player.playbackRate = saved.playbackRate;
+        player.currentTime = saved.currentTime;
+      };
+    }
+  },
+  beforeUnmount(player, { value: version }) {
+    player.onloadedmetadata = null;
+    player.onplay = null;
+    player.onerror = null;
+    if (
+      version === previewVersion.value &&
+      player.readyState >= player.HAVE_METADATA
+    ) {
+      const { currentTime, volume, muted, playbackRate } = player;
+      renderedResume = { version, currentTime, volume, muted, playbackRate };
+    }
+    releasePreviewPlayer(player);
+  },
+};
 const exportPath = ref("");
 const exportFormat = ref("");
 const exportFilename = ref("");
@@ -5818,27 +5857,19 @@ onUnmounted(() => {
             :class="{ 'output-workspace-export': tab === 'export' }"
           >
             <div
-              v-show="
-                tab === 'export' || (previewVersion && showRenderedPreview)
-              "
+              v-show="tab === 'export' || renderedPreviewVisible"
               class="output-preview"
             >
-              <div
-                v-if="
-                  previewVersion && (tab === 'export' || showRenderedPreview)
-                "
-                class="preview-screen"
-              >
+              <div v-if="renderedPreviewVisible" class="preview-screen">
                 <video
                   ref="renderedPlayer"
                   :key="previewVersion"
+                  v-rendered-preview="previewVersion"
                   crossorigin="anonymous"
                   :src="previewUrl(previewVersion)"
                   controls
                   preload="metadata"
                   :aria-label="t('app.composition.preview')"
-                  @play="guardRenderedPlayback"
-                  @error="error = message('feedback.playbackFailed')"
                 /><span class="preview-caption"
                   >{{ t("app.composition.yourFilm") }} ·
                   {{ duration(activeComposition.duration) }}</span
