@@ -1564,7 +1564,10 @@ describe("additive source draft panel", () => {
     };
     beforeEach(() => {
       Object.assign(document, {
-        createElement: () => ({ canPlayType: () => "probably" }),
+        createElement: () => ({
+          canPlayType: (mime: string) =>
+            mime.startsWith("video/mp4") ? "probably" : "maybe",
+        }),
       });
     });
 
@@ -1576,12 +1579,16 @@ describe("additive source draft panel", () => {
       await change(h, true);
       expect(h.onFiles).not.toHaveBeenCalled();
       start(h);
-      expect(h.onFiles).toHaveBeenCalledWith(["/synthetic/clip.mp4"], true);
+      expect(h.onFiles).toHaveBeenCalledWith(["/synthetic/clip.mp4"], {
+        deferPreviews: true,
+      });
       const retry = fixture({ initialDraft });
       await settle();
       expect(checkbox(retry).props.checked).toBe(true);
       start(retry);
-      expect(retry.onFiles).toHaveBeenCalledWith(["/synthetic/clip.mp4"], true);
+      expect(retry.onFiles).toHaveBeenCalledWith(["/synthetic/clip.mp4"], {
+        deferPreviews: true,
+      });
       const changed = fixture({
         initialDraft: { ...initialDraft, revision: 8 },
       });
@@ -1609,8 +1616,8 @@ describe("additive source draft panel", () => {
       start(h);
       start(h);
       expect(h.props.onFolder.mock.calls).toEqual([
-        ["/synthetic", true],
-        ["/synthetic", true],
+        ["/synthetic", { deferPreviews: true }],
+        ["/synthetic", { deferPreviews: true }],
       ]);
       expect(h.props.onError).not.toHaveBeenCalled();
     });
@@ -1631,12 +1638,54 @@ describe("additive source draft panel", () => {
       await settle();
       await change(h, true);
       start(h);
-      expect(h.props.onUpload).toHaveBeenCalledWith([file], true);
+      expect(h.props.onUpload).toHaveBeenCalledWith([file], {
+        deferPreviews: true,
+      });
       h.props.busy = true;
       await settle();
       expect(checkbox(h).props.disabled).toBe(true);
       await change(h, false);
       expect(checkbox(h).props.checked).toBe(true);
+    });
+
+    it("checks VP9 and AVC independently and does not widen a remembered opt-in", async () => {
+      const initialDraft = sourceDraft();
+      const legacy = fixture({ initialDraft });
+      await settle();
+      await change(legacy, true);
+      for (const [avc, expected] of [
+        [false, { deferWebmPreviews: true }],
+        [true, { deferPreviews: true, deferWebmPreviews: true }],
+      ] as const) {
+        Object.assign(document, {
+          createElement: () => ({
+            canPlayType: (mime: string) =>
+              mime === 'video/webm; codecs="vp09.00.51.08, opus"' || avc
+                ? "probably"
+                : "",
+          }),
+        });
+        const h = fixture({ initialDraft });
+        await settle();
+        expect(checkbox(h).props.checked).toBe(false);
+        expect(checkbox(h).props.disabled).toBe(false);
+        start(h);
+        expect(h.onFiles).toHaveBeenLastCalledWith(["/synthetic/clip.mp4"]);
+        await change(h, true);
+        start(h);
+        expect(h.onFiles).toHaveBeenLastCalledWith(
+          ["/synthetic/clip.mp4"],
+          expected,
+        );
+        const retry = fixture({ initialDraft });
+        await settle();
+        expect(checkbox(retry).props.checked).toBe(true);
+        start(retry);
+        expect(retry.onFiles).toHaveBeenLastCalledWith(
+          ["/synthetic/clip.mp4"],
+          expected,
+        );
+      }
     });
 
     it("uses ordinary preparation when the player cannot confirm AVC and AAC support", async () => {

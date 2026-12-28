@@ -50,9 +50,15 @@ reproduction. No real personal camera media is bundled.
 
 For a folder of 4K takes where you only expect to use a few, choose **Import
 first, prepare previews later**. The default still prepares previews during
-import. A player that supports the original can defer encoding compatible
-SDR H.264 MP4 files with progressive 8-bit 4:2:0 video and either no audio or
-mono/stereo AAC-LC. HDR, HEVC and other incompatible inputs keep their existing
+import. The panel checks the player's support for each format separately and
+lists the formats it can play directly. The following SDR files can qualify.
+
+- H.264 MP4 with progressive 8-bit 4:2:0 video and either no audio or
+  mono/stereo AAC-LC.
+- VP9 WebM with Profile 0, 8-bit 4:2:0 video, no alpha, up to 3840 × 2160
+  at up to 30 fps, and either no audio or 48 kHz mono/stereo Opus.
+
+HDR, HEVC and inputs with incompatible or missing metadata keep their existing
 import behavior.
 
 If seeking feels slow, select a video in Edit and choose **Prepare this clip**.

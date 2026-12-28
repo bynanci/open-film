@@ -51,3 +51,63 @@ export function canDeferImportPreview(asset: MediaAsset): boolean {
     ["44100", "48000"].includes(audio.sample_rate)
   );
 }
+
+/**
+ * ffprobe labels both Matroska and WebM "matroska,webm". Require a second
+ * positive DocType reading from the existing metadata pass before opting out
+ * of proxy creation. Missing metadata always retains the normal fallback.
+ */
+export function canDeferWebmPreview(asset: MediaAsset): boolean {
+  if (
+    asset.mediaType !== "video" ||
+    asset.codec !== "vp9" ||
+    asset.hdr !== false ||
+    !asset.uri.toLowerCase().endsWith(".webm") ||
+    typeof asset.frameRate !== "number" ||
+    !(asset.frameRate > 0 && asset.frameRate <= 30)
+  )
+    return false;
+
+  const exif = asset.metadata["openfilm.exif"] as
+    { DocType?: unknown; MIMEType?: unknown } | undefined;
+  const probe = asset.metadata["openfilm.ffprobe"] as
+    { format?: { format_name?: unknown }; streams?: unknown } | undefined;
+  const format = probe?.format?.format_name;
+  const streams = probe?.streams;
+  if (
+    exif?.DocType !== "webm" ||
+    exif.MIMEType !== "video/webm" ||
+    typeof format !== "string" ||
+    !format.split(",").includes("webm") ||
+    !Array.isArray(streams) ||
+    streams.length < 1 ||
+    streams.length > 2
+  )
+    return false;
+  const video = streams.find((stream) => stream?.codec_type === "video");
+  if (
+    video?.codec_name !== "vp9" ||
+    video.profile !== "Profile 0" ||
+    video.pix_fmt !== "yuv420p" ||
+    !Number.isInteger(video.width) ||
+    video.width < 1 ||
+    video.width > 3840 ||
+    !Number.isInteger(video.height) ||
+    video.height < 1 ||
+    video.height > 2160 ||
+    (video.field_order !== undefined && video.field_order !== "progressive") ||
+    video.disposition?.attached_pic !== 0 ||
+    video.disposition?.still_image === 1 ||
+    Object.keys(video.tags ?? {}).some(
+      (tag) => tag.toLowerCase() === "alpha_mode",
+    )
+  )
+    return false;
+  if (streams.length === 1) return true;
+  const audio = streams.find((stream) => stream?.codec_type === "audio");
+  return (
+    audio?.codec_name === "opus" &&
+    [1, 2].includes(audio.channels) &&
+    audio.sample_rate === "48000"
+  );
+}

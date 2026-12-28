@@ -14,6 +14,7 @@ import {
 import { applyTimelineCommand } from "@openfilm/solver";
 import type { RecordAudioPreviewDescriptor } from "./record-audio-preview.js";
 import type { OpenFilmApplication } from "./index.js";
+import { cancellableProviderResult } from "./cancellable-provider-result.js";
 import { TimelineEditor, silenceApplyFingerprint } from "./editor.js";
 import { createReviewOwner, ownsReviewOwner } from "./review-owner.js";
 import { SilenceService, type SilenceReviewEnvelope } from "./silence.js";
@@ -396,7 +397,8 @@ export class SilenceJobService {
     if (pending) {
       if (pending.fingerprint !== fingerprint)
         throw conflict("Audition requestId is bound to another request.");
-      const result = await pending.task;
+      // A duplicate caller owns its wait, not the original render.
+      const result = await cancellableProviderResult(pending.task, signal);
       signal?.throwIfAborted();
       return structuredClone(result);
     }
@@ -457,6 +459,7 @@ export class SilenceJobService {
       assertReviewed();
     };
     await verify();
+    signal?.throwIfAborted();
     if (prior?.result) {
       try {
         await this.application.recordAudioPreview.read(
@@ -464,13 +467,16 @@ export class SilenceJobService {
           0,
           1,
         );
+        signal?.throwIfAborted();
         await this.application.recordAudioPreview.read(
           prior.result.after.id,
           0,
           1,
         );
+        signal?.throwIfAborted();
         return structuredClone(prior.result);
       } catch (error) {
+        signal?.throwIfAborted();
         if (
           !(error instanceof ApplicationError) ||
           error.code !== "request.notFound"

@@ -66,6 +66,7 @@ import {
   type MediaStatus,
   type SourceStatus,
   type ExportCompatibilityReport,
+  type ImportPreviewOptions,
 } from "./api";
 import Icon from "./components/Icon.vue";
 import GardenStones from "./components/GardenStones.vue";
@@ -1793,12 +1794,12 @@ async function openProject(path: string) {
   });
   if (opened) await focusWorkspaceMain();
 }
-async function beginImport(folder: string, deferPreviews = false) {
+async function beginImport(folder: string, previews?: ImportPreviewOptions) {
   if (relinkBusy.value || !folder.trim()) return;
   await run("startingImport", async () => {
     const { jobId } = await post<{ jobId: string }>("/import", {
+      ...previews,
       folder: folder.trim(),
-      ...(deferPreviews ? { deferPreviews } : {}),
     });
     await importStarted(jobId);
   });
@@ -1811,14 +1812,14 @@ async function importStarted(jobId: string) {
   importOpen.value = false;
   notice.value = message("feedback.importStarted");
 }
-async function importFiles(paths: string[], deferPreviews = false) {
+async function importFiles(paths: string[], previews?: ImportPreviewOptions) {
   if (relinkBusy.value || !paths.length) return;
   await run("startingImport", async () => {
-    const { jobId } = await api.importFiles(paths, deferPreviews);
+    const { jobId } = await api.importFiles(paths, previews);
     await importStarted(jobId);
   });
 }
-async function uploadFiles(files: File[], deferPreviews = false) {
+async function uploadFiles(files: File[], previews?: ImportPreviewOptions) {
   if (busy.value || relinkBusy.value || !files.length) return;
   uploadController = new AbortController();
   uploading.value = true;
@@ -1831,7 +1832,7 @@ async function uploadFiles(files: File[], deferPreviews = false) {
   await run("uploadingFiles", async () => {
     try {
       const { jobId } = await api.uploadFiles(files, {
-        deferPreviews,
+        ...previews,
         signal: uploadController!.signal,
         onProgress: (progress) => {
           uploadProgress.value = progress;

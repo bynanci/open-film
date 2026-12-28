@@ -48,7 +48,10 @@ import { SourceAnalysisReviewService } from "./source-analysis-review.js";
 export * from "./source-analysis-review.js";
 export * from "./travel-evidence.js";
 import { ProxyCacheService } from "./proxy-cache.js";
-import { canDeferImportPreview } from "./import-preview.js";
+import {
+  canDeferImportPreview,
+  canDeferWebmPreview,
+} from "./import-preview.js";
 export * from "./proxy-cache.js";
 
 import { NleHandoffService, type HandoffRequest } from "./nle-handoff.js";
@@ -329,8 +332,10 @@ export interface ImportOptions {
   signal?: AbortSignal;
   onProgress?: (job: Job) => void;
   proxies?: boolean;
-  /** Skip only optional proxies on sources that can be previewed directly. */
+  /** Player support and opt-in for directly playable AVC/AAC MP4s. */
   deferPreviews?: boolean;
+  /** Independent VP9/Opus capability. Older clients only confirm AVC/AAC. */
+  deferWebmPreviews?: boolean;
   jobId?: string;
 }
 /** MP4/preview policy is a render snapshot, never a saved composition edit. */
@@ -1730,9 +1735,10 @@ export class OpenFilmApplication {
         // A missing or damaged existing proxy must still be repairable by
         // reimport. Only defer first-time preparation for playable originals.
         const deferPreview = (source: MediaAsset) =>
-          options.deferPreviews === true &&
           !previous?.proxyUri &&
-          canDeferImportPreview(source);
+          ((options.deferPreviews === true && canDeferImportPreview(source)) ||
+            (options.deferWebmPreviews === true &&
+              canDeferWebmPreview(source)));
         const derivedComplete =
           previous &&
           previous.metadata["openfilm.importPipeline"] === 2 &&
