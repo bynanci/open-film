@@ -313,6 +313,39 @@ describe("managed proxy queue", () => {
       await run;
     }
   });
+  it.each(["import", "queue"])(
+    "only requests an adaptive encode deadline for queued work (%s)",
+    async (mode) => {
+      const f = await fixture();
+      const observed: (boolean | undefined)[] = [];
+      const service = new ProxyCacheService(
+        {
+          directory: f.app.directory,
+          project: f.app.project,
+          catalog: f.app.catalog,
+          beginProxyWork() {},
+          endProxyWork() {},
+        },
+        async (asset, output, signal, options) => {
+          observed.push(options?.followEncodingProgress);
+          await createProxy(asset, output, signal, options);
+        },
+      );
+      const asset = f.app.catalog.getAsset("synthetic-video")!;
+      if (mode === "import") {
+        await service.prepareImportedAsset(asset);
+      } else {
+        service.enqueue(f.input);
+        const result = await service.runPending({
+          projectId: f.app.project.id,
+        });
+        expect(result.completed).toBe(1);
+      }
+      expect(observed).toEqual([mode === "queue"]);
+      expect(service.readyReceipt(asset)?.output.uri).toMatch(/\.mp4$/u);
+    },
+  );
+
   it("retains a verified managed preview after project and managed-source relocation", async () => {
     const f = await fixture();
     const owned = join(f.app.directory, "sources/synthetic.mp4");

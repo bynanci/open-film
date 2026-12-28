@@ -906,6 +906,9 @@ export class ProxyCacheService {
             signal,
             {
               maximumBytes: remaining,
+              // Synchronous import keeps its fixed wait. Only a queued
+              // preview with visible progress may use a second time budget.
+              followEncodingProgress: !this.imported.has(jobId),
               onProgress: (fraction) => {
                 if (
                   signal.aborted ||

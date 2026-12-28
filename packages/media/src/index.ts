@@ -27,6 +27,8 @@ import type {
   SourceInput,
 } from "@openfilm/plugin-sdk";
 import { resolveTimestamp } from "@openfilm/metadata";
+import { withEncodeDeadline } from "./encode-deadline.js";
+export { withEncodeDeadline } from "./encode-deadline.js";
 import { proxyProgress } from "./proxy-progress.js";
 import { probeColor, previewIssue, hdrToneMapFilter } from "./color.js";
 import { localMediaInputOptions } from "./input-policy.js";
@@ -975,6 +977,7 @@ export async function createProxy(
   signal?: AbortSignal,
   options: {
     maximumBytes?: number;
+    followEncodingProgress?: boolean;
     onProgress?: (fraction: number) => void;
   } = {},
 ): Promise<void> {
@@ -984,42 +987,57 @@ export async function createProxy(
   )
     throw new Error("Proxy byte bound must be a positive safe integer.");
   await ensureDerivedOutput(asset, output);
-  const onStdout = proxyProgress(asset.duration, options.onProgress);
-  const progress = onStdout ? ["-progress", "pipe:1", "-nostats"] : [];
+  const encode = (args: string[]) =>
+    withEncodeDeadline(
+      {
+        signal,
+        initialLimitMs: 10 * 60_000,
+        duration: asset.duration,
+        followProgress:
+          asset.mediaType === "video" &&
+          options.followEncodingProgress === true &&
+          !!options.onProgress,
+      },
+      (limits, advance) => {
+        const onStdout = proxyProgress(
+          asset.duration,
+          options.onProgress,
+          advance,
+        );
+        const progress = onStdout ? ["-progress", "pipe:1", "-nostats"] : [];
+        return runProcess(
+          "ffmpeg",
+          ["-v", "error", "-nostdin", ...progress, ...args],
+          { ...limits, onStdout },
+        );
+      },
+    );
   if (asset.mediaType === "audio") {
     const issue = previewIssue(asset);
     if (issue) throw new Error(issue);
-    await runProcess(
-      "ffmpeg",
-      [
-        "-v",
-        "error",
-        "-nostdin",
-        ...progress,
-        "-threads",
-        "1",
-        ...(await localMediaInputOptions(localPath(asset.uri), signal)),
-        "-i",
-        localPath(asset.uri),
-        "-map",
-        "0:a:0",
-        "-vn",
-        "-c:a",
-        "libmp3lame",
-        "-b:a",
-        "192k",
-        "-ac",
-        "2",
-        "-ar",
-        "48000",
-        "-y",
-        ...(options.maximumBytes === undefined
-          ? []
-          : ["-fs", String(options.maximumBytes)]),
-        output,
-      ],
-      { signal, timeoutMs: 600000, onStdout },
-    );
+    await encode([
+      "-threads",
+      "1",
+      ...(await localMediaInputOptions(localPath(asset.uri), signal)),
+      "-i",
+      localPath(asset.uri),
+      "-map",
+      "0:a:0",
+      "-vn",
+      "-c:a",
+      "libmp3lame",
+      "-b:a",
+      "192k",
+      "-ac",
+      "2",
+      "-ar",
+      "48000",
+      "-y",
+      ...(options.maximumBytes === undefined
+        ? []
+        : ["-fs", String(options.maximumBytes)]),
+      output,
+    ]);
     return;
   }
   if (asset.mediaType !== "video" && asset.mediaType !== "360-video") return;
@@ -1027,51 +1045,43 @@ export async function createProxy(
   // Bound source decoding for background proxy work. Two decoder threads
   // materially reduced 1080p/4K preparation time in measured runs while
   // avoiding the larger and less predictable memory footprint of auto mode.
-  await runProcess(
-    "ffmpeg",
+  await encode([
+    "-threads",
+    "2",
+    "-filter_threads",
+    "1",
+    ...(await localMediaInputOptions(localPath(asset.uri), signal)),
+    "-i",
+    localPath(asset.uri),
+    "-map",
+    "0:v:0",
+    "-map",
+    "0:a?",
+    "-vf",
     [
-      "-v",
-      "error",
-      "-nostdin",
-      ...progress,
-      "-threads",
-      "2",
-      "-filter_threads",
-      "1",
-      ...(await localMediaInputOptions(localPath(asset.uri), signal)),
-      "-i",
-      localPath(asset.uri),
-      "-map",
-      "0:v:0",
-      "-map",
-      "0:a?",
-      "-vf",
-      [
-        ...filters,
-        "scale=640:360:force_original_aspect_ratio=decrease,pad=ceil(iw/2)*2:ceil(ih/2)*2",
-      ].join(","),
-      "-c:v",
-      "libx264",
-      "-threads",
-      "1",
-      "-preset",
-      "ultrafast",
-      "-crf",
-      "28",
-      "-pix_fmt",
-      "yuv420p",
-      "-c:a",
-      "aac",
-      "-movflags",
-      "+faststart",
-      "-y",
-      ...(options.maximumBytes === undefined
-        ? []
-        : ["-fs", String(options.maximumBytes)]),
-      output,
-    ],
-    { signal, timeoutMs: 600000, onStdout },
-  );
+      ...filters,
+      "scale=640:360:force_original_aspect_ratio=decrease,pad=ceil(iw/2)*2:ceil(ih/2)*2",
+    ].join(","),
+    "-c:v",
+    "libx264",
+    "-threads",
+    "1",
+    "-preset",
+    "ultrafast",
+    "-crf",
+    "28",
+    "-pix_fmt",
+    "yuv420p",
+    "-c:a",
+    "aac",
+    "-movflags",
+    "+faststart",
+    "-y",
+    ...(options.maximumBytes === undefined
+      ? []
+      : ["-fs", String(options.maximumBytes)]),
+    output,
+  ]);
 }
 
 let hdrFiltersAvailable: boolean | undefined;
