@@ -1094,6 +1094,8 @@ const draftConfirmation = ref<HTMLElement | null>(null);
 let draftTrigger: HTMLElement | null = null;
 const draggedClipId = ref("");
 const replacementId = ref("");
+const replacementPickerReady = ref(false);
+const eagerReplacementLimit = 100;
 const sourcePlayer = ref<HTMLMediaElement | null>(null);
 const pendingSourceSeek = ref<number>();
 const sourceError = ref("");
@@ -2041,16 +2043,35 @@ function applyFit(
     reportError(error);
   }
 }
-const replacements = computed(
-  () =>
-    state.value?.assets.filter(
-      (asset) =>
-        !asset.state.rejected &&
-        asset.id !== selectedAsset.value?.id &&
-        (selectedAsset.value?.mediaType === "audio"
-          ? asset.mediaType === "audio"
-          : asset.mediaType !== "audio"),
-    ) ?? [],
+// Large native selects otherwise create and patch thousands of options on
+// every clip change. Populate before the native menu opens, including Tab,
+// touch and keyboard activation, and keep the choices for this clip only.
+const replacements = computed(() => {
+  const assets = state.value?.assets;
+  if (
+    !assets ||
+    (assets.length > eagerReplacementLimit && !replacementPickerReady.value)
+  )
+    return [];
+  const selected = selectedAsset.value;
+  return assets.filter(
+    (asset) =>
+      !asset.state.rejected &&
+      asset.id !== selected?.id &&
+      (asset.mediaType === "audio") === (selected?.mediaType === "audio"),
+  );
+});
+watch(
+  [
+    () => props.projectId,
+    () => props.compositionId,
+    selectedClipId,
+    () => selectedClip.value?.assetId,
+  ],
+  () => {
+    replacementPickerReady.value = false;
+    replacementId.value = "";
+  },
 );
 const saveLabel = computed(() => t(`editor.save.${status.value}`));
 const regenerateModes = [
@@ -4034,7 +4055,6 @@ watch(selectedClip, (clip, previous) => {
     previous.assetId !== clip.assetId
   ) {
     clipFields.value = next;
-    replacementId.value = "";
   } else {
     const before = clipValues(previous);
     for (const key of Object.keys(next) as (keyof typeof next)[]) {
@@ -7066,6 +7086,9 @@ onBeforeUnmount(() => {
                     v-model="replacementId"
                     :aria-label="t('editor.clip.replacementLabel')"
                     :disabled="clipSourceLocked"
+                    @pointerdown="replacementPickerReady = true"
+                    @focus="replacementPickerReady = true"
+                    @keydown="replacementPickerReady = true"
                   >
                     <option value="">
                       {{ t("editor.clip.chooseReplacement") }}

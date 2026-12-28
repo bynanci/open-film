@@ -1,4 +1,7 @@
-import { whenThumbnailNear } from "../../apps/desktop/src/thumbnail-viewport";
+import {
+  observeTimelineThumbnail,
+  whenThumbnailNear,
+} from "../../apps/desktop/src/thumbnail-viewport";
 import * as recordAudioPlayback from "../../apps/desktop/src/recordAudioPlayback";
 import { sourceColorStyle } from "../../apps/desktop/src/source-color";
 import { readFileSync } from "node:fs";
@@ -62,6 +65,7 @@ interface HostNode {
   clientHeight: number;
   value: unknown;
   selected: boolean;
+  selectedIndex: number;
   options: HostNode[];
   ontimeupdate?: (() => void) | null;
   pause: () => void;
@@ -123,6 +127,7 @@ function node(tag: string, text = ""): HostNode {
     clientHeight: 450,
     value: "",
     selected: false,
+    selectedIndex: -1,
     get options() {
       return this.children
         .flatMap(flatten)
@@ -150,6 +155,11 @@ function flatten(root: HostNode): HostNode[] {
 }
 function text(root: HostNode): string {
   return root.text + root.children.map(text).join("");
+}
+function replacementPicker(root: HostNode) {
+  return flatten(root).find((item) =>
+    String(item.props["aria-label"]).includes("editor.clip.replacementLabel"),
+  )!;
 }
 function hasClass(root: HostNode, name: string): boolean {
   return String(root.props.class ?? "")
@@ -368,6 +378,7 @@ async function mountTimeline(
     edit: vi.fn(async () => saved),
     history: vi.fn(async () => saved),
     intelligence: vi.fn(async () => sourceData),
+    audioHandles: vi.fn().mockRejectedValue(new Error("No sound handles")),
     sourceWaveforms: vi.fn(async (projectId: string, assetIds: string[]) => ({
       projectId,
       entries: assetIds.map((assetId) => ({
@@ -411,7 +422,7 @@ async function mountTimeline(
     sourceUrl: (id: string) => `source:${id}`,
     titlePreviewUrl: (compositionId: string, clipId: string) =>
       `title:${compositionId}:${clipId}`,
-    thumbnailUrl: (id: string) => `thumbnail:${id}`,
+    thumbnailUrl: vi.fn((id: string) => `thumbnail:${id}`),
   };
   const i18n = {
     formatNumber,
@@ -424,7 +435,7 @@ async function mountTimeline(
   const benchmarkFrame = vi.fn();
   const dependencies: Record<string, unknown> = {
     vue,
-    "../thumbnail-viewport": { whenThumbnailNear },
+    "../thumbnail-viewport": { observeTimelineThumbnail, whenThumbnailNear },
     "vue-i18n": { useI18n },
     "@openfilm/core": core,
     "../source-color": { sourceColorStyle },
@@ -716,6 +727,7 @@ async function mountTimeline(
     api,
     clipLabels,
     laneLabels,
+    thumbnailUrl: io.thumbnailUrl,
     props,
     locale,
     timebaseChange,
@@ -2066,6 +2078,84 @@ describe("Timeline clip render boundary", () => {
     expect(view.clipLabels.mock.calls.length).toBeGreaterThan(0);
     expect(JSON.stringify(state)).toBe(before);
     expect(view.api.editor).toHaveBeenCalledTimes(1);
+    view.assertReadOnly();
+  });
+
+  it("keeps the 2,000-asset replacement list out of repeated clip selection", async () => {
+    const state = fixture();
+    state.assets = fixture(2000).assets;
+    const view = await mountTimeline(state);
+    const picker = replacementPicker(view.root);
+    for (const i of [1, 50, 499, 0]) {
+      await view.click(i);
+      expect(picker.options.length).toBe(1);
+      expect(picker.options[0]!.value).toBe("");
+    }
+    view.assertReadOnly();
+  });
+
+  it.each(["onPointerdown", "onFocus", "onKeydown"])(
+    "offers current replacement choices on %s and clears them on clip changes",
+    async (action) => {
+      const state = fixture(2);
+      state.assets = fixture(120).assets;
+      state.assets[2]!.state.rejected = true;
+      state.assets[3]!.mediaType = "audio";
+      const view = await mountTimeline(state);
+      const picker = replacementPicker(view.root);
+      (picker.props[action] as () => void)();
+      await settle();
+      const options = () => picker.options.map((option) => option.value);
+      expect(options()).toContain("asset-119");
+      expect(options()).toContain("asset-1");
+      for (const id of ["asset-0", "asset-2", "asset-3"])
+        expect(options()).not.toContain(id);
+      (picker.props["onUpdate:modelValue"] as (id: string) => void)(
+        "asset-119",
+      );
+      await settle();
+      expect(options()[picker.selectedIndex]).toBe("asset-119");
+      await view.click(1);
+      expect(options()).toEqual([""]);
+      (picker.props[action] as () => void)();
+      await settle();
+      expect(options()).toContain("asset-0");
+      expect(options()).not.toContain("asset-1");
+      expect(picker.selectedIndex).toBe(0);
+      view.assertReadOnly();
+    },
+  );
+
+  it("keeps small projects eager and resets a pending choice on project change", async () => {
+    const state = fixture(4);
+    state.assets[0]!.mediaType = "audio";
+    state.assets[3]!.mediaType = "audio";
+    const view = await mountTimeline(state);
+    const picker = replacementPicker(view.root);
+    expect(picker.options.map((option) => option.value)).toEqual([
+      "",
+      "asset-3",
+    ]);
+    (picker.props["onUpdate:modelValue"] as (id: string) => void)("asset-3");
+    await settle();
+    expect(picker.selectedIndex).toBe(1);
+    view.props.projectId = "different-project";
+    await settle();
+    expect(replacementPicker(view.root).selectedIndex).toBe(0);
+    view.assertReadOnly();
+  });
+
+  it("prepares only the old and new thumbnails across two 50-clip lanes", async () => {
+    const state = fixture(100);
+    for (const asset of state.assets)
+      asset.thumbnailUri = `file:///${asset.id}.jpg`;
+    const view = await mountTimeline(state);
+    view.thumbnailUrl.mockClear();
+    await view.click(50);
+    // The monitor also reads the new thumbnail for its poster.
+    expect(view.thumbnailUrl).toHaveBeenCalledTimes(3);
+    expect(view.thumbnailUrl).toHaveBeenCalledWith("asset-0");
+    expect(view.thumbnailUrl).toHaveBeenCalledWith("asset-50");
     view.assertReadOnly();
   });
 

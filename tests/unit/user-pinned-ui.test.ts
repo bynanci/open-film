@@ -1,4 +1,4 @@
-import { whenThumbnailNear } from "../../apps/desktop/src/thumbnail-viewport";
+import { observeTimelineThumbnail } from "../../apps/desktop/src/thumbnail-viewport";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   flatten,
@@ -16,7 +16,7 @@ it("saved pin marker is distinct from the source lock and has a keyboard label",
   const component = loadComponent(
     "apps/desktop/src/components/TimelineClip.vue",
     {
-      "../thumbnail-viewport": { whenThumbnailNear },
+      "../thumbnail-viewport": { observeTimelineThumbnail },
       "vue-i18n": { useI18n: () => ({ t: (key: string) => key }) },
       "../i18n": { formatDuration: String, formatNumber: String },
       "./Icon.vue": { default: { render: () => null } },

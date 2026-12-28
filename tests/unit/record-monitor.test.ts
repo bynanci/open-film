@@ -1,4 +1,5 @@
 import * as playbackModule from "../../apps/desktop/src/recordAudioPlayback";
+import { releasePreviewPlayer } from "../../apps/desktop/src/monitor";
 import type { RecordAudioPreviewDescriptor } from "@openfilm/application";
 import { sourceColorStyle } from "../../apps/desktop/src/source-color";
 import { existsSync } from "node:fs";
@@ -239,6 +240,7 @@ async function mount(
       { "@openfilm/core": core },
     ),
     "../recordAudioPlayback": playbackModule,
+    "../monitor": { releasePreviewPlayer },
     "vue-i18n": { useI18n: () => ({ t: String }) },
     "./NativeCaptionPreview.vue": captions,
     "@openfilm/core": core,
@@ -521,6 +523,33 @@ it("reuses validated timing between seeks and discards invalid and replaced snap
   ]);
 });
 
+it("only decodes pictures at the requested frame for a paused inspector", async () => {
+  const saved = cut();
+  saved.tracks[0]!.clips[1]!.transition = { type: "crossfade", duration: 1 };
+  const m = await mount(saved);
+  m.props.previewFrame = 24;
+  await settle();
+  expect(m.banks().map((node) => node.props["data-clip-id"])).toEqual(["b"]);
+  expect(
+    m
+      .nodes()
+      .filter((node) => node.tag === "video")
+      .map((node) => node.props["data-clip-id"]),
+  ).toEqual(["a", "b"]);
+  expect(m.audio()).toHaveLength(0);
+  m.props.previewFrame = 10;
+  await settle();
+  expect(m.nodes().filter((node) => node.tag === "video")).toHaveLength(1);
+  expect(m.banks()[0]!.props["data-clip-id"]).toBe("a");
+  m.props.previewFrame = undefined;
+  await settle();
+  expect(m.banks().map((node) => node.props["data-clip-id"])).toEqual([
+    "a",
+    "b",
+  ]);
+  expect(m.audio()).toHaveLength(1);
+});
+
 it("prearms the next primary and freezes at the first unready edit without hidden elapsed time", async () => {
   const m = await mount();
   expect(m.banks().map((node) => node.props["data-clip-id"])).toEqual([
@@ -733,6 +762,32 @@ it("previews transient clip keyframes at the held frame without mutating the sav
     .find((node) => node.props["data-record-layer"] === "a")!;
   expect((layer.props.style as { opacity: number }).opacity).toBe(0.5);
   expect(JSON.stringify(saved)).toBe(before);
+});
+
+it("releases the comparison decoder when the wipe closes without interrupting playback", async () => {
+  vi.stubGlobal("HTMLVideoElement", Object);
+  vi.stubGlobal("HTMLMediaElement", { HAVE_METADATA: 1 });
+  const m = await mount();
+  const current = await m.ready("a");
+  m.transport().play();
+  m.props.splitWipePercent = 50;
+  await settle();
+  const comparison = m
+    .nodes()
+    .find((node) => node.tag === "video" && !node.props["data-bank"])!;
+  expect(comparison.paused).toBe(false);
+  const load = vi.spyOn(comparison, "load");
+  m.props.splitWipePercent = 60;
+  await settle();
+  expect(load).not.toHaveBeenCalled();
+  m.props.splitWipePercent = undefined;
+  await settle();
+  expect(comparison.paused).toBe(true);
+  expect(comparison.props.src).toBeUndefined();
+  expect(load).toHaveBeenCalledOnce();
+  expect(m.banks()[0]).toBe(current);
+  expect(current.paused).toBe(false);
+  expect(m.transport().playing).toBe(true);
 });
 
 it("previews the key on the selected bank before grading, preserving playback, wipe and saved settings", async () => {

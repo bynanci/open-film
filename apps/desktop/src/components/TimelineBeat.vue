@@ -77,9 +77,17 @@ const detailsId = useId();
       role="group"
       :aria-label="t('editor.beats.clipsLabel', { title: group.title })"
     >
+      <!-- Clip and asset snapshots are immutable. Reuse unchanged VNodes
+           in both affected lanes while keeping live source status reactive. -->
       <TimelineClip
         v-for="clip in group.clips"
         :key="clip.id"
+        v-memo="[
+          clip,
+          selectedClipId === clip.id,
+          assetMap.get(clip.assetId),
+          sourceStatuses?.[clip.assetId]?.status,
+        ]"
         :clip="clip"
         :selected="selectedClipId === clip.id"
         :asset-name="assetMap.get(clip.assetId)?.name"

@@ -1,5 +1,4 @@
-<script setup lang="ts">
-withDefaults(defineProps<{ name: string; size?: number }>(), { size: 18 });
+<script lang="ts">
 const paths: Record<string, string> = {
   thirds: "M3 3h18v18H3ZM9 3v18M15 3v18M3 9h18M3 15h18",
   "safe-frame": "M3 3h18v18H3ZM7 7h10v10H7Z",
@@ -33,6 +32,10 @@ const paths: Record<string, string> = {
   settings: "M4 7h16M4 17h16M9 4v6M15 14v6",
   copy: "M8 4h10a2 2 0 0 1 2 2v10M4 8h10a2 2 0 0 1 2 2v10H4a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2Z",
 };
+</script>
+
+<script setup lang="ts">
+withDefaults(defineProps<{ name: string; size?: number }>(), { size: 18 });
 </script>
 
 <template>
