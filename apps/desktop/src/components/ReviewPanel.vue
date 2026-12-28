@@ -72,6 +72,9 @@ type Acceptance = {
 };
 const acceptanceKey = `openfilm:review-accept:${props.projectId}:${props.assetId}`;
 const uncertainAcceptance = shallowRef<Acceptance>();
+// Persist the receipt before sending, but only ask for recovery after a lost
+// reply. A restored receipt or a retry keeps its existing recovery controls.
+const firstSubmission = shallowRef<Acceptance>();
 try {
   const raw = localStorage.getItem(acceptanceKey);
   if (raw) {
@@ -366,9 +369,14 @@ async function accept(suggestion: ReviewSuggestion) {
       suggestionId: suggestion.id,
       receipt: { baseRevision: props.revision, requestId: crypto.randomUUID() },
     };
+    firstSubmission.value = value;
     uncertainAcceptance.value = value;
     retainAcceptance();
-    return transmitAcceptance(value, context);
+    try {
+      return await transmitAcceptance(value, context);
+    } finally {
+      firstSubmission.value = undefined;
+    }
   });
 }
 async function retryAcceptance() {
@@ -495,7 +503,7 @@ onBeforeUnmount(() => {
       </button>
     </div>
     <div
-      v-if="uncertainAcceptance"
+      v-if="uncertainAcceptance && uncertainAcceptance !== firstSubmission"
       class="editor-error"
       data-testid="review-acceptance-recovery"
       role="status"
@@ -577,9 +585,16 @@ onBeforeUnmount(() => {
               ? `review-replace-${index}`
               : undefined
           "
+          :aria-busy="firstSubmission?.suggestionId === suggestion.id"
           @click="accept(suggestion)"
         >
-          {{ t("transcript.accept") }}</button
+          {{
+            t(
+              firstSubmission?.suggestionId === suggestion.id
+                ? "transcript.saving"
+                : "transcript.accept",
+            )
+          }}</button
         ><button
           v-if="
             suggestion.status === 'pending' || suggestion.status === 'stale'

@@ -33,6 +33,7 @@ const TAXONOMY_VERSION = "common-evidence-v1";
 const MAX_ANALYSIS_ASSETS = 10_000;
 const MAX_ANALYSIS_BINDINGS = 50_000;
 const VISUAL_ALGORITHM_VERSION = "representative-frames-v1" as const;
+const VISUAL_FRAME_CLOCK = "decoded-pts-v1";
 
 export type SourceAnalysisEvidence =
   | {
@@ -85,6 +86,8 @@ interface PreparedAnalysis {
   run: AnalysisRun;
   assets: ReturnType<ProjectCatalog["getAsset"]>[];
   memberBindings: Map<string, string[]>;
+  useDecodedClock: boolean;
+  legacyRemoteId?: string;
 }
 
 interface ActiveAttempt {
@@ -200,9 +203,17 @@ export class SourceAnalysisService {
     const job = this.catalog.withProjectWrite(() => {
       // Deduplicate under the same writer lock that installs the owner.
       if (this.catalog.multiSource.getAnalysisRun(prepared.run.id)) return;
+      // Upgrading a clock must never silently dispatch a prior remote request
+      // again. Reopen the existing receipt without paying or disclosing twice.
+      if (
+        prepared.legacyRemoteId &&
+        this.catalog.multiSource.getAnalysisRun(prepared.legacyRemoteId)
+      )
+        return prepared.legacyRemoteId;
       this.catalog.multiSource.createAnalysisRun(prepared.run);
       return this.startAttempt(prepared.run, hash(input.requestId), 1);
     });
+    if (typeof job === "string") return this.getRun(job);
     if (!job) return this.getRun(prepared.run.id);
     return this.execute(prepared, job, input.signal, input.onProgress);
   }
@@ -255,9 +266,11 @@ export class SourceAnalysisService {
       run.scopeMode === "project-catalog",
       run.travelContext,
       run.visualSampling,
+      run.id,
     );
     if (
       prepared.run.id !== run.id ||
+      prepared.run.configHash !== run.configHash ||
       prepared.run.inputFingerprint !== run.inputFingerprint
     )
       fail(
@@ -509,6 +522,7 @@ export class SourceAnalysisService {
             assets,
             prepared.memberBindings,
             active.controller.signal,
+            prepared.useDecodedClock,
           )),
         );
       const assertPublication = () => {
@@ -598,6 +612,7 @@ export class SourceAnalysisService {
     confirmProjectCatalog = false,
     rawTravelContext?: TravelContextV1,
     rawVisualSampling?: VisualSamplingV1,
+    retryRunId?: string,
   ): PreparedAnalysis {
     if (projectId !== this.projectId)
       fail("request.invalid", "Analysis belongs to another project.", 409);
@@ -733,6 +748,7 @@ export class SourceAnalysisService {
         );
     }
     let visualSampling: VisualSamplingV1 | undefined;
+    let remote = false;
     if (rawVisualSampling !== undefined) {
       try {
         visualSampling = validateVisualSampling(rawVisualSampling);
@@ -758,6 +774,7 @@ export class SourceAnalysisService {
             "Explicit provider consent is required before representative-frame analysis.",
             409,
           );
+        remote = provider.execution === "remote";
       }
     }
     const snapshot = assets.map(assetSnapshot);
@@ -780,17 +797,32 @@ export class SourceAnalysisService {
         assets: snapshot,
       }),
     );
-    const configHash = hash(
-      JSON.stringify({
-        algorithm: ALGORITHM_VERSION,
-        taxonomy: TAXONOMY_VERSION,
-        travel: travelContext ?? null,
-        visualSampling: visualSampling ?? null,
-      }),
-    );
+    const config = {
+      algorithm: ALGORITHM_VERSION,
+      taxonomy: TAXONOMY_VERSION,
+      travel: travelContext ?? null,
+      visualSampling: visualSampling ?? null,
+    };
+    const idFor = (configHash: string) =>
+      `analysis:${hash(`${projectId}\0${manifestId}\0${scopeMode}\0${inputFingerprint}\0${configHash}`)}`;
+    const legacyHash = hash(JSON.stringify(config));
+    const legacyId = idFor(legacyHash);
+    // Keep sealed results immutable. An explicit retry of an older incomplete
+    // run must still use its original requested-time contract and identity.
+    const useDecodedClock =
+      visualSampling !== undefined &&
+      retryRunId !== legacyId &&
+      assets.some((asset) => asset.mediaType === "video");
+    const configHash = useDecodedClock
+      ? hash(
+          JSON.stringify({ ...config, visualFrameClock: VISUAL_FRAME_CLOCK }),
+        )
+      : legacyHash;
     return {
+      useDecodedClock,
+      ...(useDecodedClock && remote ? { legacyRemoteId: legacyId } : {}),
       run: {
-        id: `analysis:${hash(`${projectId}\0${manifestId}\0${scopeMode}\0${inputFingerprint}\0${configHash}`)}`,
+        id: useDecodedClock ? idFor(configHash) : legacyId,
         projectId,
         manifestId,
         scopeMode,
@@ -1017,6 +1049,7 @@ export class SourceAnalysisService {
     assets: ReturnType<ProjectCatalog["getAsset"]>[],
     memberBindings: Map<string, string[]>,
     signal: AbortSignal,
+    useDecodedClock: boolean,
   ): Promise<SourceAnalysisResult[]> {
     const config = run.visualSampling!;
     const provider = config.providerId
@@ -1067,17 +1100,35 @@ export class SourceAnalysisService {
           throw Object.assign(new Error("Analysis cancelled"), {
             name: "AbortError",
           });
-        const sourceTimeRange = {
-          start: asset.mediaType === "image" ? 0 : Math.max(0, time - 0.02),
-          end:
-            asset.mediaType === "image"
-              ? 0
-              : Math.min(asset.duration ?? time, time + 0.02),
-        };
-        const sampleFingerprint = representativeSampleFingerprint(
+        const frame = frames[sampleIndex];
+        const frameTime =
+          useDecodedClock && asset.mediaType === "video"
+            ? frame?.sourceTimeSeconds
+            : undefined;
+        // A measured frame is a point. For old builds without an input PTS
+        // keep the requested window rather than claiming an exact timestamp.
+        const sourceTimeRange =
+          frameTime !== undefined
+            ? { start: frameTime, end: frameTime }
+            : {
+                start:
+                  asset.mediaType === "image" ? 0 : Math.max(0, time - 0.02),
+                end:
+                  asset.mediaType === "image"
+                    ? 0
+                    : Math.min(asset.duration ?? time, time + 0.02),
+              };
+        const requestedFingerprint = representativeSampleFingerprint(
           asset.contentHash,
           time,
         );
+        // Two target times can land on the same VFR frame. Preserve both.
+        const sampleFingerprint =
+          useDecodedClock && asset.mediaType === "video"
+            ? hash(
+                `${requestedFingerprint}\0${VISUAL_FRAME_CLOCK}\0${frameTime ?? "unknown"}`,
+              )
+            : requestedFingerprint;
         const base: VisualSampleEvidenceV1 = {
           type: "visual-sample",
           algorithmVersion: VISUAL_ALGORITHM_VERSION,
@@ -1093,7 +1144,6 @@ export class SourceAnalysisService {
         };
         let evidence = base;
         if (!unavailableReason) {
-          const frame = frames[sampleIndex];
           if (!frame) {
             evidence = { ...base, reason: "sample-unavailable" };
             output.push(this.visualResult(run.id, evidence, bindingIds));

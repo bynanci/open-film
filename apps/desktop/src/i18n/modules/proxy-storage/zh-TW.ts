@@ -54,6 +54,8 @@ export default {
     jobTitle: "預覽準備",
     status: {
       queued: "等待中",
+      encoding: "轉檔中",
+      checking: "檢查預覽中",
       running: "準備中",
       cancelling: "停止中…",
       ready: "已就緒",

@@ -273,6 +273,7 @@ function clipInspector(overrides: Record<string, unknown> = {}) {
     assetId: "clip",
     blocked: false,
     sourceVersion: 1,
+    jobs: [] as Record<string, unknown>[],
     onActivity: vi.fn(),
     onReload: vi.fn(),
   });
@@ -290,8 +291,49 @@ function clipInspector(overrides: Record<string, unknown> = {}) {
     expect(button, name).toBeDefined();
     return button!;
   };
-  return { api, props, leave, find };
+  return { api, props, leave, find, root: mounted.root };
 }
+
+it("displays the matching encoder clock without turning progress into new cache reads", async () => {
+  const source = vi.fn(async () => ({
+    source: { assetId: "clip", jobId: "selected", status: "running" },
+  }));
+  const f = clipInspector({ proxySource: source });
+  const item = {
+    id: "selected",
+    type: "proxy",
+    status: "running",
+    assetId: "clip",
+    stage: "encoding",
+    progress: 0.42,
+    proxyCache: { projectId: "one" },
+  };
+  const meter = () =>
+    flatten(f.root).find((n) => n.tag === "progress")!.props.value;
+  f.props.jobs = [item];
+  await vi.advanceTimersByTimeAsync(300);
+  expect(meter()).toBe(0.42);
+  expect(text(f.root)).toContain("42%");
+  expect(text(f.root)).toContain("proxyStorage.status.encoding");
+  f.props.jobs = [{ ...item, progress: 0.99, stage: "checking" }];
+  await vi.advanceTimersByTimeAsync(250);
+  expect(meter()).toBe(0.99);
+  expect(text(f.root)).toContain("proxyStorage.status.checking");
+  expect(source).toHaveBeenCalledTimes(1);
+  for (const change of [
+    { progress: 0 },
+    { id: "old" },
+    { assetId: "other" },
+    { status: "completed", progress: 1 },
+    { proxyCache: { projectId: "two" } },
+    { proxyCache: { projectId: "one", cancelRequestedAt: "pending" } },
+  ]) {
+    f.props.jobs = [{ ...item, ...change }];
+    await vue.nextTick();
+    expect(meter()).toBeUndefined();
+    expect(text(f.root)).not.toContain("42%");
+  }
+});
 
 it("skips reads on rapid selection and aborts an outstanding lookup on departure", async () => {
   const rapid = clipInspector();

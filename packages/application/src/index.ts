@@ -2718,6 +2718,8 @@ export class OpenFilmApplication {
         {
           signal: options.signal,
           maximumOutputBytes: options.maximumOutputBytes,
+          followEncodingProgress:
+            job !== undefined && context.outputPath === undefined,
           project: projectEvidence,
           lookOverride,
           quality,

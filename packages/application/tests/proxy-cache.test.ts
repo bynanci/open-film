@@ -259,7 +259,8 @@ describe("managed proxy queue", () => {
         beginProxyWork() {},
         endProxyWork() {},
       },
-      async (_asset, _output, signal) => {
+      async (_asset, _output, signal, options) => {
+        options?.onProgress?.(0.57);
         started();
         await new Promise<void>((resolve) =>
           signal?.addEventListener("abort", () => resolve(), { once: true }),
@@ -270,6 +271,20 @@ describe("managed proxy queue", () => {
     const run = service.runPending({ projectId: f.app.project.id });
     try {
       await ready;
+      const current = f.app.catalog.getJob(job!.id)!;
+      const task = current.proxyCache!;
+      expect(service.withLiveProgress(current).progress).toBe(0.57);
+      expect(current.progress).toBe(0);
+      for (const changed of [
+        { ...task, generation: task.generation + 1 },
+        { ...task, owner: { ...task.owner, token: randomUUID() } },
+        { ...task, cancelRequestedAt: new Date().toISOString() },
+        { ...task, projectId: "other" },
+        { ...task, inputFingerprint: "0".repeat(64) },
+      ]) {
+        const stale = { ...current, proxyCache: changed };
+        expect(service.withLiveProgress(stale)).toBe(stale);
+      }
       const peer = await OpenFilmApplication.open(f.app.directory);
       try {
         const [requested] = peer.proxyCache.cancel({
@@ -291,6 +306,7 @@ describe("managed proxy queue", () => {
         peer.close();
       }
       expect((await run).cancelled).toBe(1);
+      expect(service.withLiveProgress(current)).toBe(current);
       expect(f.app.catalog.getJob(job!.id)?.status).toBe("cancelled");
     } finally {
       service.cancel({ projectId: f.app.project.id, jobIds: [job!.id] });

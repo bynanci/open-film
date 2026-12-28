@@ -1,6 +1,7 @@
 import { compileAudioMixPlan } from "./audio-plan.js";
 export { compileAudioMixPlan } from "./audio-plan.js";
 import { renderPresetSnapshots } from "./preset-integrity.js";
+import { runFilmEncode } from "./film-encode.js";
 import { getFilterGraphFileOption } from "./filter-graph-cli.js";
 import {
   compileClipOpacityFilters,
@@ -171,6 +172,8 @@ export interface RenderOptions {
   /** Application-owned bound for private delivery validation intermediates. */
   maximumOutputBytes?: number;
   onProgress?: (progress: number) => void;
+  /** Set only by the application for interactive film jobs. */
+  followEncodingProgress?: boolean;
   project?: RenderProjectEvidence;
   /** Null or omitted preserves each clip's saved film, scene and clip choices. */
   lookOverride?: FilmLook | null;
@@ -1730,18 +1733,6 @@ export class FFmpegRenderer {
           "-y",
           temporaryOutput,
         );
-      let progressBuffer = "";
-      let lastProgress = -1;
-      const publishProgress = (value: number) => {
-        const bounded = Math.min(1, Math.max(0, value));
-        if (bounded < 1 && bounded - lastProgress < 0.01) return;
-        lastProgress = bounded;
-        try {
-          options.onProgress?.(bounded);
-        } catch {
-          /* Progress observers do not own the render operation. */
-        }
-      };
       if (
         snapshot?.fontBindings &&
         sha256(canonicalRenderFontBindings(fontBindings)) !==
@@ -1758,30 +1749,13 @@ export class FFmpegRenderer {
         throw new Error(
           "Rendered fonts changed after crop approval; render a new export frame.",
         );
-      await runProcess("ffmpeg", args, {
+      await runFilmEncode(args, {
         signal: options.signal,
-        timeoutMs: 1800000,
         cwd: work,
-        onStdout: (chunk) => {
-          progressBuffer += chunk.toString("utf8");
-          const lines = progressBuffer.split(/\r?\n/u);
-          progressBuffer = lines.pop() ?? "";
-          for (const line of lines) {
-            const separator = line.indexOf("=");
-            if (separator < 0) continue;
-            const key = line.slice(0, separator);
-            const value = line.slice(separator + 1);
-            if (key === "progress" && value === "end") {
-              publishProgress(1);
-              continue;
-            }
-            if (key === "out_time_us" || key === "out_time_ms") {
-              const microseconds = Number(value);
-              if (Number.isFinite(microseconds) && microseconds >= 0)
-                publishProgress(microseconds / 1_000_000 / outputDuration);
-            }
-          }
-        },
+        duration: outputDuration,
+        followProgress:
+          options.followEncodingProgress === true && !audioOnly && !videoOnly,
+        onProgress: options.onProgress,
       });
       checkAbort(options.signal);
       if (

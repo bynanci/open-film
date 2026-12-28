@@ -27,6 +27,7 @@ import type {
   SourceInput,
 } from "@openfilm/plugin-sdk";
 import { resolveTimestamp } from "@openfilm/metadata";
+import { proxyProgress } from "./proxy-progress.js";
 import { probeColor, previewIssue, hdrToneMapFilter } from "./color.js";
 import { localMediaInputOptions } from "./input-policy.js";
 import { withVerifiedSourceFile } from "./verified-source.js";
@@ -747,6 +748,34 @@ export interface RepresentativeFrameBytes {
   mimeType: "image/jpeg";
   width: 640;
   height: 360;
+  /** Decoded input PTS relative to the media origin, when FFmpeg reports it. */
+  sourceTimeSeconds?: number;
+}
+
+// stats_enc_pre's pts/tb are already rounded to the encoder frame rate.
+// Only ptsi/tbi identify the decoded input frame. Never infer them from fps.
+const sampleClockLine = /^openfilm-pts 0 (-?\d+) (\d+)\/(\d+)\r?\n$/u;
+
+function decodedSampleTime(
+  line: string,
+  duration?: number,
+): number | undefined {
+  const match = sampleClockLine.exec(line);
+  if (!match) return;
+  const pts = Number(match[1]);
+  const numerator = Number(match[2]);
+  const denominator = Number(match[3]);
+  if (
+    ![pts, numerator, denominator, pts * numerator].every(
+      Number.isSafeInteger,
+    ) ||
+    pts < 0 ||
+    numerator <= 0 ||
+    denominator <= 0
+  )
+    return;
+  const seconds = (pts * numerator) / denominator;
+  return duration !== undefined && seconds > duration ? undefined : seconds;
 }
 
 /** Deterministic, bounded JPEG sample for review providers; never returns a URI. */
@@ -808,7 +837,25 @@ async function sampleVerifiedFrame(
   signal?: AbortSignal,
 ): Promise<RepresentativeFrameBytes> {
   const filters = await previewVideoFilters(asset, signal);
-  const args = [
+  const seek =
+    asset.mediaType === "image" || sourceTimeSeconds === 0
+      ? []
+      : ["-ss", sourceTimeSeconds.toFixed(6)];
+  const probe = asset.metadata["openfilm.ffprobe"] as
+    { format?: { format_name?: unknown } } | undefined;
+  const format = probe?.format?.format_name;
+  // For these probed SDR formats FFmpeg can seek to a prior keyframe and
+  // discard intervening frames before delivering the requested sample.
+  const seekInput =
+    seek.length > 0 &&
+    asset.mediaType === "video" &&
+    asset.hdr === false &&
+    (asset.codec === "vp9" || asset.codec === "h264") &&
+    typeof format === "string" &&
+    format.split(",").some((name) => name === "mov" || name === "matroska");
+  const inputOptions = await localMediaInputOptions(path, signal);
+  let reportClock = asset.mediaType === "video";
+  const args = (early: boolean) => [
     "-v",
     "error",
     "-nostdin",
@@ -816,12 +863,13 @@ async function sampleVerifiedFrame(
     "1",
     "-filter_threads",
     "1",
-    ...(await localMediaInputOptions(path, signal)),
+    // An input -ss otherwise subtracts the seek offset from the input PTS.
+    ...(reportClock && early ? ["-copyts", "-start_at_zero"] : []),
+    ...inputOptions,
+    ...(early ? ["-accurate_seek", ...seek] : []),
     "-i",
     path,
-    ...(asset.mediaType === "image" || sourceTimeSeconds === 0
-      ? []
-      : ["-ss", sourceTimeSeconds.toFixed(6)]),
+    ...(early ? [] : seek),
     "-frames:v",
     "1",
     "-vf",
@@ -836,27 +884,88 @@ async function sampleVerifiedFrame(
     "image2pipe",
     "-vcodec",
     "mjpeg",
+    ...(reportClock
+      ? [
+          "-stats_enc_pre",
+          "pipe:2",
+          "-stats_enc_pre_fmt",
+          "openfilm-pts {n} {ptsi} {tbi}",
+        ]
+      : []),
     "pipe:1",
   ];
-  const result = await runProcess("ffmpeg", args, {
-    signal,
-    timeoutMs: 120_000,
-    maxOutputBytes: 512 * 1024,
-  });
-  if (
-    result.stdout.length < 4 ||
-    result.stdout[0] !== 0xff ||
-    result.stdout[1] !== 0xd8 ||
-    result.stdout[2] !== 0xff
-  )
+  const deadline = performance.now() + 120_000;
+  const attempt = (early: boolean) => {
+    checkAbort(signal);
+    const timeoutMs = Math.floor(deadline - performance.now());
+    if (timeoutMs <= 0) throw new Error("ffmpeg exceeded its time limit");
+    return runProcess("ffmpeg", args(early), {
+      signal,
+      timeoutMs,
+      maxOutputBytes: 512 * 1024,
+    });
+  };
+  const decode = async (early: boolean) => {
+    try {
+      return await attempt(early);
+    } catch (error) {
+      // Older builds can still sample normally. Retry the same seek without
+      // timing flags only for a rejected option, within the original deadline.
+      if (
+        !reportClock ||
+        !(error instanceof Error) ||
+        !/^ffmpeg exited [0-9]+: Unrecognized option '(?:stats_enc_pre(?:_fmt)?|copyts|start_at_zero)'\./u.test(
+          error.message,
+        )
+      )
+        throw error;
+      reportClock = false;
+      return attempt(early);
+    }
+  };
+  const valid = (bytes: Buffer) =>
+    bytes.length >= 4 &&
+    bytes[0] === 0xff &&
+    bytes[1] === 0xd8 &&
+    bytes[2] === 0xff &&
+    bytes.at(-2) === 0xff &&
+    bytes.at(-1) === 0xd9;
+  let result: ProcessOutput | undefined;
+  if (seekInput) {
+    try {
+      const fast = await decode(true);
+      if (
+        (!fast.stderr || (reportClock && sampleClockLine.test(fast.stderr))) &&
+        valid(fast.stdout)
+      )
+        result = fast;
+    } catch (error) {
+      // Some indexes cannot be sought. Only a decoder exit is recoverable,
+      // never a cancellation, launch failure, timeout or output bound.
+      checkAbort(signal);
+      if (
+        !(error instanceof Error) ||
+        !/^ffmpeg exited [0-9]+:/u.test(error.message)
+      )
+        throw error;
+    }
+  }
+  // No frame or a seek error falls back to the original post-input trim
+  // on the same hash-verified snapshot, using only the remaining time.
+  result ??= await decode(false);
+  if (!valid(result.stdout))
     throw new Error(
       "FFmpeg did not produce a valid bounded JPEG representative frame.",
     );
+  const actualTime = reportClock
+    ? decodedSampleTime(result.stderr, asset.duration)
+    : undefined;
   return {
     bytes: new Uint8Array(result.stdout),
     mimeType: "image/jpeg",
     width: 640,
     height: 360,
+    ...(actualTime !== undefined ? { sourceTimeSeconds: actualTime } : {}),
   };
 }
 
@@ -864,7 +973,10 @@ export async function createProxy(
   asset: MediaAsset,
   output: string,
   signal?: AbortSignal,
-  options: { maximumBytes?: number } = {},
+  options: {
+    maximumBytes?: number;
+    onProgress?: (fraction: number) => void;
+  } = {},
 ): Promise<void> {
   if (
     options.maximumBytes !== undefined &&
@@ -872,6 +984,8 @@ export async function createProxy(
   )
     throw new Error("Proxy byte bound must be a positive safe integer.");
   await ensureDerivedOutput(asset, output);
+  const onStdout = proxyProgress(asset.duration, options.onProgress);
+  const progress = onStdout ? ["-progress", "pipe:1", "-nostats"] : [];
   if (asset.mediaType === "audio") {
     const issue = previewIssue(asset);
     if (issue) throw new Error(issue);
@@ -881,6 +995,7 @@ export async function createProxy(
         "-v",
         "error",
         "-nostdin",
+        ...progress,
         "-threads",
         "1",
         ...(await localMediaInputOptions(localPath(asset.uri), signal)),
@@ -903,7 +1018,7 @@ export async function createProxy(
           : ["-fs", String(options.maximumBytes)]),
         output,
       ],
-      { signal, timeoutMs: 600000 },
+      { signal, timeoutMs: 600000, onStdout },
     );
     return;
   }
@@ -918,6 +1033,7 @@ export async function createProxy(
       "-v",
       "error",
       "-nostdin",
+      ...progress,
       "-threads",
       "2",
       "-filter_threads",
@@ -954,7 +1070,7 @@ export async function createProxy(
         : ["-fs", String(options.maximumBytes)]),
       output,
     ],
-    { signal, timeoutMs: 600000 },
+    { signal, timeoutMs: 600000, onStdout },
   );
 }
 

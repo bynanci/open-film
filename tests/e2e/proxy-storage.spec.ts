@@ -347,3 +347,66 @@ test("retries a failed preview lookup without starting any jobs", async ({
   ).toBeEnabled();
   expect((await f.health()).entries[0]?.jobId).toBeUndefined();
 });
+
+test("shows encoding and verification on the matching clip without reloading the player", async ({
+  page,
+  request,
+}) => {
+  const f = await fixture(request, true);
+  await initialLocale(page, "zh-TW");
+  // The real two-second fixture normally finishes between UI polls. Freeze
+  // the job and source responses independently to exercise the overlap.
+  let stage = "encoding";
+  const job = {
+    id: "encoding-video",
+    assetId: "video",
+    type: "proxy",
+    status: "running",
+    proxyCache: { projectId: f.projectId },
+  };
+  await page.route("**/api/jobs", (route) =>
+    route.fulfill({
+      json: {
+        jobs: [{ ...job, stage, progress: stage === "encoding" ? 0.38 : 0.99 }],
+        analysisRecovery: {},
+      },
+    }),
+  );
+  await page.route("**/api/proxy-cache/source?*", (route) =>
+    route.fulfill({
+      json: {
+        source: { assetId: "video", status: "running", jobId: job.id },
+      },
+    }),
+  );
+  await page.goto("/");
+  await navigate(page, "edit", "zh-TW");
+  const panel = page.locator(".clip-preview-control");
+  const video = page.locator(".timeline-editor video").first();
+  await expect(video).toBeAttached();
+  const original = await video.elementHandle();
+  const meter = panel.getByRole("progressbar", {
+    name: uiText("zh-TW", "proxyStorage.clipHeading"),
+  });
+  const activity = page.locator(".activity-strip").getByRole("progressbar", {
+    name: uiText("zh-TW", "proxyStorage.jobTitle"),
+  });
+  await expect(meter).toHaveAttribute("value", "0.38");
+  await expect(activity).toHaveAttribute("value", "38");
+  await expect(panel.getByRole("status")).toHaveText(
+    uiText("zh-TW", "proxyStorage.status.encoding"),
+  );
+  stage = "checking";
+  await expect(meter).toHaveAttribute("value", "0.99");
+  await expect(activity).toHaveAttribute("value", "99");
+  await expect(panel.getByRole("status")).toHaveText(
+    uiText("zh-TW", "proxyStorage.status.checking"),
+  );
+  await expect(
+    panel.getByRole("button", { name: uiText("zh-TW", "proxyStorage.cancel") }),
+  ).toBeEnabled();
+  expect(await video.evaluate((node, first) => node === first, original)).toBe(
+    true,
+  );
+  expect(await hashFile(f.source)).toBe(f.originalHash);
+});

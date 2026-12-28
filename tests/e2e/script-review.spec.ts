@@ -573,6 +573,13 @@ test("acceptance freezes the beat and guards navigation until its real server ac
   try {
     await card.getByTestId("script-review-accept").click();
     await expect.poll(() => committed).toBe(true);
+    // The saved receipt protects against a lost reply. No retry is needed
+    // while this first request is still in flight.
+    expect(await page.getByTestId("script-review-pending").count()).toBe(0);
+    await expect(card.getByTestId("script-review-accept")).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
     for (const name of [
       "beat-script-narration",
       "beat-script-visual-direction",
