@@ -10,7 +10,7 @@ import {
   localPath,
   planMediaRelink,
   referenceFor,
-  sourceStatus,
+  sourceStatusBatch,
   type PortableReference,
   type RelinkCandidate,
   type RelinkMatch,
@@ -199,9 +199,7 @@ export class MediaRelinker {
     const missingByLibrary = new Set<string>();
     const batch: { asset: MediaAsset; libraryId: string }[] = [];
     const checkBatch = async () => {
-      const results = await Promise.all(
-        batch.map(({ asset }) => sourceStatus(asset)),
-      );
+      const results = await sourceStatusBatch(batch.map(({ asset }) => asset));
       for (const [index, status] of results.entries()) {
         statuses.push(status);
         if (status.status !== "available")
