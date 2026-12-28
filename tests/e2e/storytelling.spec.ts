@@ -494,6 +494,12 @@ test("rehearses saved lines privately and downloads a matching Storytelling scri
     await expect(reading("result")).toContainText("試讀用時");
     await reading("next").click();
     await expect(reading("text")).toHaveText(lines[1]!);
+    await expect(reading("units")).toHaveText(
+      uiText(locale, "storytelling.voice.units", {
+        voice: "unit-2",
+        picture: "unit-3",
+      }),
+    );
     await expect(reading("budget")).toHaveText(
       uiText(locale, "storytelling.voice.unknown"),
     );
@@ -501,6 +507,25 @@ test("rehearses saved lines privately and downloads a matching Storytelling scri
       uiText(locale, "storytelling.voice.local"),
     );
     await expect(reading("next")).toBeDisabled();
+    await expect(reading("remember")).not.toBeChecked();
+    await reading("remember").check();
+    await reading("time").click();
+    await expect(reading("remember")).toBeDisabled();
+    await reading("time").click();
+    const measured = await reading("result").innerText();
+    await expect(reading("progress")).toHaveText(
+      uiText(locale, "storytelling.voice.progress", {
+        done: 1,
+        total: 2,
+        over: 0,
+      }),
+    );
+    await reading("prev").click();
+    await expect(reading("result")).toHaveText(
+      uiText(locale, "storytelling.voice.untimed"),
+    );
+    await reading("next").click();
+    await expect(reading("result")).toHaveText(measured);
     const downloads: string[] = [];
     page.on("download", (d) => downloads.push(d.suggestedFilename()));
     async function receive(kind: "script" | "cues" | "coverage") {
@@ -595,6 +620,8 @@ test("rehearses saved lines privately and downloads a matching Storytelling scri
     await page.getByTestId("storytelling-prepare").click();
     await reading("toggle").click();
     await expect(reading("text")).toHaveText(lines[0]!);
+    await expect(reading("remember")).not.toBeChecked();
+    await expect(reading("progress")).toHaveCount(0);
     for (const action of ["recording", "cues"]) {
       if (action === "cues") {
         await page.getByTestId("storytelling-prepare").click();

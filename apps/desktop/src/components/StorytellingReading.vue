@@ -12,6 +12,7 @@ import { formatDuration } from "../i18n/format";
 
 const props = defineProps<{
   story: Story;
+  coverageUnits: ReadonlyMap<string, string>;
   composition: Composition;
   busy: boolean;
 }>();
@@ -25,21 +26,69 @@ const loading = ref(false);
 const failed = ref(false);
 const index = ref(0);
 const line = computed(() => reading.value?.rows[index.value]);
+const unitPair = computed(() => {
+  const voice = reading.value?.document.units[index.value]?.id;
+  const picture = line.value && props.coverageUnits.get(line.value.beatId);
+  return voice && picture && voice !== picture ? { voice, picture } : undefined;
+});
 const budget = computed(() => {
   const current = line.value;
   if (current?.startMs === undefined || current.endMs === undefined) return;
   return current.endMs - current.startMs;
 });
 const started = ref<number>();
-const elapsed = ref<number>();
+const currentTime = ref<number>();
+// Keyed by row in this snapshot only. A new story or cut clears every read.
+const remember = ref(false);
+const times = ref(new Map<number, number>());
+const elapsed = computed(() =>
+  started.value !== undefined
+    ? undefined
+    : remember.value
+      ? times.value.get(index.value)
+      : currentTime.value,
+);
+const overruns = computed(() => {
+  const list: number[] = [];
+  reading.value?.rows.forEach(({ startMs, endMs }, i) => {
+    const duration = times.value.get(i);
+    if (
+      duration !== undefined &&
+      startMs !== undefined &&
+      endMs !== undefined &&
+      duration > endMs - startMs
+    )
+      list.push(i);
+  });
+  return list;
+});
+const nextOverrun = computed(
+  () =>
+    overruns.value.find((i) => i > index.value) ??
+    overruns.value.find((i) => i < index.value),
+);
+function changeRetention(event: Event) {
+  if (props.busy || started.value !== undefined) return;
+  remember.value = (event.target as HTMLInputElement).checked;
+  if (!remember.value) times.value.clear();
+  else if (currentTime.value !== undefined)
+    times.value.set(index.value, currentTime.value);
+  currentTime.value = undefined;
+}
+function revisit() {
+  if (started.value !== undefined || nextOverrun.value === undefined) return;
+  move(nextOverrun.value - index.value);
+}
 let version = 0;
 
 function stop() {
   started.value = undefined;
-  elapsed.value = undefined;
+  currentTime.value = undefined;
 }
 function reset() {
   version++;
+  remember.value = false;
+  times.value.clear();
   reading.value = undefined;
   failed.value = false;
   loading.value = false;
@@ -87,10 +136,12 @@ function move(step: number) {
 function timeRead() {
   if (!line.value || props.busy) return;
   if (started.value === undefined) {
-    elapsed.value = undefined;
+    currentTime.value = undefined;
     started.value = performance.now();
   } else {
-    elapsed.value = Math.round(performance.now() - started.value);
+    const duration = Math.round(performance.now() - started.value);
+    if (remember.value) times.value.set(index.value, duration);
+    else currentTime.value = duration;
     started.value = undefined;
   }
 }
@@ -139,7 +190,10 @@ function save(kind: NarrationDownload["kind"]) {
             })
           }}
         </div>
-        <strong>{{ line.title }}</strong>
+        <p v-if="unitPair" class="meta" data-testid="reading-units">
+          {{ t("storytelling.voice.units", unitPair) }}
+        </p>
+        <strong dir="auto">{{ line.title }}</strong>
         <p class="words" dir="auto" data-testid="reading-text">
           {{ line.text }}
         </p>
@@ -193,7 +247,11 @@ function save(kind: NarrationDownload["kind"]) {
           started !== undefined
             ? t("storytelling.voice.running")
             : elapsed === undefined
-              ? t("storytelling.voice.local")
+              ? t(
+                  remember
+                    ? "storytelling.voice.untimed"
+                    : "storytelling.voice.local",
+                )
               : t("storytelling.voice.elapsed", {
                   duration: formatDuration(elapsed / 1000),
                 })
@@ -207,6 +265,38 @@ function save(kind: NarrationDownload["kind"]) {
           )
         }}</span>
       </p>
+      <div v-if="reading.rows.length > 1" class="rehearsal-history">
+        <label>
+          <input
+            type="checkbox"
+            data-testid="reading-remember"
+            :checked="remember"
+            :disabled="busy || started !== undefined"
+            @change="changeRetention"
+          />
+          {{ t("storytelling.voice.remember") }}
+        </label>
+        <div v-if="remember" class="controls">
+          <p role="status" class="meta" data-testid="reading-progress">
+            {{
+              t("storytelling.voice.progress", {
+                done: times.size,
+                total: reading.rows.length,
+                over: overruns.length,
+              })
+            }}
+          </p>
+          <button
+            v-if="nextOverrun !== undefined"
+            type="button"
+            data-testid="reading-revisit"
+            :disabled="busy || started !== undefined"
+            @click="revisit"
+          >
+            {{ t("storytelling.voice.revisit") }}
+          </button>
+        </div>
+      </div>
       <button
         type="button"
         data-testid="reading-edit"
@@ -275,6 +365,18 @@ p {
   color: var(--of-text-secondary);
   font-variant-numeric: tabular-nums;
 }
+.rehearsal-history label,
+.rehearsal-history .controls {
+  display: flex;
+  align-items: center;
+  gap: var(--of-space-2);
+  min-height: 44px;
+}
+.rehearsal-history input {
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  flex-shrink: 0;
+}
 .controls {
   display: flex;
   flex-wrap: wrap;
@@ -290,6 +392,7 @@ button {
   font: inherit;
   justify-self: start;
 }
+input:focus-visible,
 button:focus-visible {
   outline: 2px solid var(--of-focus);
   outline-offset: 3px;

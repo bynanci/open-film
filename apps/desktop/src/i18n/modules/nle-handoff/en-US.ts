@@ -31,6 +31,11 @@ export default {
       running: "Timing your read. Choose Finish read when you’re done.",
       local:
         "The stopwatch uses no microphone. Changing lines clears the result.",
+      remember: "Keep times for each line until I close rehearsal",
+      untimed: "No read time yet. The stopwatch uses no microphone.",
+      progress: "Read {done} of {total} · Over time {over}",
+      revisit: "Next line over time",
+      units: "Script {voice} matches picture list {picture}",
       elapsed: "Read time {duration}",
       over: "Over by {duration}",
       left: "Time left {duration}",
