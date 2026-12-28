@@ -107,6 +107,14 @@ mix remains a silent full-duration WAV with an empty source list; all-muted
 stems retain the manifest-only request receipt. Zero audio gain does not remove
 a picture source from PNG or MP4 rendering.
 
+When a complete MP4 frame would leave out the end of the mix, save the full
+WAV and select **Compare WAV endings**. Listen to the last 1.5 seconds (or the
+entire mix if shorter). After a half-second pause, playback repeats from the
+same sample and stops at the MP4 frame boundary. The comparison reads a small
+WAV header and at most 72,000 stereo frames on demand. Playback uses PCM
+without AAC encoding. Check the finished MP4 by ear before delivery. This
+action leaves the edit, export and manual review status unchanged.
+
 ## Shared entry points and safety
 
 - Application methods: `previewExportFrame`, `exportStill`, and

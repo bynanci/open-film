@@ -58,6 +58,10 @@ export default {
       "Export the full mix WAV below, then play its final 1.5 seconds before delivery. This timing warning still needs a listening review.",
     audioPreviewLabel: "Full mix WAV preview",
     playAudioTail: "Play final 1.5 seconds",
+    compareTail: "Compare WAV endings",
+    stopTailComparison: "Stop comparison",
+    compareTailHint:
+      "Listen to the full WAV ending, then the same passage up to the MP4 boundary, omitting {lostTailSamples} samples. This PCM comparison excludes AAC encoding. Check the finished MP4 by ear.",
     audioPreviewError:
       "The WAV audition could not be loaded or played. Retry the full-mix export or use its download.",
     audioTailReport:

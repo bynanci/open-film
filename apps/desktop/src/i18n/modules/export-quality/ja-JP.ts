@@ -59,6 +59,10 @@ export default {
       "下の全体ミックス WAV を書き出し、納品前に最後の 1.5 秒を試聴してください。この時間警告には試聴による確認が必要です。",
     audioPreviewLabel: "全体ミックス WAV のプレビュー",
     playAudioTail: "最後の 1.5 秒を再生",
+    compareTail: "WAV の末尾を比較",
+    stopTailComparison: "比較を停止",
+    compareTailHint:
+      "まず WAV の末尾まで再生し、次に同じ開始点から最後の {lostTailSamples} サンプルを除いて MP4 の終了位置まで再生します。PCM の比較には AAC エンコードが含まれません。納品前に MP4 も試聴してください。",
     audioPreviewError:
       "WAV を読み込めないか再生できませんでした。全体ミックスを再書き出すか、ダウンロードしたファイルを使ってください。",
     audioTailReport:
