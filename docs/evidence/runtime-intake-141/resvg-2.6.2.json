@@ -1,0 +1,349 @@
+{
+  "schemaVersion": 1,
+  "observedAt": "2026-12-27",
+  "status": "unreviewed-source-observations",
+  "executed": false,
+  "sourceClosureVerified": false,
+  "distributionApproved": false,
+  "limits": [
+    "Release artifacts and full compiler inputs were not reproduced.",
+    "Crate names and versions come from embedded paths. Missing paths do not exclude contributions.",
+    "Crate checksums and declared licenses are registry metadata. Crate source archives were not verified.",
+    "No runtime SPDX, license conclusion, source offer or redistribution authorization."
+  ],
+  "wrapper": {
+    "repository": "https://github.com/thx/resvg-js",
+    "gitHead": "9ca058462ac529120c8cc84ddcd6fef644cc5406",
+    "npmVersion": "2.6.2",
+    "cargoPackage": "resvg-js@1.0.0",
+    "cargoLockPresent": false,
+    "declaredLicense": "MPL-2.0",
+    "filesSha256": {
+      "Cargo.toml": "72880b4d3e64bd62caf033579a21057c97ed069002bdef67a0029b7fc6e340a9",
+      "LICENSE": "4b89d4518bd135ab4ee154a7bce722246b57a98c3d7efc1a09409898160c2bd1",
+      "package.json": "c2d57eca64dcb347e86d15d1ecd5f9eae215dcee77724f5ad6cacd242c813e19",
+      "build.rs": "c39730e8ad95ce601b4335eda5a2b70715645988eb3b22826462c144378cfe31",
+      ".cargo/config.toml": "4345d7248819f68d22c0d803c0c4addf2f7ecfdaa15ff419ca87b6c8dea3c42a",
+      ".github/workflows/CI.yaml": "d8516d981991e5428956ce1e4b0efa2f58fa2bcb402ca9d0b9481177fc41c01e",
+      "src/lib.rs": "3d76296e4c47d4aba60bdf467552132c60ad8bad3de6be3927ad44fb24b7ba8e",
+      "src/fonts.rs": "98b93db1c30a129b4d90488ae6aef444b91de0c42b74ee4a9d9a6d720e7b1cc2"
+    },
+    "npm": {
+      "@resvg/resvg-js": {
+        "archiveSha256": "5b4c67c32d593a42bca6d97320b57465cf340bee441f4cb6bf250b1086872a43",
+        "publishedAt": "2024-03-26T13:43:37.598Z"
+      },
+      "@resvg/resvg-js-darwin-arm64": {
+        "archiveSha256": "15b46d346a220a38592423a986e8c5d10b740aa5cf6cf4755585738b4538daa8",
+        "publishedAt": "2024-03-26T13:43:08.499Z"
+      },
+      "@resvg/resvg-js-darwin-x64": {
+        "archiveSha256": "92e243f9f57c6e6dcdf02899a8349a4a8fded9354434c15c5b274038c924b5ec",
+        "publishedAt": "2024-03-26T13:41:58.053Z"
+      },
+      "@resvg/resvg-js-win32-arm64-msvc": {
+        "archiveSha256": "19c62e6a0c0e5451957659ff05f699bb25c2f8931ae4a22ba6f4d8f1eb082e75",
+        "publishedAt": "2024-03-26T13:43:32.309Z"
+      },
+      "@resvg/resvg-js-win32-x64-msvc": {
+        "archiveSha256": "fe36f57bcf0654f5cac5a3af4d860a00b3a03404d107b05283bd76bbb4a0eeeb",
+        "publishedAt": "2024-03-26T13:41:53.883Z"
+      }
+    }
+  },
+  "toolchain": {
+    "date": "2023-12-11",
+    "version": "1.76.0-nightly (d86d65bbc 2023-12-10)",
+    "commit": "d86d65bbc19b928387f68427fcc3a0da498d8a19",
+    "manifest": "https://static.rust-lang.org/dist/2023-12-11/channel-rust-nightly.toml",
+    "manifestSha256": "14e086a5312b0dc8bfbe5d91957eaec3a972261937547779327451a7c82fe6cf"
+  },
+  "renderer": {
+    "repository": "https://github.com/zimond/resvg",
+    "commit": "3495d8705b302d6d266748516973606ca9657906",
+    "packages": {
+      "resvg": "0.34.1",
+      "usvg": "0.34.1",
+      "usvg-parser": "0.34.0",
+      "usvg-text-layout": "0.34.0",
+      "usvg-tree": "0.34.0"
+    },
+    "declaredLicense": "MPL-2.0",
+    "licenseSha256": "fab3dd6bdab226f1c08630b1dd917e11fcb4ec5e1e020e2c16f83a0a13863e85",
+    "standaloneLockSha256": "53421c4d0c291b43a995434ba80b397321438b699d388b02a18895c8fb01303d"
+  },
+  "woff2": {
+    "repository": "https://github.com/yisibl/woff2-rs",
+    "branch": "fix-total-compressed-size",
+    "observedTip": "531094f285d20aa3fffb92e2dc0af68b17b89579",
+    "tipCommitDate": "2025-09-24T06:28:20Z",
+    "priorAncestor": "88cce4cd07da2c3f35839068c6f73672700cfc8b",
+    "priorCommitDate": "2023-08-07T03:50:18Z",
+    "buildRevisionVerified": false
+  },
+  "registry": {
+    "versionMetadata": "https://crates.io/api/v1/crates/{name}/{version}",
+    "sparseIndex": "https://index.crates.io/{crate-index-path}",
+    "observedNameVersions": 49
+  },
+  "crates": {
+    "adler32@1.2.0": {
+      "checksum": "aae1277d39aeec15cb388266ecc24b11c80469deae6067e17a1a7aa9e5c1f234",
+      "declaredLicense": "Zlib"
+    },
+    "aho-corasick@1.1.3": {
+      "checksum": "8e60d3430d3a69478ad0993f19238d2df97c507009a52b3c10addcd7f6bcb916",
+      "declaredLicense": "Unlicense OR MIT"
+    },
+    "anstream@0.6.13": {
+      "checksum": "d96bd03f33fe50a863e394ee9718a706f988b9079b20c3784fb726e7678b62fb",
+      "declaredLicense": "MIT OR Apache-2.0"
+    },
+    "anstyle-parse@0.2.3": {
+      "checksum": "c75ac65da39e5fe5ab759307499ddad880d724eed2f6ce5b5e8a26f4f387928c",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "platforms": ["win32"]
+    },
+    "anstyle@1.0.6": {
+      "checksum": "8901269c6307e8d93993578286ac0edf7f195079ffff5ebdeea6a59ffb7e36bc",
+      "declaredLicense": "MIT OR Apache-2.0"
+    },
+    "arrayvec@0.7.4": {
+      "checksum": "96d30a06541fbafbc7f82ed10c06164cfbd2c401138f6addd8404629c4b16711",
+      "declaredLicense": "MIT OR Apache-2.0"
+    },
+    "base64@0.21.7": {
+      "checksum": "9d297deb1925b89f2ccc13d7635fa0714f12c87adce1c75356b39ca9b7178567",
+      "declaredLicense": "MIT OR Apache-2.0"
+    },
+    "bytemuck@1.15.0": {
+      "checksum": "5d6d68c57235a3a081186990eca2867354726650f42f7516ca50c28d6281fd15",
+      "declaredLicense": "Zlib OR Apache-2.0 OR MIT",
+      "yanked": true
+    },
+    "data-url@0.2.0": {
+      "checksum": "8d7439c3735f405729d52c3fbbe4de140eaf938a1fe47d227c27f8254d4302a5",
+      "declaredLicense": "MIT OR Apache-2.0"
+    },
+    "deflate@1.0.0": {
+      "checksum": "c86f7e25f518f4b81808a2cf1c50996a61f5c2eb394b2393bd87f2a4780a432f",
+      "declaredLicense": "MIT/Apache-2.0"
+    },
+    "env_filter@0.1.0": {
+      "checksum": "a009aa4810eb158359dda09d0c87378e4bbb89b5a801f016885a4707ba24f7ea",
+      "declaredLicense": "MIT OR Apache-2.0"
+    },
+    "env_logger@0.11.3": {
+      "checksum": "38b35839ba51819680ba087cd351788c9a3c476841207e0b8cee0b04722343b9",
+      "declaredLicense": "MIT OR Apache-2.0"
+    },
+    "flate2@1.0.28": {
+      "checksum": "46303f565772937ffe1d394a4fac6f411c6013172fadde9dcdb1e147a086940e",
+      "declaredLicense": "MIT OR Apache-2.0"
+    },
+    "fontdb@0.14.1": {
+      "checksum": "af8d8cbea8f21307d7e84bca254772981296f058a1d36b461bf4d83a7499fc9e",
+      "declaredLicense": "MIT"
+    },
+    "gif@0.12.0": {
+      "checksum": "80792593675e051cf94a4b111980da2ba60d4a83e43e0048c5693baab3977045",
+      "declaredLicense": "MIT/Apache-2.0"
+    },
+    "humantime@2.1.0": {
+      "checksum": "9a3a5bfb195931eeb336b2a7b4d761daec841b97f947d34394601737a7bba5e4",
+      "declaredLicense": "MIT/Apache-2.0"
+    },
+    "imagesize@0.12.0": {
+      "checksum": "029d73f573d8e8d63e6d5020011d3255b28c3ba85d6cf870a07184ed23de9284",
+      "declaredLicense": "MIT"
+    },
+    "jpeg-decoder@0.3.1": {
+      "checksum": "f5d4a7da358eff58addd2877a45865158f0d78c911d43a5784ceb7bbf52833b0",
+      "declaredLicense": "MIT OR Apache-2.0"
+    },
+    "kurbo@0.9.5": {
+      "checksum": "bd85a5776cd9500c2e2059c8c76c3b01528566b7fcbaf8098b55a33fc298849b",
+      "declaredLicense": "MIT/Apache-2.0"
+    },
+    "memchr@2.7.1": {
+      "checksum": "523dc4f511e55ab87b694dc30d0f820d60906ef06413f93d4d7a1385599cc149",
+      "declaredLicense": "Unlicense OR MIT"
+    },
+    "miniz_oxide@0.5.4": {
+      "checksum": "96590ba8f175222643a85693f33d26e9c8a015f599c216509b1a6894af675d34",
+      "declaredLicense": "MIT OR Zlib OR Apache-2.0"
+    },
+    "miniz_oxide@0.7.2": {
+      "checksum": "9d811f3e15f28568be3407c8e7fdb6514c1cda3cb30683f15b6a1a1dc4ea14a7",
+      "declaredLicense": "MIT OR Zlib OR Apache-2.0"
+    },
+    "napi-sys@2.3.0": {
+      "checksum": "2503fa6af34dc83fb74888df8b22afe933b58d37daf7d80424b1c60c68196b8b",
+      "declaredLicense": "MIT",
+      "platforms": ["win32"]
+    },
+    "napi@2.16.1": {
+      "checksum": "c4ca998356d8ff9fba7a070dae4508a2298439c98c9f3bc9c07669538b999e8f",
+      "declaredLicense": "MIT"
+    },
+    "once_cell@1.19.0": {
+      "checksum": "3fdb12b2476b595f9358c5161aa467c2438859caa136dec86c26fdd2efe17b92",
+      "declaredLicense": "MIT OR Apache-2.0"
+    },
+    "pathfinder_content@0.5.0": {
+      "checksum": "6449e0cfa07ca782719467da7cf928625ea43375c9cd0f3104817ecd8825ca69",
+      "declaredLicense": "MIT/Apache-2.0"
+    },
+    "png@0.17.5": {
+      "checksum": "dc38c0ad57efb786dd57b9864e5b18bae478c00c824dc55a38bbc9da95dde3ba",
+      "declaredLicense": "MIT OR Apache-2.0"
+    },
+    "rctree@0.5.0": {
+      "checksum": "3b42e27ef78c35d3998403c1d26f3efd9e135d3e5121b0a4845cc5cc27547f4f",
+      "declaredLicense": "MIT"
+    },
+    "regex-automata@0.4.6": {
+      "checksum": "86b83b8b9847f9bf95ef68afb0b8e6cdb80f498442f5179a29fad448fcc1eaea",
+      "declaredLicense": "MIT OR Apache-2.0"
+    },
+    "regex-syntax@0.8.2": {
+      "checksum": "c08c74e62047bb2de4ff487b251e4a92e24f48745648451635cec7d591162d9f",
+      "declaredLicense": "MIT OR Apache-2.0"
+    },
+    "regex@1.10.4": {
+      "checksum": "c117dbdfde9c8308975b6a18d71f3f385c89461f7b3fb054288ecf2a2058ba4c",
+      "declaredLicense": "MIT OR Apache-2.0"
+    },
+    "roxmltree@0.18.1": {
+      "checksum": "862340e351ce1b271a378ec53f304a5558f7db87f3769dc655a8f6ecbb68b302",
+      "declaredLicense": "MIT OR Apache-2.0"
+    },
+    "rustybuzz@0.7.0": {
+      "checksum": "162bdf42e261bee271b3957691018634488084ef577dddeb6420a9684cab2a6a",
+      "declaredLicense": "MIT"
+    },
+    "serde@1.0.197": {
+      "checksum": "3fb1c873e1b9b056a4dc4c0c198b24c3ffa059243875552b2bd0933b1aee4ce2",
+      "declaredLicense": "MIT OR Apache-2.0"
+    },
+    "serde_json@1.0.115": {
+      "checksum": "12dc5c46daa8e9fdf4f5e71b6cf9a53f2487da0e86e55808e2d35539666497dd",
+      "declaredLicense": "MIT OR Apache-2.0"
+    },
+    "simplecss@0.2.1": {
+      "checksum": "a11be7c62927d9427e9f40f3444d5499d868648e2edbc4e2116de69e7ec0e89d",
+      "declaredLicense": "MIT/Apache-2.0"
+    },
+    "slotmap@1.0.7": {
+      "checksum": "dbff4acf519f630b3a3ddcfaea6c06b42174d9a44bc70c620e9ed1649d58b82a",
+      "declaredLicense": "Zlib"
+    },
+    "smallvec@1.13.2": {
+      "checksum": "3c5e1a9a646d36c3599cd173a41282daf47c44583ad367b8e6837255952e5c67",
+      "declaredLicense": "MIT OR Apache-2.0"
+    },
+    "svgtypes@0.11.0": {
+      "checksum": "ed4b0611e7f3277f68c0fa18e385d9e2d26923691379690039548f867cef02a7",
+      "declaredLicense": "MIT/Apache-2.0"
+    },
+    "svgtypes@0.14.0": {
+      "checksum": "59d7618f12b51be8171a7cfdda1e7a93f79cbc57c4e7adf89a749cf671125241",
+      "declaredLicense": "MIT/Apache-2.0"
+    },
+    "tiny-skia-path@0.10.0": {
+      "checksum": "2f60aa35c89ac2687ace1a2556eaaea68e8c0d47408a2e3e7f5c98a489e7281c",
+      "declaredLicense": "BSD-3-Clause"
+    },
+    "tiny-skia@0.10.0": {
+      "checksum": "7db11798945fa5c3e5490c794ccca7c6de86d3afdd54b4eb324109939c6f37bc",
+      "declaredLicense": "BSD-3-Clause"
+    },
+    "tokio@1.36.0": {
+      "checksum": "61285f6515fa018fb2d1e46eb21223fff441ee8db5d0f1435e8ab4f5cdb80931",
+      "declaredLicense": "MIT"
+    },
+    "ttf-parser@0.18.1": {
+      "checksum": "0609f771ad9c6155384897e1df4d948e692667cc0588548b68eb44d052b27633",
+      "declaredLicense": "MIT OR Apache-2.0"
+    },
+    "unicode-bidi@0.3.15": {
+      "checksum": "08f95100a766bf4f8f28f90d77e0a5461bbdb219042e7679bebe79004fed8d75",
+      "declaredLicense": "MIT OR Apache-2.0"
+    },
+    "unicode-general-category@0.6.0": {
+      "checksum": "2281c8c1d221438e373249e065ca4989c4c36952c211ff21a0ee91c44a3869e7",
+      "declaredLicense": "Apache-2.0"
+    },
+    "weezl@0.1.8": {
+      "checksum": "53a85b86a771b1c87058196170769dd264f66c0782acf1ae6cc51bfd64b39082",
+      "declaredLicense": "MIT OR Apache-2.0"
+    },
+    "xmlparser@0.13.6": {
+      "checksum": "66fee0b777b0f5ac1c69bb06d361268faafa61cd4682ae064a171c16c433e9e4",
+      "declaredLicense": "MIT/Apache-2.0"
+    },
+    "xmlwriter@0.1.0": {
+      "checksum": "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9",
+      "declaredLicense": "MIT"
+    }
+  },
+  "standaloneLockComparison": {
+    "status": "conflicts-found",
+    "executed": false,
+    "distributionApproved": false,
+    "sourceClosureVerified": false,
+    "lockSha256": "53421c4d0c291b43a995434ba80b397321438b699d388b02a18895c8fb01303d",
+    "lockPackages": 59,
+    "wrapperPresent": false,
+    "missingRendererGitSources": [
+      "resvg",
+      "usvg",
+      "usvg-parser",
+      "usvg-text-layout",
+      "usvg-tree"
+    ],
+    "matchingRegistryCoordinates": 14,
+    "registryConflicts": {
+      "missingName": [
+        "adler32@1.2.0",
+        "aho-corasick@1.1.3",
+        "anstream@0.6.13",
+        "anstyle-parse@0.2.3",
+        "anstyle@1.0.6",
+        "deflate@1.0.0",
+        "env_filter@0.1.0",
+        "env_logger@0.11.3",
+        "humantime@2.1.0",
+        "memchr@2.7.1",
+        "napi-sys@2.3.0",
+        "napi@2.16.1",
+        "pathfinder_content@0.5.0",
+        "regex-automata@0.4.6",
+        "regex-syntax@0.8.2",
+        "regex@1.10.4",
+        "serde@1.0.197",
+        "serde_json@1.0.115",
+        "tokio@1.36.0"
+      ],
+      "otherVersion": [
+        "arrayvec@0.7.4",
+        "base64@0.21.7",
+        "bytemuck@1.15.0",
+        "flate2@1.0.28",
+        "jpeg-decoder@0.3.1",
+        "miniz_oxide@0.5.4",
+        "miniz_oxide@0.7.2",
+        "once_cell@1.19.0",
+        "png@0.17.5",
+        "roxmltree@0.18.1",
+        "slotmap@1.0.7",
+        "smallvec@1.13.2",
+        "svgtypes@0.14.0",
+        "unicode-bidi@0.3.15",
+        "weezl@0.1.8",
+        "xmlparser@0.13.6"
+      ],
+      "sourceOrChecksum": []
+    }
+  }
+}

@@ -27,6 +27,53 @@ The inventory contains no installer, signed-byte receipt, independent
 review, target launch, redistribution approval or runtime SPDX. These
 checks leave [#141](https://github.com/bynanci/open-film/issues/141) open.
 
+### resvg-js 2.6.2 source comparison
+
+The [source observations](https://github.com/bynanci/open-film/blob/main/docs/evidence/runtime-intake-141/resvg-2.6.2.json)
+rule out the [renderer’s standalone Cargo.lock](https://github.com/zimond/resvg/blob/3495d8705b302d6d266748516973606ca9657906/Cargo.lock)
+as the addon's build lock. The [npm wrapper](https://github.com/thx/resvg-js/tree/9ca058462ac529120c8cc84ddcd6fef644cc5406)
+has no Cargo.lock. Its Cargo.toml requires exactly `png 0.17.5`. The standalone
+lock lists 0.17.8 and lacks the wrapper package `resvg-js 1.0.0`.
+
+All four npm addons have the wrapper's registry gitHead. Their embedded Rust
+source paths identify 47 distinct crate name/version pairs on each Mac and 49
+on each Windows target. Only Windows shows `anstyle-parse 0.2.3` and
+`napi-sys 2.3.0`. Across the union of 49, the standalone lock matches 14
+registry versions and checksums. Another 16 pairs have different versions
+and 19 have no entry under that name. Each checksum was compared between
+the crates.io version API and sparse index. Both mark `bytemuck 1.15.0` as
+yanked. Registry metadata does not verify source archive contents or explain
+the reason for a yank.
+
+The [workflow](https://github.com/thx/resvg-js/blob/9ca058462ac529120c8cc84ddcd6fef644cc5406/.github/workflows/CI.yaml)
+selects Rust nightly 2023-12-11. The official manifest's compiler commit
+matches the Rust library path prefix in each addon. Each also references five
+renderer modules under checkout prefix `3495d87`. The Windows static CRT
+flags in `.cargo/config.toml` cover x64 and i686 only. The declared woff2
+patch follows a moving branch whose observed tip postdates the npm releases.
+The wrapper's woff2 import and decode call are gated by `wasm32`. Resolve the
+historical build graph before attributing any native contribution.
+
+Use Python 3.11 or newer with the four original npm archives named
+`resvg-js-{darwin-arm64,darwin-x64,win32-arm64-msvc,win32-x64-msvc}-2.6.2.tgz`
+in one directory. The offline check verifies the frozen archive and native
+member digests before reading path markers. Exit 1 reports conflicts, including
+the standalone lock above. Exit 2 indicates invalid inputs. Exit 0 means only
+that the available observations did not contradict the supplied lock.
+
+```sh
+python3 -I -B scripts/native/compare-resvg-lock.py /path/to/archives /path/to/Cargo.lock
+python3 -I -B scripts/native/test-compare-resvg-lock.py
+```
+
+A path can survive optimization or disappear from the binary. Obtain the actual
+build lock, feature graph, native/static inputs including the allocator and
+compiler runtime, build records and corresponding source for the shipped
+artifacts. The core npm MPL-2.0 text matches the wrapper LICENSE. The four
+addon archives omit a full license file. Each still needs reviewed
+`dependencyLicenses`, artifact-bound source disclosure and complete license
+receipts. This comparison cannot authorize staging or publication.
+
 ## Historical intake on 2026-11-11
 
 Status on 2026-11-11: **partial delivery; runtime distribution remains blocked**.

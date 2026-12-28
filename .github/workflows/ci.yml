@@ -236,6 +236,7 @@ jobs:
         run: |
           python scripts/native/test-extract-runtime.py
           python scripts/native/test-archive-candidate.py
+          python -I -B scripts/native/test-compare-resvg-lock.py
           python scripts/native/test-replay-security-artifact.py
       - run: pnpm build
       - run: pnpm test:native
