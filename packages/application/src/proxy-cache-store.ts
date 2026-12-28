@@ -145,12 +145,16 @@ export class ProxyCacheStore {
       "cache/proxy-manager/readers",
     ]) {
       const path = join(this.directory, part);
-      try {
-        mkdirSync(path, { mode: 0o700 });
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      let info = lstatSync(path, { throwIfNoEntry: false });
+      if (!info) {
+        try {
+          mkdirSync(path, { mode: 0o700 });
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        }
+        // A concurrent creator may have installed a link or a regular file.
+        info = lstatSync(path);
       }
-      const info = lstatSync(path);
       if (!info.isDirectory() || info.isSymbolicLink())
         throw new ApplicationError(
           "proxy.storageUnavailable",

@@ -18,6 +18,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createProxy, hashFile, runProcess } from "@openfilm/media";
 import { OpenFilmApplication } from "../src/index.js";
 import { ProxyCacheService } from "../src/proxy-cache.js";
+import { proxyDigest } from "../src/proxy-cache-store.js";
 
 const cleanup: Array<() => void | Promise<void>> = [];
 afterEach(async () => {
@@ -153,6 +154,47 @@ describe("managed proxy queue", () => {
     );
   });
 
+  it("reads each preference once per status and sees changes on the next read", async () => {
+    const app = await healthProject();
+    const projectId = app.project.id;
+    const assetId = "source";
+    app.catalog.upsertAsset({
+      id: assetId,
+      name: "Source",
+      mediaType: "video",
+      uri: pathToFileURL(join(app.directory, "source.mp4")).href,
+      duration: 3,
+      contentHash: "a".repeat(64),
+      tags: [],
+      metadata: {},
+      state: {},
+    });
+    const store = app.proxyCache.store;
+    const preferred = vi.spyOn(store, "preferred");
+    const status = () => app.proxyCache.sourceState({ projectId, assetId });
+    expect(status().status).toBe("missing");
+    expect(preferred).toHaveBeenCalledTimes(1);
+
+    // A pointer can exist before another process restores the corresponding receipt.
+    const pointer = join(
+      store.operational,
+      `preferred-${proxyDigest(assetId)}.json`,
+    );
+    await writeFile(
+      pointer,
+      JSON.stringify({
+        version: 1,
+        projectId,
+        assetId,
+        artifactId: "b".repeat(64),
+      }),
+    );
+    expect(status().status).toBe("unavailable");
+    await rm(pointer);
+    expect(status().status).toBe("missing");
+    expect(preferred).toHaveBeenCalledTimes(3);
+  });
+
   it("reads the latest proxy jobs once per visible page without exposing unrelated job details", async () => {
     const app = await healthProject();
     const projectId = app.project.id;
@@ -205,11 +247,13 @@ describe("managed proxy queue", () => {
       /page/,
     );
     const latest = vi.spyOn(app.catalog, "latestProxyJobs");
+    const preferred = vi.spyOn(app.proxyCache.store, "preferred");
     const queries = vi.spyOn(app.catalog, "listJobs");
     const scan = vi.spyOn(app.catalog, "iterateAssetSummaries");
     const first = await app.proxyCache.health({ projectId, limit: 2 });
     expect(latest).toHaveBeenCalledTimes(1);
     expect(latest).toHaveBeenCalledWith([video, "audio-a"]);
+    expect(preferred.mock.calls).toEqual([[video], ["audio-a"]]);
     expect(first.total).toBe(3);
     expect(first.queued).toBe(1);
     expect(first.entries).toMatchObject([
@@ -235,11 +279,13 @@ describe("managed proxy queue", () => {
       { assetId: video, jobId: "new", status: "cancelled" },
       { assetId: "audio-a", protected: false },
     ]);
+    preferred.mockClear();
     expect(
       (await app.proxyCache.health({ projectId, offset: 2 })).entries,
     ).toMatchObject([
       { assetId: "audio-b", jobId: "off-page", status: "queued" },
     ]);
+    expect(preferred).not.toHaveBeenCalled();
     expect(
       (await app.proxyCache.health({ projectId, offset: 3 })).entries,
     ).toEqual([]);
@@ -313,6 +359,39 @@ describe("managed proxy queue", () => {
       await run;
     }
   });
+  it.each(["import", "queue"])(
+    "only requests an adaptive encode deadline for queued work (%s)",
+    async (mode) => {
+      const f = await fixture();
+      const observed: (boolean | undefined)[] = [];
+      const service = new ProxyCacheService(
+        {
+          directory: f.app.directory,
+          project: f.app.project,
+          catalog: f.app.catalog,
+          beginProxyWork() {},
+          endProxyWork() {},
+        },
+        async (asset, output, signal, options) => {
+          observed.push(options?.followEncodingProgress);
+          await createProxy(asset, output, signal, options);
+        },
+      );
+      const asset = f.app.catalog.getAsset("synthetic-video")!;
+      if (mode === "import") {
+        await service.prepareImportedAsset(asset);
+      } else {
+        service.enqueue(f.input);
+        const result = await service.runPending({
+          projectId: f.app.project.id,
+        });
+        expect(result.completed).toBe(1);
+      }
+      expect(observed).toEqual([mode === "queue"]);
+      expect(service.readyReceipt(asset)?.output.uri).toMatch(/\.mp4$/u);
+    },
+  );
+
   it("retains a verified managed preview after project and managed-source relocation", async () => {
     const f = await fixture();
     const owned = join(f.app.directory, "sources/synthetic.mp4");

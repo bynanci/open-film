@@ -2,7 +2,10 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { runProcess } from "@openfilm/media";
 import { runFilmEncode } from "../src/film-encode.js";
-vi.mock("@openfilm/media", () => ({ runProcess: vi.fn() }));
+vi.mock("@openfilm/media", async (original) => ({
+  ...(await original<typeof import("@openfilm/media")>()),
+  runProcess: vi.fn(),
+}));
 const minute = 60_000;
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });

@@ -906,6 +906,9 @@ export class ProxyCacheService {
             signal,
             {
               maximumBytes: remaining,
+              // Synchronous import keeps its fixed wait. Only a queued
+              // preview with visible progress may use a second time budget.
+              followEncodingProgress: !this.imported.has(jobId),
               onProgress: (fraction) => {
                 if (
                   signal.aborted ||
@@ -1200,10 +1203,14 @@ export class ProxyCacheService {
   }
 
   readyReceipt(asset: MediaAsset): ProxyCacheReceipt | undefined {
-    const candidates = [
-      this.store.preferred(asset.id),
-      this.store.artifactId(asset.proxyUri),
-    ];
+    return this.findReadyReceipt(asset, this.store.preferred(asset.id));
+  }
+
+  private findReadyReceipt(
+    asset: MediaAsset,
+    preferred: string | undefined,
+  ): ProxyCacheReceipt | undefined {
+    const candidates = [preferred, this.store.artifactId(asset.proxyUri)];
     for (const id of new Set(candidates)) {
       if (!id) continue;
       const receipt = this.store.receipt(id)?.receipt;
@@ -1462,7 +1469,9 @@ export class ProxyCacheService {
     let verification: "recorded" | "checked" | "unchecked" = "unchecked";
     if (!["queued", "running"].includes(job?.status ?? "")) {
       try {
-        const ready = this.readyReceipt(asset);
+        // Use one preference snapshot for this status and its fallback.
+        const preferred = this.store.preferred(asset.id);
+        const ready = this.findReadyReceipt(asset, preferred);
         if (ready) {
           status = "ready";
           bytes = ready.output.byteLength;
@@ -1475,9 +1484,7 @@ export class ProxyCacheService {
               ? "checked"
               : "recorded";
         } else {
-          const id =
-            this.store.preferred(asset.id) ??
-            this.store.artifactId(asset.proxyUri);
+          const id = preferred ?? this.store.artifactId(asset.proxyUri);
           if (!id) status = asset.proxyUri ? "legacy" : status;
           else {
             const receipt = this.store.receipt(id)?.receipt;
