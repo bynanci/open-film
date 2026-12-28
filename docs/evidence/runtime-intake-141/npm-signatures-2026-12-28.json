@@ -1,0 +1,105 @@
+{
+  "checkedUTC": "2026-12-28T03:58:30.314Z",
+  "node": "v26.15.1",
+  "snapshotSHA256": "35bc6ed0f45ee62cae4190c2ddf3a68abea8c2bc868df6b4b0731156113d6dad",
+  "lockSHA256": "b8675070b3580e19c612232ac4d0f33f97ba38ee167e0ffba578a3ed87a904e0",
+  "archivesChecked": true,
+  "checked": 9,
+  "expired": 5,
+  "status": "expired-registry-key",
+  "runtimeExecuted": false,
+  "sourceClosureVerified": false,
+  "distributionApproved": false,
+  "results": [
+    {
+      "spec": "@resvg/resvg-js@2.6.2",
+      "archiveSha256": "5b4c67c32d593a42bca6d97320b57465cf340bee441f4cb6bf250b1086872a43",
+      "lockAndRegistryIntegrityMatch": true,
+      "signatureMatchesPinnedKey": true,
+      "keyid": "SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA",
+      "signatures": 1,
+      "expires": "2025-01-29T00:00:00.000Z",
+      "status": "expired-registry-key"
+    },
+    {
+      "spec": "@resvg/resvg-js-darwin-arm64@2.6.2",
+      "archiveSha256": "15b46d346a220a38592423a986e8c5d10b740aa5cf6cf4755585738b4538daa8",
+      "lockAndRegistryIntegrityMatch": true,
+      "signatureMatchesPinnedKey": true,
+      "keyid": "SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA",
+      "signatures": 1,
+      "expires": "2025-01-29T00:00:00.000Z",
+      "status": "expired-registry-key"
+    },
+    {
+      "spec": "@koromix/koffi-darwin-arm64@3.5.1",
+      "archiveSha256": "6ecf86348be5302bb2edc6c1defc03daffb392e7212ee0512715485ffaae2040",
+      "lockAndRegistryIntegrityMatch": true,
+      "signatureMatchesPinnedKey": true,
+      "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U",
+      "signatures": 2,
+      "expires": null,
+      "status": "registry-signature-only"
+    },
+    {
+      "spec": "@resvg/resvg-js-darwin-x64@2.6.2",
+      "archiveSha256": "92e243f9f57c6e6dcdf02899a8349a4a8fded9354434c15c5b274038c924b5ec",
+      "lockAndRegistryIntegrityMatch": true,
+      "signatureMatchesPinnedKey": true,
+      "keyid": "SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA",
+      "signatures": 1,
+      "expires": "2025-01-29T00:00:00.000Z",
+      "status": "expired-registry-key"
+    },
+    {
+      "spec": "@koromix/koffi-darwin-x64@3.5.1",
+      "archiveSha256": "4851b1affc7b298b7366e653e3af42815930f68e2da5fc66ae63ab9fdd72dabb",
+      "lockAndRegistryIntegrityMatch": true,
+      "signatureMatchesPinnedKey": true,
+      "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U",
+      "signatures": 2,
+      "expires": null,
+      "status": "registry-signature-only"
+    },
+    {
+      "spec": "@resvg/resvg-js-win32-arm64-msvc@2.6.2",
+      "archiveSha256": "19c62e6a0c0e5451957659ff05f699bb25c2f8931ae4a22ba6f4d8f1eb082e75",
+      "lockAndRegistryIntegrityMatch": true,
+      "signatureMatchesPinnedKey": true,
+      "keyid": "SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA",
+      "signatures": 1,
+      "expires": "2025-01-29T00:00:00.000Z",
+      "status": "expired-registry-key"
+    },
+    {
+      "spec": "@koromix/koffi-win32-arm64@3.5.1",
+      "archiveSha256": "4e2c097eba302cfedb5ce5cb173db1687e91ce42ea041e9b5c7ce3373922ca9b",
+      "lockAndRegistryIntegrityMatch": true,
+      "signatureMatchesPinnedKey": true,
+      "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U",
+      "signatures": 2,
+      "expires": null,
+      "status": "registry-signature-only"
+    },
+    {
+      "spec": "@resvg/resvg-js-win32-x64-msvc@2.6.2",
+      "archiveSha256": "fe36f57bcf0654f5cac5a3af4d860a00b3a03404d107b05283bd76bbb4a0eeeb",
+      "lockAndRegistryIntegrityMatch": true,
+      "signatureMatchesPinnedKey": true,
+      "keyid": "SHA256:jl3bwswu80PjjokCgh0o2w5c2U4LhQAE57gj9cz1kzA",
+      "signatures": 1,
+      "expires": "2025-01-29T00:00:00.000Z",
+      "status": "expired-registry-key"
+    },
+    {
+      "spec": "@koromix/koffi-win32-x64@3.5.1",
+      "archiveSha256": "1261fef8911fd2507733bab0d1d3e4a975beb936e5b86f116fdd55630cdd2ecb",
+      "lockAndRegistryIntegrityMatch": true,
+      "signatureMatchesPinnedKey": true,
+      "keyid": "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U",
+      "signatures": 2,
+      "expires": null,
+      "status": "registry-signature-only"
+    }
+  ]
+}
