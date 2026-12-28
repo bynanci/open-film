@@ -7,14 +7,12 @@ import {
   readFile,
   readdir,
   rm,
-  stat,
   writeFile,
 } from "node:fs/promises";
 import { appendFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { setTimeout as delay } from "node:timers/promises";
 import { ProviderRegistry } from "@openfilm/analysis";
 import { hashFile, runProcess } from "@openfilm/media";
 import type { MediaAsset } from "@openfilm/core";
@@ -461,26 +459,28 @@ print(json.dumps({"event": "result", "result": {
       `import os,pathlib,signal,time\nsignal.signal(signal.SIGTERM,signal.SIG_IGN)\npathlib.Path(${JSON.stringify(pidPath)}).write_text(str(os.getpid()))\nprint('{"event":"stage","stage":"transcribing"}',flush=True)\ntime.sleep(60)\n`,
     );
     const controller = new AbortController();
+    let ready = false;
     const running = provider(waiting).transcribe(asset, {
       signal: controller.signal,
+      onStage(stage) {
+        // The fixture emits this event after closing its PID file. File
+        // existence alone can yield an empty read and a probe of PID 0.
+        if (stage === "transcribing") ready = true;
+      },
     });
-    // Attach a rejection observer before cancellation to avoid unhandled promises.
     const rejected = expect(running).rejects.toMatchObject({
       name: "AbortError",
     });
-    for (let attempt = 0; attempt < 100; attempt++) {
-      if (
-        await stat(pidPath).then(
-          () => true,
-          () => false,
-        )
-      )
-        break;
-      await delay(20);
+    let pid: number;
+    try {
+      await expect.poll(() => ready, { timeout: 10_000 }).toBe(true);
+      pid = Number(await readFile(pidPath, "utf8"));
+      expect(Number.isSafeInteger(pid) && pid > 0).toBe(true);
+      expect(process.kill(pid, 0)).toBe(true);
+    } finally {
+      controller.abort();
+      await rejected;
     }
-    const pid = Number(await readFile(pidPath, "utf8"));
-    controller.abort();
-    await rejected;
     expect(() => process.kill(pid, 0)).toThrow();
     expect(await readdir(work)).toEqual([]);
   });

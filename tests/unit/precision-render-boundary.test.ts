@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { candidatesFromIntelligence, snapTime } from "@openfilm/analysis";
 import type { TranscriptSegment } from "@openfilm/core";
 import * as core from "@openfilm/core";
+import { formatDuration } from "../../apps/desktop/src/i18n/format";
 import * as sourceMarks from "../../apps/desktop/src/sourceMarks";
 import { waveformPath } from "../../apps/desktop/src/waveform";
 import * as monitor from "../../apps/desktop/src/monitor";
@@ -160,13 +161,43 @@ async function mountPrecision(
         formatNumber: String,
         localizeError: String,
       },
+      "../i18n/format": { formatDuration },
       "../waveform": { waveformPath },
       "../monitor": monitor,
       "../recordAudioPlayback": recordAudioPlayback,
       "../shortcut-profiles": shortcutProfiles,
     },
   );
-  const renderer = vue.createRenderer({
+  const renderer = hostRenderer();
+  const root = node("root");
+  const app = renderer.createApp(parent, {
+    projectId: "project",
+    compositionId: "film",
+    revision: "r1",
+    settings: { frameRate: 30 },
+    commit: vi.fn(async () => ({ status: "accepted", revision: "r2" })),
+    active: true,
+    busy: false,
+    asset: {
+      id: "asset",
+      uri: "fixture.mp4",
+      mediaType: "video",
+      duration: 4000,
+      state: {},
+    },
+    clip: { id: "clip", assetId: "asset", sourceIn: 0, sourceOut: 4000 },
+    clips: [{ id: "clip", label: "Synthetic recording" }],
+    submit: vi.fn(() => true),
+  });
+  app.mount(root);
+  cleanup.push(() => app.unmount());
+  await vue.nextTick();
+  await vue.nextTick();
+  return { root, wordLabels, editorLabels, api, request, locale };
+}
+
+function hostRenderer() {
+  return vue.createRenderer({
     createElement: (tag: string) => node(tag),
     createText: (text: string) => node("text", text),
     createComment: (text: string) => node("comment", text),
@@ -206,31 +237,6 @@ async function mountPrecision(
       element.parent?.children[element.parent.children.indexOf(element) + 1] ??
       null,
   });
-  const root = node("root");
-  const app = renderer.createApp(parent, {
-    projectId: "project",
-    compositionId: "film",
-    revision: "r1",
-    settings: { frameRate: 30 },
-    commit: vi.fn(async () => ({ status: "accepted", revision: "r2" })),
-    active: true,
-    busy: false,
-    asset: {
-      id: "asset",
-      uri: "fixture.mp4",
-      mediaType: "video",
-      duration: 4000,
-      state: {},
-    },
-    clip: { id: "clip", assetId: "asset", sourceIn: 0, sourceOut: 4000 },
-    clips: [{ id: "clip", label: "Synthetic recording" }],
-    submit: vi.fn(() => true),
-  });
-  app.mount(root);
-  cleanup.push(() => app.unmount());
-  await vue.nextTick();
-  await vue.nextTick();
-  return { root, wordLabels, editorLabels, api, request, locale };
 }
 
 function wordButtons(root: HostNode) {
@@ -256,6 +262,66 @@ function denseSegments() {
 }
 
 describe("Precision transcript render boundary", () => {
+  it("runs the elapsed clock only while a valid local transcription is active", async () => {
+    vi.useFakeTimers();
+    cleanup.push(() => vi.useRealTimers());
+    vi.setSystemTime(new Date("2026-10-01T00:01:00Z"));
+    vi.stubGlobal("window", { setInterval, clearInterval });
+    const job = vue.ref({
+      id: "local",
+      type: "transcribe",
+      status: "running",
+      createdAt: "2026-10-01T00:00:30Z",
+      progress: 0.4,
+    }).value;
+    const recovery = vue.ref({ jobId: "foreign", canCancel: true }).value;
+    const view = component(
+      resolve("apps/desktop/src/components/AnalysisJobProgress.vue"),
+      {
+        vue,
+        "vue-i18n": { useI18n: () => ({ t: String, te: () => true }) },
+        "../i18n": { formatNumber: String },
+        "../i18n/format": { formatDuration },
+      },
+    );
+    const root = node("root");
+    const app = hostRenderer().createApp(view, { job, recovery });
+    const time = () => flatten(root).find((item) => item.tag === "time");
+    app.mount(root);
+    try {
+      expect(time()).toBeUndefined();
+      expect(vi.getTimerCount()).toBe(0);
+      recovery.jobId = job.id;
+      await vue.nextTick();
+      expect(time()?.props.datetime).toBe("PT30S");
+      expect(vi.getTimerCount()).toBe(1);
+      vi.advanceTimersByTime(3000);
+      await vue.nextTick();
+      expect(time()?.props.datetime).toBe("PT33S");
+      expect(job.progress).toBe(0.4);
+      recovery.canCancel = false;
+      await vue.nextTick();
+      expect(time()).toBeUndefined();
+      expect(vi.getTimerCount()).toBe(0);
+      recovery.canCancel = true;
+      for (const value of ["invalid", "2026-10-02T00:00:00Z"]) {
+        job.createdAt = value;
+        await vue.nextTick();
+        expect(vi.getTimerCount()).toBe(0);
+      }
+      job.createdAt = "2026-10-01T00:00:30Z";
+      job.status = "completed";
+      await vue.nextTick();
+      expect(vi.getTimerCount()).toBe(0);
+      job.status = "running";
+      await vue.nextTick();
+      expect(vi.getTimerCount()).toBe(1);
+    } finally {
+      app.unmount();
+    }
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("moves the waveform cursor without rebuilding the editor or dense transcript", async () => {
     const segments = denseSegments();
     const { root, wordLabels, editorLabels, api, request } =
