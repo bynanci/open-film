@@ -160,6 +160,10 @@ export default {
       "transcript-segment": "音声区間",
       "clip-edge": "クリップ端",
     },
+    skipGlossaryOnce: "今回は用語集のヒントを使わない",
+    skipGlossaryHelp:
+      "録音と無関係なヒントを外すと、誤認識や待ち時間を減らせる場合があります。用語集はそのままです。",
+    jobElapsed: "経過時間 {duration}",
     jobStatus: {
       queued: "待機中",
       running: "解析中",

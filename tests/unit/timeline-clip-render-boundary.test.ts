@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as core from "@openfilm/core";
 import * as solver from "@openfilm/solver";
 import * as analysis from "@openfilm/analysis";
+import { formatDuration } from "../../apps/desktop/src/i18n/format";
 import * as sourceMarks from "../../apps/desktop/src/sourceMarks";
 import * as shortcutProfiles from "../../apps/desktop/src/shortcut-profiles";
 import * as localPresets from "../../apps/desktop/src/local-presets";
@@ -403,12 +404,6 @@ async function mountTimeline(
       locale.value === "en-XA" ? "en-US" : locale.value,
       options,
     ).format(value);
-  const formatDuration = (value: number) =>
-    `${Math.floor(value / 60)
-      .toString()
-      .padStart(2, "0")}:${Math.floor(value % 60)
-      .toString()
-      .padStart(2, "0")}`;
   const io = {
     api,
     request: sourceRequest,
@@ -454,6 +449,7 @@ async function mountTimeline(
     "../photo-depth-controls": { canCreatePhotoDepth },
     "../clipTransformInteraction": clipTransformInteraction,
     "../i18n": i18n,
+    "../i18n/format": { formatDuration },
     "../duration": { durationStatus },
     "../preferences": {
       preferences: vue.reactive({

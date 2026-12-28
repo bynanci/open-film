@@ -322,6 +322,7 @@ export interface IntelligenceProviders {
       wordTimestamps: boolean;
       cpuFallback: boolean;
       languages: string[];
+      supportsPromptHints?: boolean;
     };
   };
 }
@@ -1215,6 +1216,7 @@ export const api = {
     assetId: string,
     body: {
       operation: "transcribe" | "waveform" | "scenes";
+      useGlossary?: boolean;
       language?: "auto" | "zh" | "en" | "ja";
       execution?: "auto" | "cpu" | "gpu";
       projectId?: string;

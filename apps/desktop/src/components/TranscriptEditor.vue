@@ -33,6 +33,7 @@ import { useTranscriptEditor } from "../composables/useTranscriptEditor";
 import GlossaryPanel from "./GlossaryPanel.vue";
 import ReviewPanel from "./ReviewPanel.vue";
 import AnalysisJobActions from "./AnalysisJobActions.vue";
+import AnalysisJobProgress from "./AnalysisJobProgress.vue";
 const props = defineProps<{
   projectId: string;
   asset: MediaAsset;
@@ -142,6 +143,7 @@ const jobs = computed(() => props.jobs ?? []);
 const language = ref<"auto" | "zh" | "en" | "ja">("auto");
 const execution = ref<"auto" | "cpu" | "gpu">("auto");
 const transcribeWarning = ref(false);
+const skipGlossaryOnce = ref(false);
 const discardConfirmation = ref(false);
 const pending = ref(false);
 let polling: ReturnType<typeof setTimeout> | undefined;
@@ -773,6 +775,7 @@ async function transcription() {
     operation: "transcribe" as const,
     language: language.value,
     execution: execution.value,
+    ...(skipGlossaryOnce.value ? { useGlossary: false } : {}),
   };
   transcriptionPending.value = true;
   transcriptionMutation = (async () => {
@@ -788,6 +791,7 @@ async function transcription() {
         return true;
       }
       await api.analyzeIntelligence(props.asset.id, options);
+      skipGlossaryOnce.value = false;
       transcribeWarning.value = false;
       emit("activity");
       await updateAncillary();
@@ -1539,6 +1543,18 @@ onBeforeUnmount(() => {
                     }}
                   </option>
                 </select></label
+              ><label
+                v-if="
+                  providers?.transcription.capabilities?.supportsPromptHints
+                "
+                class="editor-presentation-check"
+                :title="t('precision.skipGlossaryHelp')"
+                ><input
+                  v-model="skipGlossaryOnce"
+                  type="checkbox"
+                  :disabled="busy || taskBusy || transcriptionPending"
+                />
+                <span>{{ t("precision.skipGlossaryOnce") }}</span></label
               ><button
                 class="editor-button primary"
                 :disabled="
@@ -1586,18 +1602,8 @@ onBeforeUnmount(() => {
               v-for="job in transcriptionJobs"
               :key="job.id"
               class="precision-job"
-              role="status"
             >
-              <span>{{ t("transcript.transcribe") }}</span><progress
-                :value="job.progress"
-                max="1"
-                :aria-label="t('transcript.transcribe')"
-              /><span>{{
-                formatNumber(job.progress ?? 0, {
-                  style: "percent",
-                  maximumFractionDigits: 0,
-                })
-              }}</span>
+              <AnalysisJobProgress :job="job" />
               <AnalysisJobActions
                 :project-id="projectId"
                 :job="job"

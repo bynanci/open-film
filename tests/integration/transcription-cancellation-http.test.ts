@@ -63,11 +63,12 @@ describe("HTTP cancellation of a non-cooperating transcription provider", () => 
         name: "Explicit held-provider fixture — not speech recognition",
         kind: "transcription",
         execution: "local",
-        dataKinds: ["audio", "metadata"],
+        dataKinds: ["audio", "metadata", "text"],
         capabilities: {
           wordTimestamps: true,
           languages: ["en"],
           cpuFallback: true,
+          supportsPromptHints: true,
         },
         async transcribe() {
           return result("Existing transcript");
@@ -85,10 +86,16 @@ describe("HTTP cancellation of a non-cooperating transcription provider", () => 
         maxDuration: 10,
       });
       app.compose(story.id);
+      app.knowledge.glossaryUpsert({
+        scope: "project",
+        source: "name",
+        replacement: "Preferred spelling",
+      });
       app.close();
       const projectBefore = structuredClone(app.project);
 
       let options: TranscriptionOptions | undefined;
+      const hints: (string[] | undefined)[] = [];
       let invoked = false;
       let providerSettled = false;
       let resolveHeld!: (value: TranscriptionResult) => void;
@@ -104,6 +111,7 @@ describe("HTTP cancellation of a non-cooperating transcription provider", () => 
         transcriptionProvider: {
           ...provider,
           async transcribe(_asset, value) {
+            hints.push(value?.promptHints);
             if (invoked) return result("Successful retry");
             invoked = true;
             options = value;
@@ -132,13 +140,33 @@ describe("HTTP cancellation of a non-cooperating transcription provider", () => 
         (await (await fetch(`${base}/jobs`)).json()).jobs;
       const intelligence = async () =>
         await (await fetch(`${base}/assets/${asset.id}/intelligence`)).json();
-      const started = await post(`/assets/${asset.id}/intelligence`, {
+      const path = `/assets/${asset.id}/intelligence`;
+      const priorJobs = await jobs();
+      for (const request of [
+        { operation: "waveform", useGlossary: false },
+        { operation: "scenes", useGlossary: true },
+        { operation: "transcribe", useGlossary: "false" },
+        { operation: "transcribe", useGlossary: 0 },
+        { operation: "transcribe", useGlossary: null },
+        { operation: "transcribe", promptHints: ["Injected"] },
+        { operation: "transcribe", useGlossary: false, promptHints: [] },
+      ]) {
+        expect(
+          (await post(path, request)).status,
+          JSON.stringify(request),
+        ).toBe(400);
+      }
+      expect(await jobs()).toEqual(priorJobs);
+      expect(hints).toEqual([]);
+      const started = await post(path, {
         operation: "transcribe",
         language: "en",
+        useGlossary: false,
       });
       expect(started.status).toBe(202);
       const { job } = (await started.json()) as { job: Job };
       await expect.poll(() => invoked).toBe(true);
+      expect(hints).toEqual([undefined]);
       expect((await post("/project/close")).status).toBe(409);
       expect((await post(`/jobs/${job.id}/cancel`)).status).toBe(200);
       await expect
@@ -159,15 +187,19 @@ describe("HTTP cancellation of a non-cooperating transcription provider", () => 
         200,
       );
       expect((await intelligence()).transcript).toEqual(before.transcript);
-      const retryResponse = await post(`/assets/${asset.id}/intelligence`, {
+      // Skipping the glossary applies only to the cancelled request. Exercise
+      // both explicit opt-in and the default when the option is omitted.
+      const retryResponse = await post(path, {
         operation: "transcribe",
         language: "en",
+        useGlossary: settlement === "resolve" ? true : undefined,
       });
       expect(retryResponse.status).toBe(202);
       const retry = ((await retryResponse.json()) as { job: Job }).job;
       await expect
         .poll(async () => (await jobs()).find((j) => j.id === retry.id)?.status)
         .toBe("completed");
+      expect(hints).toEqual([undefined, ["Preferred spelling"]]);
       const successor = (await intelligence()).transcript;
       expect(successor.segments[0].text).toBe("Successful retry");
       options?.onStage?.("transcribing");

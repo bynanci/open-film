@@ -280,6 +280,160 @@ describe("transcription only loads glossary for an active prompt-hint capability
     expect(context.app.hasActiveJobs).toBe(false);
   });
 
+  it("can skip automatic hints without reading or repairing the glossary", async () => {
+    const context = await fixture(true, "blocked-backup-repair");
+    const before = await snapshot(context.userData);
+    const job = await context.app.analyzeIntelligence(context.asset.id, {
+      operation: "transcribe",
+      useGlossary: false,
+    });
+    expect(job.status, JSON.stringify(job.errors)).toBe("completed");
+    expect(context.glossary).not.toHaveBeenCalled();
+    expect(context.transcribe).toHaveBeenCalledOnce();
+    const options = context.transcribe.mock.calls[0]![1];
+    expect(options?.promptHints).toBeUndefined();
+    expect(options).not.toHaveProperty("useGlossary");
+    expect(await snapshot(context.userData)).toEqual(before);
+    expect(context.app.hasActiveJobs).toBe(false);
+  });
+
+  it("still requires text consent for explicit hints when automatic hints are off", async () => {
+    const context = await fixture(true, undefined, true);
+    context.app.knowledge.glossaryUpsert({
+      scope: "project",
+      source: "private",
+      replacement: "Private project term",
+    });
+    const run = () =>
+      context.app.analyzeIntelligence(context.asset.id, {
+        operation: "transcribe",
+        useGlossary: false,
+        promptHints: ["Explicit terminology"],
+      });
+    expect(() =>
+      context.registry.grantConsent({
+        providerId: context.provider.id,
+        dataKinds: ["audio", "metadata"],
+        grantedAt: new Date().toISOString(),
+      }),
+    ).toThrow("text");
+    expect((await run()).status).toBe("failed");
+    expect(context.transcribe).not.toHaveBeenCalled();
+    context.registry.grantConsent({
+      providerId: context.provider.id,
+      dataKinds: ["audio", "metadata", "text"],
+      grantedAt: new Date().toISOString(),
+    });
+    expect((await run()).status).toBe("completed");
+    expect(context.glossary).not.toHaveBeenCalled();
+    expect(context.transcribe).toHaveBeenCalledOnce();
+    expect(context.transcribe.mock.calls[0]![1]?.promptHints).toEqual([
+      "Explicit terminology",
+    ]);
+    expect(context.app.hasActiveJobs).toBe(false);
+  });
+
+  it("keeps the same 50 hints when identical global terms get different IDs", async () => {
+    const prompts = [];
+    const terms = Array.from({ length: 51 }, (_, index) =>
+      String(index).padStart(2, "0"),
+    );
+    for (const ids of [terms, [...terms].reverse()]) {
+      const context = await fixture(true);
+      const entries = terms.map((term, index) => ({
+        id: `global-${ids[index]}`,
+        scope: "global",
+        source: `name-${term}`,
+        replacement: `Name ${term}`,
+        caseSensitive: true,
+        enabled: true,
+        createdAt: "2025-01-02T00:00:00.000Z",
+        updatedAt: "2025-01-02T00:00:00.000Z",
+      }));
+      await writeFile(
+        join(context.userData, "global-glossary.json"),
+        JSON.stringify({ version: 1, entries }),
+      );
+      const job = await context.app.analyzeIntelligence(context.asset.id, {
+        operation: "transcribe",
+      });
+      expect(job.status, JSON.stringify(job.errors)).toBe("completed");
+      prompts.push(context.transcribe.mock.calls[0]?.[1]?.promptHints);
+    }
+    expect(prompts[0]).toEqual(
+      terms.slice(0, 50).map((term) => `Name ${term}`),
+    );
+    expect(prompts[1]).toEqual(prompts[0]);
+  });
+
+  it("keeps source length and project priority before comparing exact spellings", async () => {
+    const { app } = await fixture(true);
+    for (const [scope, source, replacement] of [
+      ["global", "aa", "global"],
+      ["global", "cc", "shadowed"],
+      ["global", "bbb", "longest"],
+      ["project", "za", "lowercase"],
+      ["project", "Za", "uppercase"],
+      ["project", "aa", "project"],
+      ["global", "bb", "other"],
+    ] as const) {
+      app.knowledge.glossaryUpsert({ scope, source, replacement });
+    }
+    app.knowledge.glossaryUpsert({
+      scope: "project",
+      source: "cc",
+      replacement: "disabled",
+      enabled: false,
+    });
+    const before = app.knowledge.glossaryList("effective");
+    expect(app.knowledge.transcriptionPromptHints()).toEqual([
+      "longest",
+      "uppercase",
+      "project",
+      "lowercase",
+      "other",
+    ]);
+    expect(app.knowledge.glossaryList("effective")).toEqual(before);
+  });
+
+  it("uses the remaining UTF-16 budget after duplicate or oversized hints", async () => {
+    const { app } = await fixture(true);
+    const prefix = Array.from({ length: 9 }, (_, i) => String(i).repeat(200));
+    prefix.push("a".repeat(198));
+    const values = [
+      "b".repeat(201),
+      "0".repeat(200),
+      ...prefix,
+      "abc",
+      "🚂",
+      "x",
+    ];
+    for (const [i, replacement] of values.entries()) {
+      app.knowledge.glossaryUpsert({
+        scope: "project",
+        source: `term-${String(i).padStart(2, "0")}`,
+        replacement,
+      });
+    }
+    expect(app.knowledge.transcriptionPromptHints()).toEqual([...prefix, "🚂"]);
+  });
+
+  it("does not forward a next-line-only term that Python treats as blank", async () => {
+    const { app, asset, transcribe } = await fixture(true);
+    const entry = app.knowledge.glossaryUpsert({
+      scope: "project",
+      source: "line break",
+      replacement: "\u0085",
+    });
+    const job = await app.analyzeIntelligence(asset.id, {
+      operation: "transcribe",
+    });
+    expect(job.status).toBe("completed");
+    expect(transcribe).toHaveBeenCalledOnce();
+    expect(transcribe.mock.calls[0]?.[1]?.promptHints).toBeUndefined();
+    expect(app.knowledge.glossaryList("project")).toContainEqual(entry);
+  });
+
   it("preserves explicit prompt hints when a capable provider has no glossary terms", async () => {
     const context = await fixture(true);
     const job = await context.app.analyzeIntelligence(context.asset.id, {

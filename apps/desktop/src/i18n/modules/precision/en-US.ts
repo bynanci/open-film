@@ -159,6 +159,10 @@ export default {
       "transcript-segment": "speech segment",
       "clip-edge": "clip edge",
     },
+    skipGlossaryOnce: "Skip glossary hints this time",
+    skipGlossaryHelp:
+      "Unrelated hints can slow transcription or introduce errors. Skipping them leaves your glossary intact.",
+    jobElapsed: "Elapsed {duration}",
     jobStatus: {
       queued: "Queued",
       running: "Analyzing",

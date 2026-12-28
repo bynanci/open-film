@@ -12,6 +12,9 @@ it.each([
   ["line feed", "\n"],
   ["carriage return", "\r"],
   ["tab", "\t"],
+  ["next line", "\u0085"],
+  ["line separator", "\u2028"],
+  ["paragraph separator", "\u2029"],
 ])(
   "preserves reviewable glossary %s content without passing invalid Whisper hints",
   async (_name, separator) => {

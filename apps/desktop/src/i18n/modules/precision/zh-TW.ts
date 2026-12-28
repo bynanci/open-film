@@ -146,6 +146,10 @@ export default {
       "transcript-segment": "語音段落",
       "clip-edge": "片段邊界",
     },
+    skipGlossaryOnce: "這次略過詞彙表提示",
+    skipGlossaryHelp:
+      "詞彙與錄音無關時，可試著略過提示，減少辨識錯誤或等待時間。詞彙表會保留。",
+    jobElapsed: "已等候 {duration}",
     jobStatus: {
       queued: "等待中",
       running: "分析中",
