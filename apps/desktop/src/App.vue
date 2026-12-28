@@ -1061,6 +1061,14 @@ const creativeVariantComparisonModal = ref<{
   stopPreview: () => Promise<boolean>;
 } | null>(null);
 const timelineEditor = ref<InstanceType<typeof TimelineEditor> | null>(null);
+const tabNavigation: {
+  serial: number;
+  refresh?: {
+    editor: NonNullable<typeof timelineEditor.value>;
+    generation: number;
+    read: Promise<void>;
+  };
+} = { serial: 0 };
 const editorMountRequested = ref(false);
 const editorFlushReady = ref(false);
 let resolveEditorReady: ((mounted: boolean) => void) | undefined;
@@ -1068,6 +1076,7 @@ let editorReadyPromise = new Promise<boolean>(
   (resolve) => (resolveEditorReady = resolve),
 );
 function resetEditorReady() {
+  delete tabNavigation.refresh;
   resolveEditorReady?.(false);
   editorFlushReady.value = false;
   editorReadyPromise = new Promise<boolean>(
@@ -1091,9 +1100,13 @@ async function stopComparisonPreviews(): Promise<boolean> {
     (await creativeVariantComparisonModal.value?.stopPreview?.()) !== false
   );
 }
-async function setWorkspace(workspace: Tab): Promise<boolean> {
+async function setWorkspace(
+  workspace: Tab,
+  current?: () => boolean,
+): Promise<boolean> {
   if (workspace !== tab.value && !(await stopComparisonPreviews()))
     return false;
+  if (current && !current()) return false;
   if (workspace === "versions") pauseRenderedPlayer();
   tab.value = workspace;
   if (workspace === "edit") editorMountRequested.value = true;
@@ -1189,12 +1202,32 @@ async function flushEditor() {
   return saved;
 }
 async function changeTab(next: Tab) {
-  if (next === tab.value || relinkBusy.value || busy.value) return;
+  if (relinkBusy.value || busy.value) return;
+  // A second destination (including Edit itself) supersedes a queued departure.
+  const request = ++tabNavigation.serial;
+  if (next === tab.value) return;
+  const refresh = tab.value === "edit" ? tabNavigation.refresh : undefined;
+  const current = () =>
+    request === tabNavigation.serial &&
+    (!refresh ||
+      (tab.value === "edit" &&
+        editorFlushReady.value &&
+        refresh.editor === timelineEditor.value &&
+        refresh.generation === projectGeneration.value &&
+        !busy.value &&
+        !relinkBusy.value &&
+        !collectBusy.value));
+  if (refresh) {
+    await refresh.read;
+    // A failed read reports its own error in the editor. Keep the cut open.
+    if (!current() || !refresh.editor.saved) return;
+  }
   if (graphBeatSaveTask) await graphBeatSaveTask;
   if (storyScriptReview.value && !(await storyScriptReview.value.flush()))
     return;
   if (categoryDirty.value && !(await saveCategories())) return;
   if (beatDirty.value && !(await saveBeat())) return;
+  if (!current()) return;
   if (next === "edit") {
     if (
       typeof window !== "undefined" &&
@@ -1208,16 +1241,33 @@ async function changeTab(next: Tab) {
     // the await and the follow-up reload duplicates the initial GET.
     const mountedEditor = timelineEditor.value;
     editorMountRequested.value = true;
-    if (!(await setWorkspace(next))) return;
+    if (!(await setWorkspace(next, current))) return;
     if (
       typeof mountedEditor?.reload === "function" &&
       mountedEditor === timelineEditor.value &&
       !mountedEditor.hasPending
-    )
-      await mountedEditor.reload();
+    ) {
+      // Only a clean, already mounted return read can defer navigation.
+      // First mount and recovery still use the normal editor readiness gate.
+      if (!mountedEditor.saved) {
+        await mountedEditor.reload();
+        return;
+      }
+      const refresh = {
+        editor: mountedEditor,
+        generation: projectGeneration.value,
+        read: mountedEditor.reload(),
+      };
+      tabNavigation.refresh = refresh;
+      try {
+        await refresh.read;
+      } finally {
+        if (tabNavigation.refresh === refresh) delete tabNavigation.refresh;
+      }
+    }
     return;
   }
-  if (!(await flushEditor())) return;
+  if (!(await flushEditor()) || !current()) return;
   if (
     typeof window !== "undefined" &&
     window.__TAURI_INTERNALS__ &&
@@ -1225,7 +1275,7 @@ async function changeTab(next: Tab) {
   )
     nativeBenchmark.record("edit-leave", { clipCount: clipCount.value });
   if (next !== "library") importCompletion.value = null;
-  if (!(await setWorkspace(next))) return;
+  if (!(await setWorkspace(next, current))) return;
   if (next === "story" && !beatDirty.value) hydrateBeat();
   if (next === "library") await checkMediaStatus();
 }

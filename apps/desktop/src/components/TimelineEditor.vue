@@ -4079,6 +4079,7 @@ defineExpose({
   flush,
   hasPending,
   loading: computed(() => status.value === "loading"),
+  saved: computed(() => status.value === "saved"),
   reload: load,
   navigateToTime,
   navigateToRecordFrame,
