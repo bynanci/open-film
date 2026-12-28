@@ -99,13 +99,34 @@ existing `TranscriptionProvider` port. A provider advertises
 `supportsPromptHints`; unsupported providers receive no hints and do not read
 optional glossary storage for transcription. Corrupt or future-version global
 terminology therefore cannot block a provider that ignores hints. Supporting
-providers still report glossary validation/storage failures before invocation.
-The application
-uses up to 50 unique nonblank preferred terms, each at most 200 characters and
-2,000 characters total. Longer glossary replacements remain valid for suggestions
-but are omitted from this compact hint list. Replacements containing control
-characters, including valid multiline/tabbed glossary content, are also omitted
-from provider hints. Their saved text and review suggestions remain unchanged.
+providers report glossary validation or storage failures when hints are enabled.
+
+In the precision or transcript editor, select **Skip glossary hints this time**
+when the saved terms are unrelated to the recording. Unrelated hints can
+increase errors or slow recognition. The checkbox is available for providers
+that support hints and clears after the job is accepted. It leaves the glossary
+and review suggestions intact. During a locally controlled transcription the
+elapsed clock measures time since submission, including queuing. Progress
+changes only when the job reports it.
+
+The optional boolean `useGlossary` on
+`POST /api/assets/:id/intelligence` is valid only for `transcribe`. It defaults
+to true. False bypasses both project and global glossary reads for that request.
+This route accepts no raw prompt text. Explicit hints from application callers
+still follow the provider capability and consent checks.
+
+OpenFilm considers longer source terms first. For sources of equal length,
+project terms come before global terms. Within each group, the exact source
+spelling in UTF-16 order breaks ties. Recreating a glossary with different
+entry IDs or changing the interface language leaves the same prompt order.
+This ordering applies only to transcription hints.
+
+OpenFilm includes up to 50 unique nonblank preferred terms, each at most 200
+UTF-16 units and 2,000 units total. A term that does not fit leaves room for
+shorter terms later in the list. Longer replacements remain valid for suggestions
+but are omitted from this compact hint list. OpenFilm skips hints containing
+control characters, tabs or Unicode line and paragraph breaks. Their saved
+text and review suggestions remain unchanged.
 
 Whisper adapts these hints to its initial prompt. Hints are assistance, not a
 recognition guarantee or post-processing replacement. Original recognition remains

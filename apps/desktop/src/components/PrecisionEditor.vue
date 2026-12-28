@@ -58,6 +58,7 @@ import {
 import type { CommitTransactionResult } from "../composables/useTimelineEditor";
 import TimecodeField from "./TimecodeField.vue";
 import AnalysisJobActions from "./AnalysisJobActions.vue";
+import AnalysisJobProgress from "./AnalysisJobProgress.vue";
 import PrecisionHover from "./PrecisionHover.vue";
 import PrecisionTranscript from "./PrecisionTranscript.vue";
 import SilenceReviewPanel from "./SilenceReviewPanel.vue";
@@ -195,6 +196,7 @@ const transcriptionReady = computed(
     languageOptions.value.some((choice) => choice.value === language.value),
 );
 const execution = ref("auto");
+const skipGlossaryOnce = ref(false);
 const panel = ref<"transcript" | "analysis" | "markers" | "silence">(
   "transcript",
 );
@@ -565,11 +567,16 @@ async function analyze(operation: "transcribe" | "waveform" | "scenes") {
       body: JSON.stringify({
         operation,
         ...(operation === "transcribe"
-          ? { language: language.value, execution: execution.value }
+          ? {
+              language: language.value,
+              execution: execution.value,
+              ...(skipGlossaryOnce.value ? { useGlossary: false } : {}),
+            }
           : {}),
       }),
     });
     if (!current(stamp)) return;
+    if (operation === "transcribe") skipGlossaryOnce.value = false;
     jobs.value = [
       ...jobs.value.filter(
         (job) => job.status === "queued" || job.status === "running",
@@ -661,14 +668,6 @@ async function removeMarker(marker: TimelineMarker) {
     pendingMutations.value--;
     if (current(stamp)) pending.value = false;
   }
-}
-function jobLabel(job: Job) {
-  if (job.status !== "queued" && job.status !== "running")
-    return t(`precision.jobStatus.${job.status}`);
-  const stage = job.stage;
-  return stage && te(`precision.jobStage.${stage}`)
-    ? t(`precision.jobStage.${stage}`)
-    : t(`precision.jobStatus.${job.status}`);
 }
 function seek(value: number, pause = true) {
   if (!Number.isFinite(value) || !playable.value) return;
@@ -1367,6 +1366,7 @@ watch(
       resetRange();
       jobs.value = [];
       providers.value = null;
+      skipGlossaryOnce.value = false;
       error.value = null;
       playbackError.value = false;
       pageOffset.value = 0;
@@ -1695,6 +1695,16 @@ defineExpose({
                 <option value="cpu">{{ t("precision.executionCpu") }}</option>
                 <option value="gpu">{{ t("precision.executionGpu") }}</option>
               </select></label
+            ><label
+              v-if="providers?.transcription.capabilities?.supportsPromptHints"
+              class="editor-presentation-check"
+              :title="t('precision.skipGlossaryHelp')"
+              ><input
+                v-model="skipGlossaryOnce"
+                type="checkbox"
+                :disabled="analysisBusy || busy"
+              />
+              <span>{{ t("precision.skipGlossaryOnce") }}</span></label
             ><button
               class="editor-button primary"
               :disabled="
@@ -1853,18 +1863,11 @@ defineExpose({
             :key="job.id"
             class="precision-job"
             :data-job-id="job.id"
-            role="status"
           >
-            <span>{{ jobLabel(job) }}</span><progress
-              :value="job.progress"
-              max="1"
-              :aria-label="jobLabel(job)"
-            /><span v-if="job.progress !== undefined">{{
-              formatNumber(job.progress, {
-                style: "percent",
-                maximumFractionDigits: 0,
-              })
-            }}</span>
+            <AnalysisJobProgress
+              :job="job"
+              :recovery="analysisRecovery?.[job.id]"
+            />
             <AnalysisJobActions
               :project-id="projectId"
               :job="job"

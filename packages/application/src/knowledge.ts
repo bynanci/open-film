@@ -181,6 +181,37 @@ export class KnowledgeService {
       ...this.catalog.knowledge.glossaryList(),
     ]);
   }
+
+  transcriptionPromptHints(): string[] {
+    // Keep matching and review order intact. For bounded prompts, a random
+    // entry ID must not decide which equal-length terms reach the provider.
+    const ranked = this.glossaryList("effective").toSorted((a, b) => {
+      if (a.source.length !== b.source.length)
+        return b.source.length - a.source.length;
+      if (a.scope !== b.scope) return a.scope === "project" ? -1 : 1;
+      // Exact UTF-16 order is independent of the host locale.
+      return a.source < b.source ? -1 : a.source > b.source ? 1 : 0;
+    });
+    const terms = new Set<string>();
+    let remaining = 2000;
+    for (const { replacement: term } of ranked) {
+      if (terms.size === 50 || remaining === 0) break;
+      if (
+        term.length > 200 ||
+        term.length > remaining ||
+        terms.has(term) ||
+        !term.trim() ||
+        // Keep control characters and line breaks out of single-line hints.
+        // Python treats U+0085 as whitespace even though JS trim() does not.
+        /[\p{Cc}\p{Zl}\p{Zp}]/u.test(term)
+      )
+        continue;
+      terms.add(term);
+      remaining -= term.length;
+    }
+    return [...terms];
+  }
+
   glossaryUpsert(input: GlossaryInput): GlossaryEntry {
     if (
       !input ||

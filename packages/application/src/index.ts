@@ -1505,32 +1505,12 @@ export class OpenFilmApplication {
       );
     this.activeJobs++;
     try {
-      const promptHints: string[] = [];
-      let hintLength = 0;
-      if (
+      const promptHints =
         options.operation === "transcribe" &&
+        options.useGlossary !== false &&
         this.intelligence.supportsTranscriptionPromptHints
-      ) {
-        for (const entry of this.knowledge.glossaryList("effective")) {
-          const term = entry.replacement;
-          if (
-            !term.trim() ||
-            term.length > 200 ||
-            promptHints.includes(term) ||
-            // Multiline glossary text stays valid content. Compact provider
-            // hints must not turn that text into an invalid transcription request.
-            [...term].some(
-              (character) =>
-                character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127,
-            )
-          )
-            continue;
-          if (promptHints.length >= 50 || hintLength + term.length > 2000)
-            continue;
-          promptHints.push(term);
-          hintLength += term.length;
-        }
-      }
+          ? this.knowledge.transcriptionPromptHints()
+          : undefined;
       return await this.intelligence.run(assetId, {
         ...options,
         ...(promptHints?.length ? { promptHints } : {}),

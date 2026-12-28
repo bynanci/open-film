@@ -167,6 +167,11 @@ for (const locale of ["en-US", "zh-TW", "ja-JP"] as const) {
       await app.importFiles([source]);
       asset = app.catalog.listAssets()[0]!;
       expect(asset).toBeDefined();
+      app.knowledge.glossaryUpsert({
+        scope: "project",
+        source: "Open film",
+        replacement: "OpenFilm",
+      });
       app.catalog.intelligence.replaceTranscript({
         id: randomUUID(),
         assetId: asset.id,
@@ -230,6 +235,7 @@ for (const locale of ["en-US", "zh-TW", "ja-JP"] as const) {
         wordTimestamps: true,
         languages: ["en"],
         cpuFallback: true,
+        supportsPromptHints: true,
       },
       async transcribe(_asset, options) {
         expect(options).toBeDefined();
@@ -317,12 +323,34 @@ for (const locale of ["en-US", "zh-TW", "ja-JP"] as const) {
           (item) => item.id === id,
         );
       }
+      const skipHints = page.getByRole("checkbox", {
+        name: uiText(locale, "precision.skipGlossaryOnce"),
+        exact: true,
+      });
+      await expect(skipHints).not.toBeChecked();
+      await skipHints.check();
       const cancelledId = await start();
       await expect.poll(() => calls.length).toBe(1);
       expect(heldSettled).toBe(false);
+      expect(calls[0]?.promptHints).toBeUndefined();
+      await expect(skipHints).not.toBeChecked();
       const cancelledRow = page.locator(
         `.precision-job[data-job-id="${cancelledId}"]`,
       );
+      const progress = cancelledRow.getByRole("progressbar", {
+        name: uiText(locale, "precision.jobStage.transcribing"),
+        exact: true,
+      });
+      const elapsed = cancelledRow.locator("time");
+      await expect(progress).toBeVisible();
+      await expect(elapsed).toBeVisible();
+      const initialTime = await elapsed.getAttribute("datetime");
+      const reported = await progress.getAttribute("value");
+      await expect(elapsed).toHaveAttribute("datetime", /^PT[1-9]\d*S$/);
+      await expect(elapsed).not.toHaveAttribute("datetime", initialTime!);
+      await expect(progress).toHaveAttribute("value", reported!);
+      await expect(elapsed).toHaveAttribute("aria-live", "off");
+      expect(heldSettled).toBe(false);
       await expect(transcribe).toBeDisabled();
       const cancelResponse = page.waitForResponse(
         (response) =>
@@ -343,6 +371,7 @@ for (const locale of ["en-US", "zh-TW", "ja-JP"] as const) {
       await expect(cancelledRow).toContainText(
         uiText(locale, "precision.jobStatus.cancelled"),
       );
+      await expect(elapsed).toHaveCount(0);
       await expect(transcribe).toBeEnabled();
       expect(firstOptions?.signal?.aborted).toBe(true);
       expect(heldSettled).toBe(false);
@@ -363,6 +392,7 @@ for (const locale of ["en-US", "zh-TW", "ja-JP"] as const) {
         .poll(async () => (await job(successorId))?.status)
         .toBe("completed");
       expect(calls).toHaveLength(2);
+      expect(calls[1]?.promptHints).toEqual(["OpenFilm"]);
       expect(heldSettled).toBe(false);
       const successor = await get<{ transcript: TranscriptDocument }>(
         request,

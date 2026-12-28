@@ -4410,10 +4410,17 @@ export async function startServer(options: ServerOptions = {}) {
           if (
             Object.keys(data).some(
               (key) =>
-                !["operation", "language", "execution", "projectId"].includes(
-                  key,
-                ),
-            )
+                ![
+                  "operation",
+                  "language",
+                  "execution",
+                  "projectId",
+                  "useGlossary",
+                ].includes(key),
+            ) ||
+            (data.useGlossary !== undefined &&
+              (operation !== "transcribe" ||
+                typeof data.useGlossary !== "boolean"))
           )
             throw new HttpError(400, "Unsupported media analysis setting.");
           if (
@@ -4455,6 +4462,7 @@ export async function startServer(options: ServerOptions = {}) {
           active.set(job.id, controller);
           const task = application.analyzeIntelligence(assetId, {
             operation,
+            ...(data.useGlossary === false ? { useGlossary: false } : {}),
             reservation: job,
             signal: controller.signal,
             language: data.language as "auto" | "zh" | "en" | "ja" | undefined,

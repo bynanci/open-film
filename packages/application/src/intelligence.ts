@@ -34,6 +34,9 @@ import {
 } from "@openfilm/media";
 
 export interface IntelligenceOptions extends TranscriptionOptions {
+  /** Set to false to skip automatic glossary lookup for this transcription.
+   * Explicit provider hints still require the usual capability and consent. */
+  useGlossary?: boolean;
   operation: "transcribe" | "waveform" | "scenes";
   jobId?: string;
   /** Only a locally owned, exact queued reservation can be consumed. */
