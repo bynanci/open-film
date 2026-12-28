@@ -2,7 +2,8 @@
 // Modified by OpenFilm contributors on 2026-10-18. Preexisting portions retain
 // Apache-2.0 grants; current OpenFilm first-party code is Apache-2.0. See LICENSE/NOTICE.
 
-import { computed, onUnmounted, ref, useId, watch } from "vue";
+import { computed, onBeforeUnmount, ref, shallowRef, useId, watch } from "vue";
+import { compareExportAudioTail } from "../exportAudioTail";
 import {
   createExportProfile,
   frameAlignedAudioTail as calculateFrameAlignedAudioTail,
@@ -159,6 +160,21 @@ const audioTailReview = computed(() =>
 );
 const audioTailPlayer = ref<HTMLAudioElement | null>(null);
 const pendingTailPlayback = ref(false);
+const comparison = shallowRef<AbortController>();
+const comparisonTail = computed(() => {
+  const tail = audioTailReview.value;
+  const file = audioResult.value?.files[0];
+  return tail &&
+    tail.frameAlignedSampleCount > 0 &&
+    file?.role === "mix" &&
+    file.sampleRate === 48000 &&
+    file.channels === 2 &&
+    file.sampleCount === tail.fullMixSampleCount
+    ? tail
+    : null;
+});
+watch([goal, audioResult], stopAudioPreview);
+
 function displaySeconds(value: number) {
   return new Intl.NumberFormat(locale.value, {
     maximumFractionDigits: 3,
@@ -278,6 +294,7 @@ async function runProfileAction<T>(
   publish: (result: T) => void,
 ) {
   if (isProfileBusy.value) return;
+  stopComparison();
   const controller = new AbortController();
   const generation = ++operationGeneration;
   activeController = controller;
@@ -423,13 +440,49 @@ function audioDownloadName(file: AudioProfileExport["files"][number]) {
 function seekAndPlayAudioTail(player: HTMLAudioElement) {
   if (!Number.isFinite(player.duration) || player.duration <= 0) return false;
   player.currentTime = Math.max(0, player.duration - 1.5);
-  void player.play().catch(() => {
-    profileError.value = t("exportProfiles.audioPreviewError");
+  void player.play().catch((error) => {
+    if (
+      error?.name !== "AbortError" &&
+      player === audioTailPlayer.value &&
+      !comparison.value
+    )
+      profileError.value = t("exportProfiles.audioPreviewError");
   });
   return true;
 }
 
+function stopComparison() {
+  comparison.value?.abort();
+  comparison.value = undefined;
+}
+
+async function toggleComparison() {
+  if (comparison.value) return stopComparison();
+  const tail = comparisonTail.value;
+  const file = audioResult.value?.files[0];
+  const player = audioTailPlayer.value;
+  if (!player || !file || !tail || isProfileBusy.value) return;
+  stopAudioPreview();
+  const controller = new AbortController();
+  comparison.value = controller;
+  profileError.value = "";
+  try {
+    await compareExportAudioTail(
+      exportAudioPreviewUrl(file.filename),
+      tail,
+      controller.signal,
+      player.muted ? 0 : player.volume,
+    );
+  } catch {
+    if (!controller.signal.aborted)
+      profileError.value = t("exportProfiles.audioPreviewError");
+  } finally {
+    if (comparison.value === controller) comparison.value = undefined;
+  }
+}
+
 function playAudioTail() {
+  stopComparison();
   const player = audioTailPlayer.value;
   if (!player) return;
   if (seekAndPlayAudioTail(player)) return;
@@ -444,6 +497,7 @@ function playPendingAudioTail() {
 }
 
 function stopAudioPreview() {
+  stopComparison();
   pendingTailPlayback.value = false;
   if (!audioTailPlayer.value) return;
   audioTailPlayer.value.pause();
@@ -466,7 +520,7 @@ function exportWarningLabel(warning: string) {
   return warning;
 }
 
-onUnmounted(() => {
+onBeforeUnmount(() => {
   operationGeneration++;
   activeController?.abort();
   stopAudioPreview();
@@ -969,6 +1023,8 @@ onUnmounted(() => {
               data-testid="export-audio-preview"
               :aria-label="t('exportProfiles.audioPreviewLabel')"
               @loadedmetadata="playPendingAudioTail"
+              @play="stopComparison"
+              @volumechange="stopComparison"
               @error="profileError = t('exportProfiles.audioPreviewError')"
             />
             <button
@@ -980,6 +1036,31 @@ onUnmounted(() => {
               <Icon name="play" :size="18" />
               {{ t("exportProfiles.playAudioTail") }}
             </button>
+            <template v-if="comparisonTail">
+              <p :id="`${profileId}-compare-tail`">
+                {{
+                  t("exportProfiles.compareTailHint", {
+                    lostTailSamples: comparisonTail.lostTailSamples,
+                  })
+                }}
+              </p>
+              <button
+                type="button"
+                class="secondary"
+                data-testid="export-audio-tail-compare"
+                :aria-describedby="`${profileId}-compare-tail`"
+                :disabled="isProfileBusy && !comparison"
+                @click="toggleComparison"
+              >
+                {{
+                  t(
+                    comparison
+                      ? "exportProfiles.stopTailComparison"
+                      : "exportProfiles.compareTail",
+                  )
+                }}
+              </button>
+            </template>
           </template>
         </div>
       </section>

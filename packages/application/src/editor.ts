@@ -1156,17 +1156,19 @@ export class TimelineEditor {
         `Timeline story not found: ${composition.storyId}`,
         404,
       );
-    const assets = this.documentAssets({ composition, story });
-    const revision = revisionFor({ composition, story }, assets);
+    const source = { composition, story };
+    const assets = this.documentAssets(source);
+    const revision = revisionFor(source, assets);
     const history = this.histories.get(compositionId);
-    return structuredClone({
-      composition,
-      story,
+    // The catalog decodes a fresh asset tree for each read. Only the project
+    // document still shares references with the live editing session.
+    return {
+      ...document(source),
       assets,
       revision,
       canUndo: history?.revision === revision && history.undo.length > 0,
       canRedo: history?.revision === revision && history.redo.length > 0,
-    });
+    };
   }
 
   private documentAssets({ composition, story }: EditorDocument): MediaAsset[] {

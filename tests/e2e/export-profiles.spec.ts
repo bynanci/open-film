@@ -178,6 +178,22 @@ test("warns about the frame-aligned MP4 tail and lets the full-mix WAV ending be
   expect(
     await player.evaluate((audio) => (audio as HTMLAudioElement).paused),
   ).toBe(false);
+
+  const compare = page.getByTestId("export-audio-tail-compare");
+  const tailRead = page.waitForResponse(
+    (response) =>
+      response.url().includes("inline=audio") &&
+      response.request().resourceType() === "fetch" &&
+      response.headers()["content-length"] === String(72_000 * 6),
+  );
+  await compare.click();
+  expect((await tailRead).status()).toBe(206);
+  await expect(compare).toHaveText("Stop comparison");
+  await expect(player).toHaveJSProperty("paused", true);
+  await expect(compare).toHaveText("Compare WAV endings", { timeout: 10_000 });
+  await expect(page.locator(".export-report-audio-tail")).toContainText(
+    "Manual listening is required",
+  );
 });
 
 test("Export previews a Traditional Chinese reviewed crop and writes PNG/MP4 without saving new geometry", async ({

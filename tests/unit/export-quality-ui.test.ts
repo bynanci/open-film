@@ -144,6 +144,7 @@ async function fixture(
   locale: keyof typeof catalogs = "en-US",
   api: Record<string, unknown> = {},
   initialSettings: Partial<ProjectSettings> = {},
+  compareExportAudioTail = vi.fn(),
 ) {
   const messages = flattenMessages(catalogs[locale]);
   const t = (key: string, params: Record<string, string | number> = {}) =>
@@ -156,6 +157,7 @@ async function fixture(
     {
       "vue-i18n": { useI18n: () => ({ t, locale: vue.ref(locale) }) },
       "@openfilm/core": { createExportProfile, frameAlignedAudioTail },
+      "../exportAudioTail": { compareExportAudioTail },
       "@openfilm/exporters": { resolveCompatibility },
       "../i18n/format": {
         formatDuration: (value: number) => {
@@ -262,6 +264,7 @@ describe("MP4 output quality controls", () => {
     expect(text(node("export-audio-tail-warning")!)).toContain("960 samples");
     expect(text(node("export-audio-tail-warning")!)).toContain("20 ms");
     expect(node("export-audio-tail-preview")).toBeUndefined();
+    expect(node("export-audio-tail-compare")).toBeUndefined();
   });
 
   it("seeks the exported full mix to its ending and stops it when the project changes", async () => {
@@ -302,6 +305,81 @@ describe("MP4 output quality controls", () => {
     expect(node("export-audio-preview")).toBeUndefined();
     expect(player.paused).toBe(true);
   });
+
+  it.each(["en-US", "zh-TW", "ja-JP"] as const)(
+    "keeps the WAV comparison and player mutually exclusive and cancels a stale request (%s)",
+    async (locale) => {
+      const compare = vi.fn(
+        (_url: string, _tail: unknown, signal: AbortSignal) =>
+          new Promise<void>((resolve) =>
+            signal.addEventListener("abort", () => resolve(), { once: true }),
+          ),
+      );
+      const panel = await fixture(
+        locale,
+        {
+          exportProfileAudio: async (input: {
+            profile: { format: string };
+          }) => ({
+            requestId: "reviewed-audio",
+            profile: input.profile,
+            warnings: [],
+            files: [
+              {
+                role: "mix",
+                filename: "mix.wav",
+                sampleRate: 48000,
+                channels: 2,
+                sampleCount: 96960,
+                duration: 2.02,
+              },
+            ],
+          }),
+        },
+        { frameRate: 12 },
+        compare,
+      );
+      const node = (id: string) =>
+        panel
+          .nodes()
+          .find((item) => item.props["data-testid"] === `export-audio-${id}`);
+      const click = (id: string) =>
+        (node(id)!.props.onClick as () => Promise<void>)();
+      panel.props.composition.duration = 2.02;
+      await vue.nextTick();
+      await click("mix");
+      await vue.nextTick();
+      const player = node("preview")!;
+      player.duration = 2.02;
+      await player.play();
+      expect(text(panel.root)).toContain("PCM");
+      expect(text(panel.root)).toContain("AAC");
+      expect(compare).not.toHaveBeenCalled();
+      const first = click("tail-compare");
+      expect(player.paused).toBe(true);
+      expect(compare.mock.calls[0]![0]).toBe("/export/audio/mix.wav");
+      expect(compare.mock.calls[0]![1]).toMatchObject({
+        fullMixSampleCount: 96960,
+        frameAlignedSampleCount: 96000,
+      });
+      (player.props.onPlay as () => void)();
+      expect(compare.mock.calls[0]![2].aborted).toBe(true);
+      const second = click("tail-compare");
+      await first;
+      await click("tail-compare");
+      expect(compare.mock.calls[1]![2].aborted).toBe(true);
+      await second;
+      const third = click("tail-compare");
+      panel.props.composition.duration = 2;
+      await vue.nextTick();
+      expect(compare.mock.calls[2]![2].aborted).toBe(true);
+      expect(node("tail-compare")).toBeUndefined();
+      await third;
+      await click("mix");
+      await vue.nextTick();
+      expect(node("tail-compare")).toBeUndefined();
+    },
+  );
 
   it.each([
     { saved: 120, delivery: 60 },

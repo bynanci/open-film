@@ -1310,7 +1310,8 @@ export class ProjectCatalog {
 
   /** Resolve all editing dependencies in one snapshot. Explicit pools also
    * need locked sources and audio. Missing references stay absent so the
-   * editor can report them in its canonical document order. */
+   * editor can report them in its canonical document order. The caller owns
+   * every returned asset, including nested fields, independently of other reads. */
   getEditorAssets(
     ids: ReadonlySet<string>,
     implicitPool: boolean,

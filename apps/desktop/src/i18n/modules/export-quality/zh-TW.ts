@@ -55,6 +55,10 @@ export default {
       "先在下方輸出完整混音 WAV，再試聽最後 1.5 秒後交付。這項時間警示仍需人工聆聽確認。",
     audioPreviewLabel: "完整混音 WAV 預聽",
     playAudioTail: "播放最後 1.5 秒",
+    compareTail: "對照 WAV 結尾",
+    stopTailComparison: "停止對照",
+    compareTailHint:
+      "先聽完整 WAV 結尾，再從同一起點播到 MP4 截止處，省略最後 {lostTailSamples} 個樣本。這是 PCM 對照，未經 AAC 編碼。交付前仍須親耳確認 MP4 成品。",
     audioPreviewError:
       "無法載入或播放 WAV 預聽。請重試完整混音輸出，或使用下載檔案播放。",
     audioTailReport:
