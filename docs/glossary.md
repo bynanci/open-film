@@ -106,8 +106,9 @@ when the saved terms are unrelated to the recording. Unrelated hints can
 increase errors or slow recognition. The checkbox is available for providers
 that support hints and clears after the job is accepted. It leaves the glossary
 and review suggestions intact. During a locally controlled transcription the
-elapsed clock measures time since submission, including queuing. Progress
-changes only when the job reports it.
+activity strip shows the stage and time since submission, including queuing.
+Progress changes only when the job reports it. The clock sits beside Cancel
+so it stays visible when the editor panel scrolls.
 
 The optional boolean `useGlossary` on
 `POST /api/assets/:id/intelligence` is valid only for `transcribe`. It defaults

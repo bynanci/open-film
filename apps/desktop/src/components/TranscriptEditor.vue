@@ -1603,10 +1603,7 @@ onBeforeUnmount(() => {
               :key="job.id"
               class="precision-job"
             >
-              <AnalysisJobProgress
-                :job="job"
-                :recovery="analysisRecovery?.[job.id]"
-              />
+              <AnalysisJobProgress :job="job" />
               <AnalysisJobActions
                 :project-id="projectId"
                 :job="job"

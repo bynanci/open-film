@@ -276,7 +276,7 @@ describe("Precision transcript render boundary", () => {
     }).value;
     const recovery = vue.ref({ jobId: "foreign", canCancel: true }).value;
     const view = component(
-      resolve("apps/desktop/src/components/AnalysisJobProgress.vue"),
+      resolve("apps/desktop/src/components/AnalysisJobActions.vue"),
       {
         vue,
         "vue-i18n": { useI18n: () => ({ t: String, te: () => true }) },
@@ -285,7 +285,12 @@ describe("Precision transcript render boundary", () => {
       },
     );
     const root = node("root");
-    const app = hostRenderer().createApp(view, { job, recovery });
+    const app = hostRenderer().createApp(view, {
+      projectId: "test",
+      job,
+      recovery,
+      showElapsed: true,
+    });
     const time = () => flatten(root).find((item) => item.tag === "time");
     app.mount(root);
     try {

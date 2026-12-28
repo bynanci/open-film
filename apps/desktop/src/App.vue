@@ -205,7 +205,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ nativeDraftsRestored: [ids: number[]] }>();
 
-const { t } = useI18n();
+const { t, te } = useI18n();
 const interfaceLocales = [
   ...supportedLocales,
   ...(import.meta.env.DEV ? [{ code: "en-XA", label: "Pseudo · en-XA" }] : []),
@@ -3091,6 +3091,17 @@ function jobTitle(job: Job): string {
   }
   if (job.type === "silence-analysis")
     return `${t("precision.jobTypes.silenceAnalysis")} · ${t(`precision.jobStatuses.${job.status}`)}`;
+  if (
+    job.type === "transcribe" &&
+    job.status === "running" &&
+    job.stage &&
+    te(`precision.jobStage.${job.stage}`)
+  ) {
+    const stage = t(`precision.jobStage.${job.stage}`);
+    return job.stage === "transcribing"
+      ? stage
+      : `${t("precision.jobTypes.transcribe")} · ${stage}`;
+  }
   if (["transcribe", "waveform", "scenes"].includes(job.type))
     return `${t(`precision.jobTypes.${job.type}`)} · ${t(`precision.jobStatuses.${job.status}`)}`;
   const kind = job.type === "render" ? "render" : "import";
@@ -4123,6 +4134,7 @@ onUnmounted(() => {
           />
           <AnalysisJobActions
             v-if="['transcribe', 'waveform', 'scenes'].includes(job.type)"
+            show-elapsed
             :project-id="project.id"
             :job="job"
             :recovery="analysisRecovery[job.id]"

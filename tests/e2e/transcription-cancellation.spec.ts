@@ -341,9 +341,20 @@ for (const locale of ["en-US", "zh-TW", "ja-JP"] as const) {
         name: uiText(locale, "precision.jobStage.transcribing"),
         exact: true,
       });
-      const elapsed = cancelledRow.locator("time");
+      const activity = page.locator(".activity-strip");
+      const elapsed = activity.locator("time");
+      await expect(activity).toContainText(
+        uiText(locale, "precision.jobStage.transcribing"),
+      );
+      await expect(
+        activity.getByRole("button", {
+          name: uiText(locale, "precision.cancel"),
+          exact: true,
+        }),
+      ).toBeInViewport({ ratio: 1 });
       await expect(progress).toBeVisible();
-      await expect(elapsed).toBeVisible();
+      await expect(elapsed).toBeInViewport({ ratio: 1 });
+      await expect(page.locator(".precision-job time")).toHaveCount(0);
       const initialTime = await elapsed.getAttribute("datetime");
       const reported = await progress.getAttribute("value");
       await expect(elapsed).toHaveAttribute("datetime", /^PT[1-9]\d*S$/);

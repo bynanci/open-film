@@ -1864,10 +1864,7 @@ defineExpose({
             class="precision-job"
             :data-job-id="job.id"
           >
-            <AnalysisJobProgress
-              :job="job"
-              :recovery="analysisRecovery?.[job.id]"
-            />
+            <AnalysisJobProgress :job="job" />
             <AnalysisJobActions
               :project-id="projectId"
               :job="job"

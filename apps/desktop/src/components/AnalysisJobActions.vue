@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, shallowRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import type { Job } from "@openfilm/core";
+import TranscriptionElapsed from "./TranscriptionElapsed.vue";
 import type { AnalysisJobRecoveryState, AnalysisRecoveryInput } from "../api";
 
 const props = defineProps<{
@@ -11,6 +12,7 @@ const props = defineProps<{
   pending?: boolean;
   disabled?: boolean;
   cancelLabel?: string;
+  showElapsed?: boolean;
 }>();
 const emit = defineEmits<{
   cancel: [];
@@ -109,6 +111,16 @@ watch(
     data-testid="analysis-job-actions"
     :data-job-id="job.id"
   >
+    <TranscriptionElapsed
+      v-if="
+        showElapsed &&
+        canCancel &&
+        job.type === 'transcribe' &&
+        job.status === 'running' &&
+        job.createdAt
+      "
+      :created-at="job.createdAt"
+    />
     <button
       v-if="canCancel"
       class="editor-button"
