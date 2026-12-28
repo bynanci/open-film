@@ -22,6 +22,7 @@ import type {
 import type { BrowserSourceAvailability } from "../browserSourceAccess";
 import { api } from "../api";
 import type {
+  ImportPreviewOptions,
   SourceAnalysisProgressState,
   VisionSampleProviderInfo,
 } from "../api";
@@ -66,9 +67,9 @@ const emit = defineEmits<{
   error: [error: unknown];
   close: [];
   cancel: [];
-  folder: [path: string, deferPreviews?: boolean];
-  files: [paths: string[], deferPreviews?: boolean];
-  upload: [files: File[], deferPreviews?: boolean];
+  folder: [path: string, previews?: ImportPreviewOptions];
+  files: [paths: string[], previews?: ImportPreviewOptions];
+  upload: [files: File[], previews?: ImportPreviewOptions];
   reviewed: [projectId: string];
 }>();
 const { t } = useI18n();
@@ -338,29 +339,48 @@ const compatibleStart = computed(() => {
   );
 });
 
-// Defer only when the current webview advertises AVC High 5.1 + AAC-LC.
-// The importer independently checks every source in a mixed selection.
-const supportsDirectPreview = computed(() => {
+// Probe separately. A webview that only decodes one format must still
+// prepare ordinary previews for other files in a mixed selection.
+function canPlay(mime: string) {
   try {
-    return (
-      document
-        .createElement("video")
-        .canPlayType('video/mp4; codecs="avc1.640033, mp4a.40.2"') ===
-      "probably"
-    );
+    return document.createElement("video").canPlayType(mime) === "probably";
   } catch {
     return false;
   }
-});
+}
+const directPreviews = computed<ImportPreviewOptions>(() => ({
+  ...(canPlay('video/mp4; codecs="avc1.640033, mp4a.40.2"')
+    ? { deferPreviews: true as const }
+    : {}),
+  ...(canPlay('video/webm; codecs="vp09.00.51.08, opus"')
+    ? { deferWebmPreviews: true as const }
+    : {}),
+}));
+const directFormats = computed(() =>
+  [
+    directPreviews.value.deferPreviews && "H.264 MP4",
+    directPreviews.value.deferWebmPreviews && "VP9 WebM",
+  ]
+    .filter(Boolean)
+    .join(" / "),
+);
+const supportsDirectPreview = computed(() => !!directFormats.value);
 const deferPreviews = ref(false);
 const previewChoiceKey = computed(
   () => `openfilm.import.deferPreviews:${props.projectId}`,
 );
+// A prior choice for MP4 alone cannot opt a retry into WebM.
+function previewChoice(revision: number) {
+  if (!directPreviews.value.deferWebmPreviews) return String(revision);
+  return (
+    revision + (directPreviews.value.deferPreviews ? "/mp4-webm" : "/webm")
+  );
+}
 function restorePreviewChoice(revision: number) {
   try {
     deferPreviews.value =
       supportsDirectPreview.value &&
-      localStorage.getItem(previewChoiceKey.value) === String(revision);
+      localStorage.getItem(previewChoiceKey.value) === previewChoice(revision);
   } catch {
     deferPreviews.value = false;
   }
@@ -368,12 +388,12 @@ function restorePreviewChoice(revision: number) {
 function choosePreviewMode(event: Event) {
   if (blocked.value || !draft.value || !supportsDirectPreview.value) return;
   deferPreviews.value = (event.target as HTMLInputElement).checked;
-  // Keep only the revision for retries. Never store source paths or file names.
+  // Remember the revision and supported formats for retries. Never store source paths or file names.
   try {
     if (deferPreviews.value)
       localStorage.setItem(
         previewChoiceKey.value,
-        String(draft.value.revision),
+        previewChoice(draft.value.revision),
       );
     else localStorage.removeItem(previewChoiceKey.value);
   } catch {
@@ -1864,7 +1884,10 @@ async function folderChosen(event: Event) {
 function startCompatible(): void {
   if (blocked.value || !compatibleStart.value || !draft.value) return;
   const selections = draft.value.selections;
-  const options: [boolean?] = deferPreviews.value ? [true] : [];
+  const options: [ImportPreviewOptions?] =
+    deferPreviews.value && supportsDirectPreview.value
+      ? [directPreviews.value]
+      : [];
   const folder = selections.length === 1 ? selections[0] : undefined;
   if (folder?.kind === "folder" && folder.accessClass === "native-path") {
     emit("folder", folder.accessRef, ...options);
@@ -3148,11 +3171,9 @@ onBeforeUnmount(() => {
           </label>
           <p id="import-preview-hint" class="muted">
             {{
-              t(
-                supportsDirectPreview
-                  ? "app.import.deferPreviewsHint"
-                  : "app.import.deferPreviewsUnavailable",
-              )
+              supportsDirectPreview
+                ? t("app.import.deferPreviewsHint", { formats: directFormats })
+                : t("app.import.deferPreviewsUnavailable")
             }}
           </p>
         </template>

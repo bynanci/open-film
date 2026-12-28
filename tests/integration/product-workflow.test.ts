@@ -686,6 +686,62 @@ it("defers optional previews across folder imports and retries, and still repair
   expect((await read()).headers.get("X-OpenFilm-Preview")).toBe("managed");
 });
 
+it("imports a verified VP9 WebM directly only with its own opt-in, serves a range and prepares the preview on request", async () => {
+  const test = await fixture();
+  await test.create();
+  const file = join(test.root, "海邊 01.webm");
+  await runProcess("ffmpeg", [
+    "-v",
+    "error",
+    "-f",
+    "lavfi",
+    "-i",
+    "testsrc2=s=160x90:r=24:d=1",
+    "-f",
+    "lavfi",
+    "-i",
+    "anullsrc=r=48000:cl=stereo:d=1",
+    "-c:v",
+    "libvpx-vp9",
+    "-deadline",
+    "realtime",
+    "-cpu-used",
+    "6",
+    "-pix_fmt",
+    "yuv420p",
+    "-c:a",
+    "libopus",
+    file,
+  ]);
+  const bytes = await readFile(file);
+  const read = async (opts: Record<string, boolean>) => {
+    const receipt = await test.post("/import", { files: [file], ...opts });
+    expect(receipt.status).toBe(202);
+    const job = await test.job((await receipt.json()).jobId);
+    expect(job.status).toBe("completed");
+    const list = await (await fetch(test.base + "/assets")).json();
+    expect(list.assets).toHaveLength(1);
+    return list.assets[0] as MediaAsset;
+  };
+  const first = await read({ deferWebmPreviews: true });
+  expect(first.thumbnailUri).toBeTruthy();
+  expect(first.proxyUri).toBeUndefined();
+  const range = await fetch(test.base + "/source/" + first.id, {
+    headers: { Range: "bytes=0-31" },
+  });
+  expect(range.status).toBe(206);
+  expect(range.headers.get("X-OpenFilm-Preview")).toBe("original");
+  expect(range.headers.get("Content-Type")).toMatch(/^video\/webm/u);
+  expect(Buffer.from(await range.arrayBuffer())).toEqual(bytes.subarray(0, 32));
+  const retry = await read({ deferWebmPreviews: true });
+  expect(retry.id).toBe(first.id);
+  expect(retry.proxyUri).toBeUndefined();
+  // An older client that only confirmed AVC support must still prepare WebM.
+  const prepared = await read({ deferPreviews: true });
+  expect(prepared.proxyUri).toBeTruthy();
+  expect(await readFile(file)).toEqual(bytes);
+});
+
 it("validates preview deferral before consuming uploads and keeps non-video proxies", async () => {
   const test = await fixture();
   await test.create();
@@ -699,6 +755,10 @@ it("validates preview deferral before consuming uploads and keeps non-video prox
     expect(uploaded.status).toBe(201);
     uploads.push((await uploaded.json()).uploadId);
   }
+  for (const deferWebmPreviews of [1, "false", null, {}])
+    expect(
+      (await test.post("/import", { uploads, deferWebmPreviews })).status,
+    ).toBe(400);
   for (const deferPreviews of [1, "false", null, {}])
     expect(
       (await test.post("/import", { uploads, deferPreviews })).status,

@@ -181,7 +181,10 @@ function host(
     "dependencies",
     `const {${Object.keys(dependencies).join(",")}} = dependencies;\n${code}\nreturn {${names.join(",")}};`,
   )(dependencies) as {
-    beginImport: (folder: string, deferPreviews?: boolean) => Promise<void>;
+    beginImport: (
+      folder: string,
+      previews?: { deferPreviews?: true; deferWebmPreviews?: true },
+    ) => Promise<void>;
     resetJobView: () => void;
     refreshInitialMedia: () => Promise<void>;
     refreshInitialJobs: () => Promise<void>;
@@ -302,11 +305,18 @@ describe("App import completion refresh", () => {
 
   it("forwards opt-in preview deferral and refreshes media after the shorter import", async () => {
     const h = host();
-    const start = h.beginImport("/media/second-folder", true);
+    const start = h.beginImport("/media/second-folder", {
+      deferPreviews: true,
+      deferWebmPreviews: true,
+    });
     expect(h.posts).toEqual([
       {
         path: "/import",
-        body: { folder: "/media/second-folder", deferPreviews: true },
+        body: {
+          folder: "/media/second-folder",
+          deferPreviews: true,
+          deferWebmPreviews: true,
+        },
       },
     ]);
     h.acknowledgement.resolve({ jobId: "second-import" });

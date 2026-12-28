@@ -395,6 +395,13 @@ export interface CreateFilmInput {
   filmSettings?: Partial<FilmSettings>;
   timebase?: ProjectTimebaseV1;
 }
+// Each flag represents an explicit opt-in and independent player support.
+// Keep the original AVC flag for clients that predate direct WebM previews.
+export interface ImportPreviewOptions {
+  deferPreviews?: true;
+  deferWebmPreviews?: true;
+}
+
 export interface UploadProgress {
   completed: number;
   total: number;
@@ -733,9 +740,8 @@ export const generatedAudioMediaUrl = (id: string, projectId: string): string =>
 
 async function uploadFiles(
   files: File[],
-  options: {
+  options: ImportPreviewOptions & {
     signal?: AbortSignal;
-    deferPreviews?: boolean;
     onProgress?: (progress: UploadProgress) => void;
   } = {},
 ): Promise<{ jobId: string }> {
@@ -827,6 +833,7 @@ async function uploadFiles(
     return await post<{ jobId: string }>("/import", {
       uploads,
       ...(options.deferPreviews ? { deferPreviews: true } : {}),
+      ...(options.deferWebmPreviews ? { deferWebmPreviews: true } : {}),
     });
   } catch (error) {
     if (uploads.length) {
@@ -1661,11 +1668,8 @@ export const api = {
       `/import-draft/sources/${encodeURIComponent(selectionId)}`,
       { method: "DELETE", body: JSON.stringify(input) },
     ),
-  importFiles: (files: string[], deferPreviews = false) =>
-    post<{ jobId: string }>("/import", {
-      files,
-      ...(deferPreviews ? { deferPreviews } : {}),
-    }),
+  importFiles: (files: string[], previews?: ImportPreviewOptions) =>
+    post<{ jobId: string }>("/import", { ...previews, files }),
   uploadFiles,
   project: () =>
     request<{ project: OpenFilmProject | null; path: string | null }>(
