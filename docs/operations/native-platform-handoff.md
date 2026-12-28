@@ -272,6 +272,32 @@ disposable-project cases. Keep failed/blocked attempts, including partial files.
 The record validator reports `verification: record-only`; passing it says
 nothing about the truth or completeness of these observations.
 
+## Check the workstation record before review
+
+On the assembly host, retain the selected `workstation-qa.json` and the
+workflow's `installers.tar.sha256` as separate pins in `lifecycle.raw`.
+Keep the actual logs and screenshots. Follow the
+[gate input mapping](../validation-native-candidate-receipt.md#ossecurity-observation-contract)
+and point each `installer` input at the final bytes after signing. Use the
+original `candidate.json` for `candidate-receipt` to avoid a circular reference.
+Run the read-only check with paths relative to the candidate root.
+
+```sh
+pnpm exec tsx scripts/native/receipt.ts check-workstation /absolute/candidate-root dist/native-evidence/candidate.json dist/native-evidence/new-final-bytes.json dist/native-evidence/lifecycle.json native-candidate/installers.tar
+```
+
+The check verifies the lifecycle pins, runtime manifest, final shell and
+installers. It streams the supplied archive (up to 4 GiB) to compare its
+digest with both the checksum file and the selected gate. Using Python 3 on the
+same file handle, it compares the single regular `bundle/candidate.json`
+member with the original identity. It skips other payloads and extracts
+nothing to disk. The uncompressed workflow tar is limited to 20,000 entries,
+64 MiB of reads for headers and identity, and 8 MiB for the identity itself.
+
+The result is `record-only` and `distributionApproved: false`. Independently
+review the other archive contents, signing transition and workstation evidence.
+Linux operators can run this check with `linux-installer`.
+
 ## Separate installed cold-start experiment
 
 This experiment must include normal single-click shell + service creation on

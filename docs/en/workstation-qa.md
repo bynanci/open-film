@@ -240,6 +240,11 @@ Keep signature/notarization verification, install, first launch, failed update,
 rollback and uninstall observations explicit. The validator checks record
 structure; a reviewer must still inspect the actual bytes and observations.
 
+For Windows and macOS handoff, retain the selected record as
+`workstation-qa.json` and run the
+[workstation receipt check](operations/native-platform-handoff.md#check-the-workstation-record-before-review)
+against the sealed candidate before requesting independent review.
+
 For a clean target without developer Node or pnpm on PATH, prepare a standalone
 copy of the existing record tool on the build host:
 

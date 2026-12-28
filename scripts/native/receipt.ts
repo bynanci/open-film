@@ -26,6 +26,10 @@ import {
 } from "./linkage.js";
 import { assertRegularInput } from "./input-files.js";
 import { verifyCandidateAttribution } from "./receipt-attribution.js";
+import {
+  checkWorkstation,
+  verifyWorkstationBinding,
+} from "./receipt-workstation.js";
 import { verifySecurityClosure } from "./receipt-security.js";
 import {
   artifactDigest,
@@ -695,6 +699,9 @@ export async function finalizeCandidate(
       Date.parse(observation.observedAt) <= Date.now(),
       "Future observation timestamp",
     );
+    if (kind === "lifecycle" && identity.target.platform !== "linux") {
+      await verifyWorkstationBinding(root, observation, identity, final);
+    }
     if (kind === "security") {
       requireEvidence(
         Date.now() - Date.parse(observation.observedAt) <= 6 * 60 * 60 * 1000,
@@ -840,6 +847,27 @@ async function installers(root: string, directory: string): Promise<string[]> {
 }
 async function main() {
   const [command, ...args] = process.argv.slice(2);
+  if (command === "check-workstation") {
+    const [directory, candidate, finalBytes, lifecycle, archive] = args;
+    requireEvidence(
+      args.length === 5 &&
+        directory &&
+        candidate &&
+        finalBytes &&
+        lifecycle &&
+        archive,
+      "Usage: receipt.ts check-workstation <root> <candidate.json> <final-bytes.json> <lifecycle.json> <installers.tar>",
+    );
+    const result = await checkWorkstation(
+      await realpath(directory),
+      candidate,
+      finalBytes,
+      lifecycle,
+      archive,
+    );
+    console.log(JSON.stringify(result));
+    return;
+  }
   if (command === "prepare-shell") {
     const [rootInput, target] = args;
     requireEvidence(
