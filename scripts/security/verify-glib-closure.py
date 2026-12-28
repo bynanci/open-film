@@ -55,7 +55,7 @@ def candidate(repository):
 # The application now uses upstream GLib. Neither of the older negative
 # controls is an admissible application lock. Pin the complete, all-target
 # Cargo resolution, including the registry checksums and every edge.
-REVIEWED_LOCK_SHA = '714451a2c8e358e00e93308f620a303e0353f492fcc801939bee29eeb2833bf9'
+REVIEWED_LOCK_SHA = 'fda023462fe4f7d317a13a08d20c6c633425fdb876df56369056aa254905c7d5'
 MANIFEST_SHA = '1f64e52523efe40d03fe86cd477dc5a67597b61cbd1eb7d7bb17a6e58e79e300'
 CONTROL_COMMIT = '586f6b4e3c511997a12f0679337dbc8877912524'
 CONTROL_MANIFEST_SHA = '83694d206358360f9d5e1dc83791f9e5073f81dd2528883b93658e58952c7c3d'
