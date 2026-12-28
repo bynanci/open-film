@@ -4,6 +4,7 @@
 
 import {
   type Component,
+  type ObjectDirective,
   defineAsyncComponent,
   computed,
   nextTick,
@@ -3085,6 +3086,38 @@ function replace() {
       assetId: replacementId.value,
     });
 }
+// A detached player can retain its decoder until garbage collection. Tie
+// teardown to the keyed element so two clips sharing a source keep the player.
+const vSourcePreview: ObjectDirective<HTMLMediaElement> = {
+  created(player) {
+    player.onloadedmetadata = (event) => {
+      if (player instanceof HTMLVideoElement) capturePreviewSize(event);
+      configurePlayer();
+    };
+    if (player instanceof HTMLVideoElement) player.onseeked = updateSourceTime;
+    player.ontimeupdate = updateSourceTime;
+    player.onplay = sourcePlaybackStarted;
+    player.onpause = () => {
+      playing.value = false;
+    };
+    player.onerror = () => {
+      sourceError.value = "playback";
+    };
+  },
+  beforeUnmount(player) {
+    // Resetting a media element can enqueue events after its replacement mounts.
+    player.onloadedmetadata = null;
+    player.onseeked = null;
+    player.ontimeupdate = null;
+    player.onplay = null;
+    player.onpause = null;
+    player.onerror = null;
+    playing.value = false;
+    player.pause();
+    player.removeAttribute("src");
+    player.load();
+  },
+};
 function configurePlayer() {
   const player = sourcePlayer.value;
   const clip = playbackClip.value;
@@ -3326,7 +3359,7 @@ function togglePlayback() {
       playbackBoundaryHandled = false;
     }
     void player.play().catch(() => {
-      sourceError.value = "playback";
+      if (sourcePlayer.value === player) sourceError.value = "playback";
     });
   } else player.pause();
 }
@@ -5728,16 +5761,12 @@ onBeforeUnmount(() => {
                     v-if="active && editMode === 'story'"
                     ref="sourcePlayer"
                     :key="sourcePlaybackKey"
+                    v-source-preview
                     crossorigin="anonymous"
                     :src="sourceUrl(playbackAsset.id, sourcePlaybackKey)"
                     controls
                     preload="metadata"
                     :aria-label="t('editor.source.preview')"
-                    @loadedmetadata="configurePlayer"
-                    @timeupdate="updateSourceTime"
-                    @play="sourcePlaybackStarted"
-                    @pause="playing = false"
-                    @error="sourceError = 'playback'"
                   />
                 </div>
                 <div
@@ -5748,6 +5777,7 @@ onBeforeUnmount(() => {
                   <video
                     ref="sourcePlayer"
                     :key="sourcePlaybackKey"
+                    v-source-preview
                     crossorigin="anonymous"
                     :src="sourceUrl(playbackAsset.id, sourcePlaybackKey)"
                     :poster="
@@ -5759,15 +5789,6 @@ onBeforeUnmount(() => {
                     preload="metadata"
                     :aria-label="t('editor.source.preview')"
                     :style="[previewMediaStyle, playbackLookStyle]"
-                    @loadedmetadata="
-                      capturePreviewSize($event);
-                      configurePlayer();
-                    "
-                    @seeked="updateSourceTime"
-                    @timeupdate="updateSourceTime"
-                    @play="sourcePlaybackStarted"
-                    @pause="playing = false"
-                    @error="sourceError = 'playback'"
                   />
                   <NativeTitlePreview
                     v-if="playbackClip?.title"

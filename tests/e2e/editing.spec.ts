@@ -296,6 +296,80 @@ test("clip instances sharing an asset retain selection identity without changing
   expect(await fixture.assertOriginalsUnchanged()).toBe(true);
 });
 
+test("source previews release detached video and audio without reloading a shared asset", async ({
+  page,
+  request,
+}) => {
+  await fixtureForEditing(request, true);
+  await openTimeline(page);
+  const preview = page.getByLabel("Selected clip source preview", {
+    exact: true,
+  });
+
+  async function select(id: string) {
+    const button = page.locator(`#clip-${id}`);
+    await button.click();
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+  }
+
+  async function loaded(type: "VIDEO" | "AUDIO") {
+    await expect(preview).toHaveJSProperty("tagName", type);
+    await expect
+      .poll(() =>
+        preview.evaluate((player: HTMLMediaElement) => player.readyState),
+      )
+      .toBeGreaterThanOrEqual(1);
+    return preview.elementHandle();
+  }
+
+  async function released(player: Awaited<ReturnType<typeof loaded>>) {
+    await expect
+      .poll(() =>
+        player.evaluate((element) => {
+          const media = element as HTMLMediaElement;
+          return {
+            connected: media.isConnected,
+            paused: media.paused,
+            src: media.getAttribute("src"),
+            network: media.networkState,
+            ready: media.readyState,
+          };
+        }),
+      )
+      .toEqual({
+        connected: false,
+        paused: true,
+        src: null,
+        network: 0,
+        ready: 0,
+      });
+    await player.dispose();
+  }
+
+  await select("opening-motion");
+  const video = await loaded("VIDEO");
+  await select("ending-motion");
+  expect(await video.evaluate((element) => element.isConnected)).toBe(true);
+  await select("opening-audio");
+  const audio = await loaded("AUDIO");
+  // Events from a removed decoder must leave the replacement preview alone.
+  await audio.evaluate((player) => {
+    (player as HTMLMediaElement).volume = 0.25;
+  });
+  await video.evaluate((player) => {
+    player.dispatchEvent(new Event("loadedmetadata"));
+    player.dispatchEvent(new Event("error"));
+  });
+  await expect(preview).toHaveJSProperty("volume", 0.25);
+  await expect(page.locator(".editor-source-warning")).toHaveCount(0);
+  await released(video);
+  await select("ending-photo");
+  await released(audio);
+  await select("ending-motion");
+  await expect(preview).toHaveJSProperty("tagName", "VIDEO");
+  await saved(page);
+});
+
 test("rail drops reject different beats and tracks while preserving later reorder and locked selection", async ({
   page,
   request,
