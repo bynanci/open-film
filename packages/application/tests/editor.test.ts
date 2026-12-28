@@ -231,6 +231,67 @@ describe("durable timeline editor", () => {
     }
   });
 
+  it.each(["explicit", "implicit"])(
+    "owns fresh assets from each %s editing pool without copying them twice",
+    async (pool) => {
+      const { app, editor } = await fixture();
+      if (pool === "implicit")
+        delete app.project.stories[0]!.beats[0]!.candidateAssetIds;
+      const hydrate = vi.spyOn(app.catalog, "getEditorAssets");
+      const first = editor.get("timeline");
+      const spare = first.assets.find((asset) => asset.id === "spare")!;
+      const read = hydrate.mock.results[0]!;
+      expect(read.type === "return" && read.value.get("spare")).toBe(spare);
+      const expected = structuredClone(first);
+      const other = editor.get("other-timeline");
+
+      spare.tags.push("local");
+      spare.state.locked = true;
+      spare.metadata["test.local"] = true;
+      first.story.beats[0]!.title = "Local title";
+      first.composition.tracks[0]!.clips[0]!.transform!.x = 0.5;
+      expect(other.assets).toEqual([app.catalog.getAsset("spare")]);
+      expect(editor.get("timeline")).toEqual(expected);
+
+      // A rename must be visible even though the edit revision stays the same.
+      const renamed = { ...app.catalog.getAsset("spare")!, name: "New name" };
+      app.catalog.upsertAsset(renamed);
+      const current = editor.get("timeline");
+      expect(current.revision).toBe(expected.revision);
+      expect(current.assets).toEqual(
+        expected.assets.map((asset) =>
+          asset.id === "spare" ? renamed : asset,
+        ),
+      );
+      expect(hydrate).toHaveBeenCalledTimes(4);
+    },
+  );
+
+  it("isolates reads made during a save from the committed edit and its history", async () => {
+    const { app, editor } = await fixture();
+    const before = editor.get("timeline");
+    const save = app.save.bind(app);
+    vi.spyOn(app, "save").mockImplementationOnce((assertCurrent) => {
+      const concurrent = editor.get("timeline");
+      concurrent.assets[0]!.tags.push("local");
+      concurrent.story.beats.length = 0;
+      concurrent.composition.tracks.length = 0;
+      return save(assertCurrent);
+    });
+    const saved = await editor.edit("timeline", {
+      baseRevision: before.revision,
+      commands: [{ type: "duration", clipId: "photo-clip", duration: 5 }],
+    });
+    expect(app.save).toHaveBeenCalledTimes(1);
+    expect(saved.assets).toEqual(before.assets);
+    expect(saved.story).toEqual(before.story);
+    expect(saved.composition.tracks[0]!.clips[1]!.timelineDuration).toBe(5);
+    expect(await editor.undo("timeline", saved.revision)).toEqual({
+      ...before,
+      canRedo: true,
+    });
+  });
+
   it("reports the first sorted missing asset with explicit and implicit pools", async () => {
     const { editor } = await fixture();
     const document = editor.get("timeline");
