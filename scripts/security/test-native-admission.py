@@ -16,10 +16,10 @@ m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 
 class AdmissionTests(unittest.TestCase):
     def setUp(self):
-        self.registry=json.loads((HERE/'fixtures/observed-0.22.2-registry-20261226.stdout').read_bytes())
+        self.registry=json.loads((HERE/'fixtures/observed-0.22.2-registry-20261228.stdout').read_bytes())
         self.actual=json.loads((HERE/'fixtures/observed-0.22.2-actual-path-patched.stdout').read_bytes())
         self.historical=json.loads((HERE/'fixtures/observed-0.22.2-historical.stdout').read_bytes())
-        self.original=m.parse_raw((HERE/'fixtures/observed-0.22.2-historical-20261226.stdout').read_bytes())
+        self.original=m.parse_raw((HERE/'fixtures/observed-0.22.2-historical-20261228.stdout').read_bytes())
 
     def fixture(self):
         # Synthetic eligible protocol case. Never a checked-in successful scan.
@@ -67,8 +67,45 @@ class AdmissionTests(unittest.TestCase):
         self.assertEqual(control['unsound'][0]['advisory']['id'],'RUSTSEC-2024-0429')
         raw=result['reports']['historical']['raw']
         self.assertEqual(len(raw['warnings']['unsound']),2)
-        self.assertEqual(len(raw['warnings']['yanked']),4)
+        self.assertEqual(len(raw['warnings']['yanked']),5)
         self.assertEqual(raw['vulnerabilities']['count'],5)
+
+    def test_field_offset_withdrawal_is_fatal_for_the_application(self):
+        raw=m.parse_raw((HERE/'fixtures/observed-0.22.2-application-20261228.stdout').read_bytes())
+        self.assertFalse(raw['vulnerabilities']['found'])
+        self.assertEqual(list(raw['warnings']),['yanked'])
+        v=self.fixture()
+        v[3]['reports']['actual']['raw']=raw
+        self.blocked(v)
+
+    def test_exact_withdrawal_is_required_in_each_frozen_control(self):
+        # Compare against the previous complete records. Neither an older
+        # snapshot nor another yanked crate is a substitute for this observation.
+        actual=m.parse_raw((HERE/'fixtures/observed-0.22.2-application-20261228.stdout').read_bytes())
+        withdrawn,=actual['warnings']['yanked']
+        self.assertEqual(withdrawn['package']['name'],'field-offset')
+        self.assertEqual(withdrawn['package']['version'],'0.3.6')
+        for role,suffix in [('currentRegistry','registry'),('historical','historical')]:
+            previous=m.parse_raw((HERE/f'fixtures/observed-0.22.2-{suffix}-20261226.stdout').read_bytes())
+            new=self.fixture()[3]['reports'][role]['raw']
+            self.assertEqual(new['warnings']['yanked'].count(withdrawn),1)
+            new['warnings']['yanked'].remove(withdrawn)
+            if not new['warnings']['yanked']:del new['warnings']['yanked']
+            for field in ('warnings','vulnerabilities','settings','lockfile'):
+                self.assertEqual(new[field],previous[field])
+            for change in ('omit','repeat','rename','dependency','checksum','stale'):
+                with self.subTest(role=role,change=change):
+                    v=self.fixture()
+                    raw=v[3]['reports'][role]['raw']
+                    entries=raw['warnings']['yanked']
+                    match=entries[entries.index(withdrawn)]
+                    if change=='omit':entries.remove(match)
+                    elif change=='repeat':entries.append(copy.deepcopy(match))
+                    elif change=='rename':match['package']['name']='different'
+                    elif change=='dependency':match['package']['dependencies'].pop()
+                    elif change=='checksum':match['package']['checksum']='a'*64
+                    else:raw['warnings']=copy.deepcopy(previous['warnings'])
+                    self.blocked(v)
 
     def test_legacy_scope_is_required_for_the_v2_transport_name(self):
         for index in (2,3):

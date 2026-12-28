@@ -20,15 +20,17 @@ controls=module('controls','run-glib-controls.py')
 auditor=module('auditor','audit-native.py')
 require=source.require
 REGISTRY='registry+https://github.com/rust-lang/crates.io-index'
-# Complete findings for the immutable original lock at RustSec bc59f0e1.
+# Complete findings for the immutable original lock at RustSec a2b2d223.
 # This pin covers every field and multiplicity, including yanks, affected
 # versions and package checksums. It never applies to the upstream application graph.
-HISTORICAL_FINDINGS_SHA='f8293cadd13f742bf96ec061aff2ff04b761ecdee5d74b62351c68caa3433575'
+HISTORICAL_FINDINGS_SHA='631cb124db0f8a5efb2c672da686119779073c7cdc04dc92c9541bcb1d0ee3dc'
 
 
 # v2 retains the currentRegistry transport role for the last GLib 0.18 stack.
-# It must still detect the original GLib defect and both maintenance notices.
-CONTROL_FINDINGS_SHA='88fc8d9c907cac7a27529c0450bfdffacfd0766fc2b63a02e695f53b58283352'
+# Both frozen controls must also reproduce the complete field-offset 0.3.6
+# withdrawal. The registry index can change independently of RustSec. Fail
+# closed on omissions, duplicates or any other change in either control.
+CONTROL_FINDINGS_SHA='2e251a9395bf4d157db47666907ac650f273ef3620a1312d96623a6758adcb2f'
 
 
 def historical_findings_sha(raw):
@@ -122,9 +124,9 @@ def validate_report(name,report,db_commit):
         require(historical_findings_sha(raw)==HISTORICAL_FINDINGS_SHA,'historical findings changed, review required')
     else:
         require(not raw['vulnerabilities']['found'],'additional vulnerability')
-        require(not raw['warnings'].get('yanked'),'yanked package in current graph')
     if name=='actual':
         require(report.get('lockSHA256')==closure.REVIEWED_LOCK_SHA,'wrong application scan input')
+        require(not raw['warnings'].get('yanked'),'yanked package in current graph')
         require(not raw['warnings'],'new application warning, review required')
     if name=='currentRegistry':
         require(report.get('lockSHA256')==closure.CONTROL_REGISTRY_SHA,'wrong pre-upgrade scan input')

@@ -69,3 +69,38 @@ bringing the payload to 18 files plus the retained admission record. Previous
 evidence retains its original role set and policy. The small lock patch in
 `tests/fixtures` supports synthetic tests in shallow checkouts. Real captures
 retrieve both prior files from the pinned Git revision and verify their digests.
+
+## Registry withdrawal observed on 2026-12-28
+
+[Run 52228477601](https://github.com/bynanci/open-film/actions/runs/52228477601)
+at `357b7d83c80afeae367e824d2da096f93235dce4` correctly blocked the
+application. The registry had withdrawn `field-offset 0.3.6`. Cargo audit
+0.22.2 returned zero for that application scan, so the separate zero-warning
+check is essential. The RustSec commit was
+`a2b2d223778c83426a56eee2f20ae3eb3127c50e`. Registry withdrawals can
+change independently of the advisory database.
+
+The three `observed-0.22.2-*-20261228.stdout` files preserve the unedited
+bytes from artifact 18023642624, SHA-256
+`7a5e176821769c428ddbcb1bcff4a346b1a6a3c4bdf11a5b0f0a8ee76aeecca2`.
+The RustSec text is licensed under CC0-1.0.
+
+| Fixture     | Archive member                 | SHA-256                                                            |
+| ----------- | ------------------------------ | ------------------------------------------------------------------ |
+| application | `audit/actual.stdout`          | `e14e13f2e5876ae8cb7c3943e538e64652170dd69b1593c4945fad6dd84ce1ed` |
+| registry    | `audit/currentRegistry.stdout` | `9704564d773619823d4999603ea6358a1278709c4051cbe10f9d3944e0fa9247` |
+| historical  | `audit/historical.stdout`      | `bceaa654cc87cc453af738c621ead548232220faacdf9f86e118906471c194f9` |
+
+The 391-entry application lock moves to `field-offset 0.3.8`, removing
+its build dependency on `rustc_version`. The rest of the graph is unchanged.
+The new crate matches the published registry checksum
+`ad8997c5852f91b33ca373ba3682ce7bb3f17e42f92b801a138cd9ecec0b596c`,
+retains MIT OR Apache-2.0 licensing and requires Rust 1.87. The application
+must again produce zero vulnerabilities and zero warnings.
+
+Both 431-entry negative controls keep their original bytes and now must
+report exactly one additional withdrawal, including the original package
+checksum and dependency list. All other findings match the December 26
+records. The complete fingerprints cover every record and multiplicity.
+An omitted, altered, additional or stale finding blocks admission. The
+blocked application report is retained solely as a regression test.
