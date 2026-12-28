@@ -1033,6 +1033,7 @@ describe("actual workspace readiness guards", () => {
     });
     const categories = categoryNavigationFixture(busy, error);
     const changeTab = actualFunction("apps/desktop/src/App.vue", "changeTab", {
+      tabNavigation: { serial: 0 },
       graphBeatSaveTask: undefined,
       ...categories,
       storyScriptReview: ref(null),
@@ -1609,6 +1610,7 @@ describe("actual workspace readiness guards", () => {
     const categoryError = ref<unknown>("");
     const categories = categoryNavigationFixture(busy, categoryError);
     const changeTab = actualFunction("apps/desktop/src/App.vue", "changeTab", {
+      tabNavigation: { serial: 0 },
       graphBeatSaveTask: undefined,
       ...categories,
       storyScriptReview: ref(null),

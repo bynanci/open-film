@@ -258,6 +258,115 @@ test("defers an untouched editor, then retains selection and history across work
   ).toBe(4);
 });
 
+async function changeDuringRefresh(
+  page: Page,
+  request: APIRequestContext,
+  destination: "story" | "edit" | "library",
+  failure?: number,
+) {
+  const project = await prepareProject(
+    `Slow return to Edit ${failure ?? destination}`,
+  );
+  await open(request, project.path);
+  const reads = editorRequests(page);
+  await page.goto("/");
+  await libraryReady(page);
+  await navigate(page, "edit");
+  await expect(page.getByTestId("editor-save-state")).toHaveText("Saved");
+  await navigate(page, "library");
+  await libraryReady(page);
+
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    `**/api/compositions/${compositionId}/editor`,
+    async (route) => {
+      await gate;
+      if (failure)
+        return route.fulfill({
+          status: failure,
+          json: { error: "Refresh unavailable", code: "operation.failed" },
+        });
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  const writes: string[] = [];
+  page.on("request", (entry) => {
+    if (entry.method() === "POST" && entry.url().endsWith("/edit"))
+      writes.push(entry.url());
+  });
+  try {
+    await navigate(page, "edit");
+    await expect(page.getByTestId("editor-save-state")).toHaveText(
+      "Opening cut…",
+    );
+    await expect.poll(() => reads.length).toBe(2);
+    await navigate(page, "library");
+    if (destination !== "library") await navigate(page, destination);
+    await expect(page.locator(".workspace-edit")).toBeVisible();
+    await expect(page.locator(".feedback.error")).toHaveCount(0);
+  } finally {
+    release();
+  }
+  return { reads, writes };
+}
+
+test("a clean Edit refresh honors the latest workspace request without a save error", async ({
+  page,
+  request,
+}) => {
+  const { reads, writes } = await changeDuringRefresh(page, request, "story");
+  await expect(page.locator(".workspace-story")).toBeVisible();
+  await expect(page.locator(".feedback.error")).toHaveCount(0);
+  expect(reads).toHaveLength(2);
+  expect(writes).toEqual([]);
+});
+
+test("reselecting Edit during refresh cancels departure and the next change saves on exit", async ({
+  page,
+  request,
+}) => {
+  const { writes } = await changeDuringRefresh(page, request, "edit");
+  await expect(page.getByTestId("editor-save-state")).toHaveText("Saved");
+  await page.locator("#clip-clip-1").click();
+  await page
+    .getByRole("button", {
+      name: "Set photo duration to 5 seconds",
+      exact: true,
+    })
+    .click();
+  await navigate(page, "library");
+  await libraryReady(page);
+  expect(writes).toHaveLength(1);
+  expect(
+    (await readEditor(request)).composition.tracks[0]!.clips[1]!
+      .timelineDuration,
+  ).toBe(5);
+});
+
+for (const [status, label] of [
+  [503, "Save failed"],
+  [409, "Save conflict"],
+] as const) {
+  test(`a failed Edit refresh (${status}) keeps the editor open`, async ({
+    page,
+    request,
+  }) => {
+    const { writes } = await changeDuringRefresh(
+      page,
+      request,
+      "library",
+      status,
+    );
+    await expect(page.getByTestId("editor-save-state")).toHaveText(label);
+    await expect(page.locator(".workspace-edit")).toBeVisible();
+    expect(writes).toEqual([]);
+  });
+}
+
 test("a first Storyboard jump waits for the editor and selects the linked shot with a single read", async ({
   page,
   request,

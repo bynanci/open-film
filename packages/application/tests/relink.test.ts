@@ -629,19 +629,24 @@ describe("media relinking application", () => {
     const getAsset = vi.spyOn(app.catalog, "getAsset");
     const listAssets = vi.spyOn(app.catalog, "listAssets");
     const media = await import("@openfilm/media");
-    const inspectSource = media.sourceStatus;
+    const inspectBatch = media.sourceStatusBatch;
     let pending = 0;
     let maximum = 0;
-    vi.spyOn(media, "sourceStatus").mockImplementation(async (asset) => {
-      pending++;
+    let submitted = 0;
+    // Count every asset in every outstanding batch, including overlapping calls.
+    vi.spyOn(media, "sourceStatusBatch").mockImplementation(async (assets) => {
+      submitted += assets.length;
+      pending += assets.length;
       maximum = Math.max(maximum, pending);
       try {
-        return await inspectSource(asset);
+        return await inspectBatch(assets);
       } finally {
-        pending--;
+        pending -= assets.length;
       }
     });
     const status = await relinker.status();
+    expect(submitted).toBe(2001);
+    expect(pending).toBe(0);
     expect(status.assets).toHaveLength(2001);
     expect(
       status.assets.filter((asset) => asset.status === "available"),

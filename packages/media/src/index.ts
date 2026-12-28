@@ -1101,7 +1101,12 @@ export async function previewVideoFilters(
 export { probeColor, previewIssue, hdrToneMapFilter } from "./color.js";
 export type { ColorMetadata } from "./color.js";
 
-export { referenceFor, sourceStatus, planMediaRelink } from "./relink.js";
+export {
+  referenceFor,
+  sourceStatus,
+  sourceStatusBatch,
+  planMediaRelink,
+} from "./relink.js";
 export type {
   PortableReference,
   SourceStatus,

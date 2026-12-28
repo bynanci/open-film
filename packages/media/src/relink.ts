@@ -1,4 +1,4 @@
-import { constants } from "node:fs";
+import { constants, type Stats } from "node:fs";
 import { createHash } from "node:crypto";
 import { lstat, open, readdir, realpath } from "node:fs/promises";
 import {
@@ -221,16 +221,21 @@ export function referenceFor(
   };
 }
 
+type ParentStat = (path: string) => Promise<Stats>;
 /** Refuse symlinks in the full path, including a symlinked parent directory. */
 async function inspectPath(
   path: string,
+  parentStat: ParentStat = lstat,
 ): Promise<Awaited<ReturnType<typeof lstat>>> {
   const root = parse(path).root;
+  const parts = relative(root, path).split(sep).filter(Boolean);
   let current = root;
-  let info = await lstat(root);
-  for (const component of relative(root, path).split(sep).filter(Boolean)) {
+  let info = await (parts.length ? parentStat(root) : lstat(root));
+  for (const [index, component] of parts.entries()) {
     current = join(current, component);
-    info = await lstat(current);
+    info = await (index === parts.length - 1
+      ? lstat(current)
+      : parentStat(current));
     if (info.isSymbolicLink())
       throw new Error(`Symbolic links are not accepted: ${current}`);
   }
@@ -242,10 +247,32 @@ function missing(error: unknown): boolean {
   const code = record(error).code;
   return code === "ENOENT" || code === "ENOTDIR";
 }
-export async function sourceStatus(asset: MediaAsset): Promise<SourceStatus> {
+/** Share only in-flight directory reads within a bounded availability batch.
+ * No result survives settlement. Each leaf still gets its own lstat, open and
+ * identity check. Planning, applying and rendering use independent reads. */
+export function sourceStatusBatch(
+  assets: readonly MediaAsset[],
+): Promise<SourceStatus[]> {
+  const pending = new Map<string, Promise<Stats>>();
+  const parentStat = (path: string) => {
+    const existing = pending.get(path);
+    if (existing) return existing;
+    const read = lstat(path).finally(() => pending.delete(path));
+    pending.set(path, read);
+    return read;
+  };
+  return Promise.all(assets.map((asset) => inspectSource(asset, parentStat)));
+}
+export function sourceStatus(asset: MediaAsset): Promise<SourceStatus> {
+  return inspectSource(asset);
+}
+async function inspectSource(
+  asset: MediaAsset,
+  parentStat?: ParentStat,
+): Promise<SourceStatus> {
   try {
     const path = nativePath(asset.uri);
-    const info = await inspectPath(path);
+    const info = await inspectPath(path, parentStat);
     if (!info.isFile())
       return {
         assetId: asset.id,

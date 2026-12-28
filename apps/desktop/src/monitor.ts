@@ -1,5 +1,12 @@
 import type { FrameSize } from "@openfilm/core";
 
+/** Release a retired decoder after detaching handlers for its old source. */
+export function releasePreviewPlayer(player: HTMLMediaElement) {
+  player.pause();
+  player.removeAttribute("src");
+  player.load();
+}
+
 const shuttleTiers = [-4, -2, -1, 0, 1, 2, 4] as const;
 export function nextShuttleTier(tier: number, direction: -1 | 1): number {
   const index = Math.max(
