@@ -15,6 +15,7 @@
     "@openfilm/story": "workspace:*",
     "@tauri-apps/api": "2.13.0",
     "@tauri-apps/plugin-dialog": "2.9.0",
+    "fflate": "0.8.4",
     "vue": "3.5.48",
     "vue-i18n": "11.6.0"
   },

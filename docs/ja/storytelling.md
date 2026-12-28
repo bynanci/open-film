@@ -42,9 +42,11 @@ OpenFilm はローカルのプレビューを一度に一つだけ読み込み�
 
 たとえば映像が 2 秒で音読が 3 秒なら、1 秒の超過です。必要に応じて原稿を短くするか、編集を調整してください。時間の目安にはメイン映像トラックで連続するクリップを使います。映像がない場合や、区間が離れている場合、重なっている場合は時間を未確定とし、音読だけを計測できます。
 
-同じ確認画面から**原稿とキューシートの両方**をダウンロードします。原稿には保存済みの本文が含まれます。個人名などを共有前に確認してください。キューシートは原稿を参照し、時間の目安を示します。どちらにも素材、映像の指示、計測結果は含まれません。映像カバレッジの JSON にもナレーションは含まれません。
+「録音用一式をダウンロード（ZIP）」を選ぶと、対応する Storytelling の JSON 2 点と印刷用の `storytelling-reading.txt` をまとめて保存できます。展開すると、読み手はテキストを見ながら録音を終えた箇所にチェックを付けられます。映像の時間が不明な箇所にも本文が残り、仮の時刻は入りません。JSON は個別にも保存できます。
 
-下記の手順で任意の Storytelling CLI を用意し、ダウンロード先で次のコマンドを実行します。2 番目のコマンドは異なる組み合わせを拒否します。本文や映像の時間範囲を変更したら、両方のファイルを再度ダウンロードしてください。
+原稿には保存済みの本文が含まれます。個人名などを共有前に確認してください。キューシートは原稿を参照し、時間の目安を示します。素材、映像の指示、計測結果は含まれません。映像カバレッジの JSON にもナレーションは含まれません。
+
+下記の手順で任意の Storytelling CLI を用意し、展開先で次のコマンドを実行します。2 番目のコマンドは異なる組み合わせを拒否します。本文や映像の時間範囲を変更したら、両方のファイルを再度ダウンロードしてください。
 
 ```sh
 storytelling render-narrative storytelling-script.json
@@ -59,7 +61,7 @@ OpenFilm リポジトリのルートで、プロジェクトのパスを置き�
 pnpm --silent cli storytelling coverage --project film.openfilm > storytelling-coverage.json
 ```
 
-レポートが必要な場合は、[指定リビジョンの Storytelling CLI](https://github.com/bynanci/storytelling/tree/b01d0aa9e7cf6c2f9147733c1fe33f12ce6348be)（MIT ライセンス）を別途ビルドします。Rust 1.89.0 をインストールし、このリビジョンの Storytelling リポジトリのルートで実行します。
+レポートが必要な場合は、[指定リビジョンの Storytelling CLI](https://github.com/bynanci/storytelling/tree/2966e57d09d8c4704e63fe0d13c444166bae9f4f)（MIT ライセンス）を別途ビルドします。Rust 1.89.0 をインストールし、このリビジョンの Storytelling リポジトリのルートで実行します。
 
 ```sh
 cargo +1.89.0 build --release --locked -p storytelling-cli
@@ -77,6 +79,18 @@ OpenFilm から直接レポートを取得する場合は、実行ファイル�
 pnpm --silent cli storytelling coverage --project film.openfilm \
   --storytelling-bin /absolute/path/to/storytelling \
   --storytelling-sha256 "$STORYTELLING_SHA256"
+```
+
+別の編集者への引き継ぎには、同じ Storytelling のソースから[読み取り専用のサンプル](https://github.com/bynanci/storytelling/tree/2966e57d09d8c4704e63fe0d13c444166bae9f4f/examples/consumer-sdk-v1)をビルドします。映像カバレッジと展開済みの原稿を同じ場所に置き、次のコマンドで不足するショットと読み上げ箇所を確認できます。各文書の検証と番号は独立しています。例えば、ナレーションのない場面にも映像がある場合があります。
+
+Storytelling リポジトリのルートでツールをビルドし、`examples/consumer-sdk-v1/target/release` を `PATH` に追加してから、JSON 2 点を置いた場所に移動してください。
+
+```sh
+cargo +1.89.0 build --release --locked --manifest-path examples/consumer-sdk-v1/Cargo.toml --bin storytelling-handoff
+```
+
+```sh
+storytelling-handoff --coverage storytelling-coverage.json --narrative storytelling-script.json
 ```
 
 ## レポートの読み方

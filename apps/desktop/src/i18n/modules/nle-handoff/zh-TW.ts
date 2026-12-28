@@ -32,7 +32,10 @@ export default {
       over: "超出畫面 {duration}",
       left: "畫面還剩 {duration}",
       privacy:
-        "下載兩份 JSON 交給 Storytelling。旁白稿含已儲存的原文，提示單標示預估時間。分享前請檢查內容。試讀結果不會匯出。",
+        "錄音包內含兩份配對的 JSON 和可列印的錄音稿。分享前請核對旁白原文。時間為預估值，不含試讀結果。",
+      recording: "下載錄音包（ZIP）",
+      readingTitle: "Storytelling · 錄音稿",
+      readingRange: "預估 {from} – {to}",
       script: "下載旁白稿",
       cues: "下載錄音提示單",
     },

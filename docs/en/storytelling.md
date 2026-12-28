@@ -42,9 +42,11 @@ Write narration in the beat editor and save the cut. In the coverage panel choos
 
 For example, a three-second read against a two-second shot runs one second over. Shorten the line or adjust the edit yourself. Rehearsal estimates picture windows from contiguous clips on the primary video track only. If that track is hidden, the window stays unknown even if another track provides a representative shot. A missing, disjoint or overlapping window stays unknown. You can still time the line.
 
-Download **both** the script and cue sheet from the same review. The separate script contains the original narration, including any names you used. Check it before sharing. The cue sheet references the script and carries the estimated windows. Neither file contains footage, visual directions or rehearsal results. The video coverage JSON continues to omit narration.
+Choose **Download recording kit (ZIP)** for a matching pair of Storytelling JSON files and a printable `storytelling-reading.txt`. Extract the kit. The narrator can read the text file and tick off each take. A line without a clear picture window keeps its words and has no guessed time. The individual JSON downloads remain available.
 
-With the optional Storytelling CLI installed as described below, run these commands from the download directory. The second command rejects a mismatched pair. If the words or picture windows changed, download both files again.
+The saved narration can contain names. Review it before sharing. The cue sheet references the script and carries the estimated windows. The kit omits footage, visual directions and rehearsal results. The video coverage JSON continues to omit narration.
+
+With the optional Storytelling CLI installed as described below, run these commands from the extracted directory. The second command rejects a mismatched pair. If the words or picture windows changed, download both files again.
 
 ```sh
 storytelling render-narrative storytelling-script.json
@@ -59,7 +61,7 @@ From the OpenFilm repository root, substitute your project path. The CLI uses th
 pnpm --silent cli storytelling coverage --project film.openfilm > storytelling-coverage.json
 ```
 
-For a report, build the optional [Storytelling CLI at the pinned revision](https://github.com/bynanci/storytelling/tree/b01d0aa9e7cf6c2f9147733c1fe33f12ce6348be) (MIT). Run this in that checkout with Rust 1.89.0 installed.
+For a report, build the optional [Storytelling CLI at the pinned revision](https://github.com/bynanci/storytelling/tree/2966e57d09d8c4704e63fe0d13c444166bae9f4f) (MIT). Run this in that checkout with Rust 1.89.0 installed.
 
 ```sh
 cargo +1.89.0 build --release --locked -p storytelling-cli
@@ -77,6 +79,18 @@ To get a report directly from OpenFilm, provide both the absolute executable pat
 pnpm --silent cli storytelling coverage --project film.openfilm \
   --storytelling-bin /absolute/path/to/storytelling \
   --storytelling-sha256 "$STORYTELLING_SHA256"
+```
+
+To brief another editor, build the [read-only handoff example](https://github.com/bynanci/storytelling/tree/2966e57d09d8c4704e63fe0d13c444166bae9f4f/examples/consumer-sdk-v1) from the same Storytelling checkout. Put the coverage file and extracted script together. Run the following command to see missing shots and spoken units. The two sections are checked independently and use separate numbering. A silent beat, for instance, can still have a picture.
+
+Build the example at the root of the Storytelling repository, add `examples/consumer-sdk-v1/target/release` to `PATH`, then switch to the folder with the two JSON files.
+
+```sh
+cargo +1.89.0 build --release --locked --manifest-path examples/consumer-sdk-v1/Cargo.toml --bin storytelling-handoff
+```
+
+```sh
+storytelling-handoff --coverage storytelling-coverage.json --narrative storytelling-script.json
 ```
 
 ## Read the report

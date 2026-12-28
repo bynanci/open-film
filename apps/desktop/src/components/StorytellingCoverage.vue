@@ -17,6 +17,7 @@ import {
 } from "@openfilm/exporters";
 import WorkspaceLoading from "./WorkspaceLoading.vue";
 import { api } from "../api";
+import type { NarrationDownload } from "../recording-kit";
 import { shotTime } from "../i18n/format";
 
 const StorytellingFrame = defineAsyncComponent({
@@ -164,22 +165,28 @@ onMounted(() => {
 });
 
 function download(
-  content: string,
-  kind: "coverage" | "script" | "cues" | "checklist" = "coverage",
+  content: string | Blob,
+  kind: "coverage" | NarrationDownload["kind"] | "checklist" = "coverage",
 ) {
   const url = URL.createObjectURL(
-    new Blob([content], {
-      type:
-        kind === "checklist" ? "text/plain;charset=utf-8" : "application/json",
-    }),
+    typeof content === "string"
+      ? new Blob([content], {
+          type:
+            kind === "checklist"
+              ? "text/plain;charset=utf-8"
+              : "application/json",
+        })
+      : content,
   );
   const link = document.createElement("a");
   try {
     link.href = url;
     link.download =
-      kind === "checklist"
-        ? "storytelling-checklist.txt"
-        : `storytelling-${kind}.json`;
+      kind === "recording"
+        ? "storytelling-recording.zip"
+        : kind === "checklist"
+          ? "storytelling-checklist.txt"
+          : `storytelling-${kind}.json`;
     document.body.append(link);
     link.click();
   } finally {
@@ -229,10 +236,7 @@ function choiceLabel(
 
 async function run(
   recheck: boolean,
-  action?:
-    | { kind: "script" | "cues"; json: string }
-    | { kind: "checklist" }
-    | Inspection,
+  action?: NarrationDownload | { kind: "checklist" } | Inspection,
 ) {
   const previous = review.value;
   if (props.busy || operation || (recheck && !previous)) return;
@@ -246,6 +250,13 @@ async function run(
     lastGap = -1;
   }
   try {
+    // Load optional ZIP support before the final saved-cut check. There must
+    // be no asynchronous work between the check and the actual download.
+    const pack =
+      action?.kind === "recording"
+        ? (await import("../recording-kit")).recordingKit
+        : undefined;
+    if (operation !== request) return;
     const state = await api.storytellingSnapshot(
       props.composition.id,
       request.signal,
@@ -289,7 +300,9 @@ async function run(
         }
       } else if (action?.kind === "checklist")
         download(checklist(next.coverage), "checklist");
-      else if (action) download(action.json, action.kind);
+      else if (action?.kind === "recording") {
+        if (pack) download(pack(action, t), "recording");
+      } else if (action) download(action.json, action.kind);
       else download(json);
     } else review.value = next;
   } catch {

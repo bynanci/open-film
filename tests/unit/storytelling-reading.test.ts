@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+import { buildStorytellingNarration } from "@openfilm/exporters";
+import { recordingKit } from "../../apps/desktop/src/recording-kit";
 import { afterEach, expect, it, vi } from "vitest";
 import { formatDuration } from "../../apps/desktop/src/i18n/format";
 import {
@@ -81,6 +83,7 @@ it("times only explicit reads and leaves the exported pair unchanged", async () 
   vi.spyOn(performance, "now").mockImplementation(() => now);
   await view.click("time");
   expect(view.get("cues")!.props.disabled).toBe(true);
+  expect(view.get("recording")!.props.disabled).toBe(true);
   now = 3450;
   await view.click("time");
   expect(view.output()).toContain("storytelling.voice.over 00:01.5");
@@ -98,9 +101,17 @@ it("times only explicit reads and leaves the exported pair unchanged", async () 
   expect(view.output()).not.toContain("storytelling.voice.over");
   await view.click("script");
   await view.click("cues");
+  await view.click("recording");
   expect(view.download.mock.calls).toEqual([
     [{ kind: "script", json: JSON.stringify(view.data.document) }],
     [{ kind: "cues", json: JSON.stringify(view.data.sheet) }],
+    [
+      {
+        kind: "recording",
+        document: view.data.document,
+        sheet: view.data.sheet,
+      },
+    ],
   ]);
   expect(view.build).toHaveBeenCalledTimes(1);
 });
@@ -159,4 +170,62 @@ it("keeps unsafe text out of diagnostics and can retry", async () => {
   expect(view.get("cues")).toBeUndefined();
   await view.click("toggle");
   expect(view.get("text")!.text).toBe("One");
+});
+
+it("keeps the printable copy private, deterministic and paired with the exact timeline windows", async () => {
+  const story = {
+    id: "private-story",
+    title: "Private heading",
+    beats: [
+      {
+        id: "private-beat",
+        title: "Private title",
+        script: {
+          narration: "  車門打開。\n誰在月台？  ",
+          visualDirection: "Private shot",
+        },
+      },
+    ],
+  };
+  const build = (start: number) =>
+    buildStorytellingNarration(story, {
+      id: "private-cut",
+      storyId: story.id,
+      duration: 5,
+      tracks: [
+        {
+          id: "private-track",
+          type: "video",
+          clips: [
+            {
+              id: "private-clip",
+              assetId: "private-camera",
+              beatId: "private-beat",
+              timelineStart: start,
+              timelineDuration: 1.125,
+            },
+          ],
+        },
+      ],
+    });
+  const first = await build(0.001);
+  const later = await build(0.002);
+  const text = (name: string, args?: Record<string, string>) =>
+    args ? args.from + " – " + args.to : name;
+  const zip = recordingKit(first, text);
+  expect(zip.type).toBe("application/zip");
+  expect(await zip.arrayBuffer()).toEqual(
+    await recordingKit(first, text).arrayBuffer(),
+  );
+  const stored = await zip.text();
+  expect(stored).toContain("00:00.001 – 00:01.126");
+  expect(stored).toContain("  車門打開。\n誰在月台？  ");
+  expect(stored).not.toMatch(/private/iu);
+  expect(() =>
+    recordingKit({ document: first.document, sheet: later.sheet }, text),
+  ).toThrow(/Mismatched Storytelling narration/u);
+  first.sheet.cues[0]!.source.unit_id = "unit-2";
+  expect(() => recordingKit(first, text)).toThrow(
+    /Mismatched Storytelling cue/u,
+  );
 });
