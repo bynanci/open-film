@@ -31,6 +31,11 @@ export default {
       running: "計測中です。読み終えたら「試し読みを終了」を選んでください。",
       local:
         "時間だけを計測し、録音はしません。段落を移動すると計測結果は消えます。",
+      remember: "試し読みを閉じるまで段落ごとの計測結果を残す",
+      untimed: "まだ計測していません。録音はしません。",
+      progress: "計測済み {done} / {total} 段落・時間超過 {over} 段落",
+      revisit: "次の時間超過の段落へ",
+      units: "台本の {voice} は映像リストの {picture} に対応します",
       elapsed: "読み上げ時間 {duration}",
       over: "超過 {duration}",
       left: "残り {duration}",

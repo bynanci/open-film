@@ -38,7 +38,11 @@ Check the struck and underlined changes with **Listen to source**. To quote the 
 
 ## Rehearse a voice-over
 
-Write narration in the beat editor and save the cut. In the coverage panel choose **Rehearse narration and get a cue sheet**. Only beats with saved narration appear. Choose **Start read**, read the line aloud and choose **Finish read**. The stopwatch shows how much picture time remains or how far you ran over. It uses no microphone. Moving to another line clears the reading. After the read, choose **Edit this line in the outline** to focus the narration field of that beat. Save any changes and review the cut again.
+Write narration in the beat editor and save the cut. In the coverage panel choose **Rehearse narration and get a cue sheet**. Only beats with saved narration appear. Choose **Start read**, read the line aloud and choose **Finish read**. The stopwatch shows how much picture time remains or how far you ran over. It uses no microphone. By default, moving to another line clears the result. After the read, choose **Edit this line in the outline** to focus the narration field of that beat. Save any changes and review the cut again.
+
+**Picture and script numbers can differ.** If the second shot is a silent station clock, the next spoken line can be `unit-2` in the script and `unit-3` on the picture list. Rehearsal shows both identifiers when they differ. Use the picture number for pickups and the script number for its matching cue sheet. This comparison stays on screen.
+
+For several lines, select **Keep times for each line until I close rehearsal**. Only the last completed read for each line counts. Choose **Next line over time** to revisit a line that ran long. Lines without a picture estimate never count as overruns. Clearing the checkbox, closing rehearsal or changing the saved cut clears all read times.
 
 For example, a three-second read against a two-second shot runs one second over. Shorten the line or adjust the edit yourself. Rehearsal estimates picture windows from contiguous clips on the primary video track only. If that track is hidden, the window stays unknown even if another track provides a representative shot. A missing, disjoint or overlapping window stays unknown. You can still time the line.
 

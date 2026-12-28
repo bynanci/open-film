@@ -17,7 +17,12 @@ afterEach(() => {
 });
 function fixture() {
   const data = {
-    document: { words: ["One", "Two"] },
+    document: {
+      units: [
+        { id: "unit-1", text: "One" },
+        { id: "unit-2", text: "Two" },
+      ],
+    },
     sheet: { cues: [1, 2] },
     rows: [
       {
@@ -36,6 +41,10 @@ function fixture() {
     story: { id: "first" },
     composition: { id: "cut" },
     busy: false,
+    coverageUnits: new Map([
+      ["first", "unit-1"],
+      ["third", "unit-3"],
+    ]),
     onDownload: download,
     onEditNarration: vi.fn(),
   });
@@ -74,6 +83,20 @@ function fixture() {
         .join(" "),
   };
 }
+
+it("matches narration to the shot list by beat even when a silent beat changes the numbers", async () => {
+  const view = fixture();
+  await view.click("toggle");
+  expect(view.get("units")).toBeUndefined();
+  await view.click("next");
+  expect(view.get("units")?.text).toBe(
+    "storytelling.voice.units unit-2 unit-3",
+  );
+  await view.click("script");
+  expect(view.download.mock.calls[0]![0].json).not.toContain("unit-3");
+  await view.click("prev");
+  expect(view.get("units")).toBeUndefined();
+});
 
 it("times only explicit reads and leaves the exported pair unchanged", async () => {
   const view = fixture();
@@ -228,4 +251,70 @@ it("keeps the printable copy private, deterministic and paired with the exact ti
   expect(() => recordingKit(first, text)).toThrow(
     /Mismatched Storytelling cue/u,
   );
+});
+
+it("keeps only the last completed read per line on request and revisits overruns", async () => {
+  const view = fixture();
+  let now = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  await view.click("toggle");
+  const remember = async (checked: boolean) => {
+    const box = view.get("remember")!;
+    (box.props.onChange as (event: unknown) => void)({ target: { checked } });
+    await vue.nextTick();
+  };
+  expect(view.get("remember")?.props.checked).toBe(false);
+  await view.click("time");
+  now += 3000;
+  await view.click("time");
+  await remember(true);
+  expect(view.output()).toContain("storytelling.voice.progress 1 2 1");
+  await view.click("next");
+  expect(view.output()).not.toContain("storytelling.voice.elapsed");
+  await view.click("time");
+  expect(view.get("remember")?.props.disabled).toBe(true);
+  expect(view.get("revisit")?.props.disabled).toBe(true);
+  now += 20000;
+  await view.click("time");
+  expect(view.output()).toContain("storytelling.voice.progress 2 2 1");
+  await view.click("revisit");
+  expect(view.get("text")!.text).toBe("One");
+  expect(view.output()).toContain("storytelling.voice.over 00:01");
+  await view.click("time");
+  now += 700;
+  await view.click("next");
+  await view.click("prev");
+  expect(view.output()).toContain("storytelling.voice.over 00:01");
+  await view.click("time");
+  now += 2000;
+  await view.click("time");
+  expect(view.output()).toContain("storytelling.voice.progress 2 2 0");
+  expect(view.get("revisit")).toBeUndefined();
+  await remember(false);
+  await view.click("next");
+  await view.click("prev");
+  expect(view.output()).not.toContain("storytelling.voice.elapsed");
+  await remember(true);
+  expect(view.output()).toContain("storytelling.voice.progress 0 2 0");
+  expect(view.download).not.toHaveBeenCalled();
+});
+
+it("clears opt-in rehearsal history when closing or replacing the saved cut", async () => {
+  const view = fixture();
+  await view.click("toggle");
+  for (const action of ["close", "replace"]) {
+    expect(view.get("remember")?.props.checked).toBe(false);
+    (view.get("remember")!.props.onChange as (event: unknown) => void)({
+      target: { checked: true },
+    });
+    await view.click("time");
+    await view.click("time");
+    expect(view.output()).toContain("storytelling.voice.progress 1 2");
+    if (action === "close") await view.click("toggle");
+    else view.props.composition = { id: "other" };
+    await vue.nextTick();
+    await view.click("toggle");
+    expect(view.get("remember")?.props.checked).toBe(false);
+    expect(view.output()).not.toContain("storytelling.voice.elapsed");
+  }
 });

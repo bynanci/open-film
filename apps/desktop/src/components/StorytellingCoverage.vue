@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // SPDX-License-Identifier: Apache-2.0
 import {
+  computed,
   defineAsyncComponent,
   onBeforeUnmount,
   onMounted,
@@ -55,6 +56,17 @@ function inspect(snapshot: Snapshot, choices = new Map<string, string>()) {
   return { snapshot, choices, coverage };
 }
 const review = shallowRef<ReturnType<typeof inspect>>();
+// Coverage includes silent beats. Its public aliases belong to this review
+// only and must never be joined to a narration by ordinal.
+const coverageUnits = computed(() => {
+  const coverage = review.value?.coverage;
+  return new Map(
+    coverage?.rows.map(
+      ({ beatId }, index) =>
+        [beatId, coverage.document.mappings[index]!.unit_ref.unit_id] as const,
+    ),
+  );
+});
 const shotList = ref<HTMLOListElement>();
 type Inspection = { kind: "frames"; beatId: string; clipId: string };
 const frame = shallowRef<{
@@ -484,6 +496,7 @@ async function run(
         )
       "
       :story="review.snapshot.story"
+      :coverage-units="coverageUnits"
       :composition="review.snapshot.composition"
       :busy="busy || loading"
       @download="run(true, $event)"
