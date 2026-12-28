@@ -61,7 +61,10 @@ interface HostNode {
   value: unknown;
   selected: boolean;
   options: HostNode[];
+  ontimeupdate?: (() => void) | null;
   pause: () => void;
+  load: () => void;
+  removeAttribute: (name: string) => void;
   addEventListener: () => void;
   removeEventListener: () => void;
   getBoundingClientRect: () => {
@@ -123,7 +126,16 @@ function node(tag: string, text = ""): HostNode {
         .flatMap(flatten)
         .filter((item) => item.tag === "option");
     },
-    pause: () => undefined,
+    pause() {
+      this.paused = true;
+    },
+    load() {
+      this.paused = true;
+      this.currentTime = 0;
+    },
+    removeAttribute(name) {
+      delete this.props[name];
+    },
     addEventListener: () => undefined,
     removeEventListener: () => undefined,
     getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 450 }),
@@ -289,6 +301,14 @@ async function mountTimeline(
       querySelector: () => null,
       getElementById: () => null,
     }),
+  );
+  vi.stubGlobal(
+    "HTMLVideoElement",
+    class {
+      static [Symbol.hasInstance](node: HostNode | null) {
+        return node?.tagName === "VIDEO";
+      }
+    },
   );
   vi.stubGlobal("Document", class {});
   vi.stubGlobal("ShadowRoot", class {});
@@ -1866,7 +1886,8 @@ describe("Timeline clip render boundary", () => {
     const seek = async () => {
       const player = flatten(view.root).find((item) => item.tag === "video")!;
       player.currentTime = 1.5;
-      (player.props.onTimeupdate as () => void)();
+      expect(player.ontimeupdate).toBeTypeOf("function");
+      player.ontimeupdate!();
       await settle();
     };
     await seek();
@@ -1911,6 +1932,28 @@ describe("Timeline clip render boundary", () => {
     expect(clip.timelineDuration).toBe(4);
     expect(clip.sourceOut).toBe(4);
     expect(JSON.stringify(state)).toBe(before);
+    view.assertReadOnly();
+  });
+
+  it("disconnects the old source while the editor history stays mounted", async () => {
+    const view = await mountTimeline(fixture(1));
+    const player = () =>
+      flatten(view.root).find((item) => item.tag === "video");
+    const previous = player()!;
+    expect(previous.ontimeupdate).toBeTypeOf("function");
+    expect(previous.props.src).toBeTruthy();
+    previous.currentTime = 1;
+    previous.paused = false;
+    view.props.active = false;
+    await settle();
+    expect(previous.ontimeupdate).toBeNull();
+    expect(previous.paused).toBe(true);
+    expect(previous.currentTime).toBe(0);
+    expect(previous.props).not.toHaveProperty("src");
+    view.props.active = true;
+    await settle();
+    expect(player()).not.toBe(previous);
+    expect(player()?.ontimeupdate).toBeTypeOf("function");
     view.assertReadOnly();
   });
 
