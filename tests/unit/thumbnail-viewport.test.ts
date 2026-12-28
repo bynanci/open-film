@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, expect, it, vi } from "vitest";
-import { whenThumbnailNear } from "../../apps/desktop/src/thumbnail-viewport";
+import * as thumbnails from "../../apps/desktop/src/thumbnail-viewport";
+import {
+  flatten,
+  loadComponent,
+  mountComponent,
+  vue,
+} from "./helpers/vue-sfc-host";
+
+const { whenThumbnailNear } = thumbnails;
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -9,6 +17,77 @@ it("serves thumbnails in webviews without an intersection observer", () => {
   const load = vi.fn();
   whenThumbnailNear({} as Element, load);
   expect(load).toHaveBeenCalledOnce();
+});
+
+it("bounds loaded timeline images after scrolling 500 clips and keeps recent and selected images", async () => {
+  const observed = new Set<Element>();
+  let deliver!: (elements: Element[], visible: boolean) => void;
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(callback: IntersectionObserverCallback) {
+        deliver = (elements, isIntersecting) =>
+          callback(
+            elements.map(
+              (target) =>
+                ({ target, isIntersecting }) as IntersectionObserverEntry,
+            ),
+            this as unknown as IntersectionObserver,
+          );
+      }
+      observe(element: Element) {
+        observed.add(element);
+      }
+      unobserve(element: Element) {
+        observed.delete(element);
+      }
+    },
+  );
+  const clip = loadComponent("apps/desktop/src/components/TimelineClip.vue", {
+    "../thumbnail-viewport": thumbnails,
+    "vue-i18n": { useI18n: () => ({ t: String }) },
+    "../i18n": { formatDuration: String, formatNumber: String },
+  });
+  const items = Array.from({ length: 500 }, (_, index) => ({
+    clip: { id: String(index), timelineDuration: 3 },
+    selected: index === 0,
+    thumbnailSrc: `/thumb/${index}`,
+  }));
+  const mounted = mountComponent(
+    () => items.map((props) => vue.h(clip, props)),
+    {},
+  );
+  const buttons = flatten(mounted.root).filter((node) => node.tag === "button");
+  const targets = [...observed];
+  const image = (index: number) =>
+    buttons[index]!.children.find((node) => node.tag === "img");
+  try {
+    expect(observed.size).toBe(500);
+    deliver(targets, false);
+    const selected = image(0);
+    expect(selected).toBeDefined();
+    for (let i = 0; i < targets.length; i += 10) {
+      deliver(targets.slice(Math.max(0, i - 10), i), false);
+      deliver(targets.slice(i, i + 10), true);
+      await vue.nextTick();
+      expect(image(i)?.props.src).toBe(`/thumb/${i}`);
+    }
+    expect(buttons.filter((_, i) => image(i)).length).toBeLessThanOrEqual(43);
+    expect(image(0)).toBe(selected);
+    expect(image(1)).toBeUndefined();
+    const recent = image(480);
+    expect(recent).toBeDefined();
+    deliver(targets.slice(490), false);
+    deliver(targets.slice(480, 490), true);
+    await vue.nextTick();
+    expect(image(480)).toBe(recent);
+    deliver(targets.slice(0, 10), true);
+    await vue.nextTick();
+    expect(image(1)?.props.src).toBe("/thumb/1");
+  } finally {
+    mounted.unmount();
+  }
+  expect(observed.size).toBe(0);
 });
 
 it("shares observation across the page and drops callbacks for old beats", () => {

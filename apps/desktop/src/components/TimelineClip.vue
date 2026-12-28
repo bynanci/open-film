@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, h, onBeforeUnmount, onMounted, ref } from "vue";
-import { whenThumbnailNear } from "../thumbnail-viewport";
+import { observeTimelineThumbnail } from "../thumbnail-viewport";
 import type { Clip, MediaAsset } from "@openfilm/core";
 import type { SourceStatus } from "../api";
 import { useI18n } from "vue-i18n";
@@ -30,8 +30,8 @@ const nearby = ref(!canObserve);
 let stopWaiting: (() => void) | undefined;
 onMounted(() => {
   if (canObserve && button.value)
-    stopWaiting = whenThumbnailNear(button.value, () => {
-      nearby.value = true;
+    stopWaiting = observeTimelineThumbnail(button.value, (visible) => {
+      nearby.value = visible;
     });
 });
 onBeforeUnmount(() => stopWaiting?.());

@@ -33,14 +33,15 @@ function asset(dimensions?: MediaAsset["dimensions"]): MediaAsset {
   };
 }
 
-function assetCard(observe = whenThumbnailNear) {
+const icon = loadComponent("apps/desktop/src/components/Icon.vue", {});
+function assetCard(observe = whenThumbnailNear, t = (key: string) => key) {
   return loadComponent("apps/desktop/src/components/AssetCard.vue", {
     "../thumbnail-viewport": { whenThumbnailNear: observe },
-    "vue-i18n": { useI18n: () => ({ t: (key: string) => key }) },
+    "vue-i18n": { useI18n: () => ({ t }) },
     "../api": { thumbnailUrl: () => "/thumbnail" },
     "../i18n": { formatDuration: () => "00:00" },
     "../sourcePresentation": { sourcePreview },
-    "./Icon.vue": { render: () => null },
+    "./Icon.vue": icon,
   });
 }
 
@@ -58,6 +59,77 @@ function mount(
 }
 
 describe("memory thumbnails preserve source composition", () => {
+  it("keeps controls available before creating a nearby thumbnail", async () => {
+    let show!: () => void;
+    const button = mount(undefined, false, (_element, load) => {
+      show = load;
+      return undefined;
+    });
+    const image = () => button.children.find((node) => node.tag === "img");
+    expect(button.props["aria-label"]).toBe("media.card.inspect");
+    expect(image()).toBeUndefined();
+    show();
+    await vue.nextTick();
+    expect(image()?.props).toMatchObject({
+      src: "/thumbnail",
+      alt: "photo.jpg",
+    });
+  });
+
+  it("reuses labels during selection and saves while tracking metadata, choices and locale", async () => {
+    const locale = vue.ref("en");
+    const t = vi.fn((key: string, params?: { name: string }) =>
+      [locale.value, key, params?.name].join(" "),
+    );
+    const card = assetCard(whenThumbnailNear, t);
+    const props = vue.reactive({
+      asset: asset(),
+      selected: false,
+      mutationDisabled: false,
+      choice: false,
+      chosen: false,
+    });
+    const view = mountComponent(() => vue.h(card, { ...props }), {});
+    cleanups.push(view.unmount);
+    await vue.nextTick();
+    const buttons = () =>
+      flatten(view.root).filter((node) => node.tag === "button");
+    const labels = () => buttons().map((node) => node.props["aria-label"]);
+    expect(labels()).toContain("en media.card.inspect photo.jpg");
+    t.mockClear();
+    props.selected = true;
+    props.mutationDisabled = true;
+    await vue.nextTick();
+    expect(buttons()[0]!.props["aria-pressed"]).toBe(true);
+    expect(
+      buttons()
+        .slice(1)
+        .map((button) => button.props.disabled),
+    ).toEqual([true, true, true]);
+    props.mutationDisabled = false;
+    await vue.nextTick();
+    expect(
+      buttons()
+        .slice(1)
+        .every((button) => !button.props.disabled),
+    ).toBe(true);
+    expect(t).not.toHaveBeenCalled();
+
+    props.asset.name = "new.jpg";
+    props.asset.state.favorite = true;
+    await vue.nextTick();
+    expect(labels()).toContain("en media.card.unfavorite new.jpg");
+    locale.value = "ja";
+    await vue.nextTick();
+    expect(labels()).toContain("ja media.card.unfavorite new.jpg");
+    props.choice = true;
+    await vue.nextTick();
+    expect(labels()).toEqual(["ja media.card.select new.jpg"]);
+    props.chosen = true;
+    await vue.nextTick();
+    expect(labels()).toEqual(["ja media.card.remove new.jpg"]);
+  });
+
   it("retries a failed thumbnail when the same Library card is reactivated", async () => {
     const visible = vue.ref(true);
     const card = assetCard();

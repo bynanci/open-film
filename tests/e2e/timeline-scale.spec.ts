@@ -407,6 +407,17 @@ test("keeps 500 video clips on cached lazy thumbnails and decodes only the selec
 
   expect([...requestedSources]).toEqual(["asset-000"]);
 
+  // Editing a large cut should not keep the entire replacement menu in
+  // the DOM. Focusing the native select must still support keyboard access.
+  const replacement = editor.getByLabel("Replacement media", { exact: true });
+  const options = replacement.locator("option");
+  await expect(options).toHaveCount(1);
+  await replacement.focus();
+  await expect(options).toHaveCount(500);
+  await expect(replacement.locator('option[value="asset-000"]')).toHaveCount(0);
+  await replacement.selectOption("asset-001");
+  await expect(replacement).toHaveValue("asset-001");
+
   const monitor = editor.locator(".editor-player-region");
   const storyRail = editor.locator(".editor-story-rail");
   await expect(monitor).toBeInViewport({ ratio: 1 });
@@ -445,6 +456,15 @@ test("keeps 500 video clips on cached lazy thumbnails and decodes only the selec
     "true",
   );
   await expect(player).toHaveAttribute("src", /\/source\/asset-499(?:\?|$)/);
+  await expect(editor.locator(".editor-clip")).toHaveCount(500);
+  await expect(options).toHaveCount(1);
+  await expect(replacement).toHaveValue("");
+  await replacement.focus();
+  await expect(options).toHaveCount(500);
+  await replacement.press("ArrowDown");
+  await expect(replacement).not.toHaveValue("");
+  await expect(replacement.locator('option[value="asset-499"]')).toHaveCount(0);
+  await page.locator("#clip-scale-499").focus();
   const finalLane = editor.getByRole("group", {
     name: "Chapter 10 clips",
     exact: true,
@@ -465,6 +485,8 @@ test("keeps 500 video clips on cached lazy thumbnails and decodes only the selec
     "true",
   );
   await expect(player).toHaveAttribute("src", /\/source\/asset-498(?:\?|$)/);
+  await expect(replacement).toHaveValue("");
+  await expect(options).toHaveCount(1);
   await expect(page.locator("#clip-scale-498")).toBeInViewport({ ratio: 1 });
   await expect(monitor).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => window.scrollY)).toBe(initialDocumentScroll);
@@ -494,6 +516,7 @@ test("keeps 500 video clips on cached lazy thumbnails and decodes only the selec
   expect(state.composition.tracks[0].clips).toHaveLength(500);
   expect(state.composition.tracks[0].clips[498].transform.volume).toBe(0);
   await expect(page.locator("video")).toHaveCount(1);
+  expect(pageErrors).toEqual([]);
   expect([...requestedSources].sort()).toEqual([
     "asset-000",
     "asset-498",

@@ -6,6 +6,53 @@ let choices: IntersectionObserver | undefined;
 const visible = new Map<Element, DOMRectReadOnly>();
 let frame: number | undefined;
 
+// A long timeline keeps its keyboard targets mounted. Keep a few screens of
+// images for short scroll reversals, without pinning every visited thumbnail.
+const recentLimit = 32;
+const recent = new Set<Element>();
+const clips = new WeakMap<
+  Element,
+  { shown: boolean; show: (visible: boolean) => void }
+>();
+let timeline: IntersectionObserver | undefined;
+
+export function observeTimelineThumbnail(
+  element: Element,
+  show: (visible: boolean) => void,
+) {
+  timeline ??= new IntersectionObserver(
+    (entries) => {
+      for (const { target, isIntersecting } of entries) {
+        const clip = clips.get(target);
+        if (!clip) continue;
+        if (isIntersecting) {
+          recent.delete(target);
+          if (!clip.shown) {
+            clip.shown = true;
+            clip.show(true);
+          }
+        } else if (clip.shown) recent.add(target);
+      }
+      // Process re-entries before retiring anything from this batch.
+      while (recent.size > recentLimit) {
+        const target = recent.values().next().value!;
+        recent.delete(target);
+        const clip = clips.get(target)!;
+        clip.shown = false;
+        clip.show(false);
+      }
+    },
+    { rootMargin: "160px" },
+  );
+  clips.set(element, { shown: false, show });
+  timeline.observe(element);
+  return () => {
+    timeline!.unobserve(element);
+    recent.delete(element);
+    clips.delete(element);
+  };
+}
+
 function show(target: Element, observer: IntersectionObserver) {
   const ready = waiting.get(target);
   if (!ready) return;

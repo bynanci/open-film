@@ -41,6 +41,7 @@ import {
 } from "@openfilm/core";
 import { api, sourceUrl, titlePreviewUrl, type SourceStatus } from "../api";
 import { useRecordTransport } from "../composables/useRecordTransport";
+import { releasePreviewPlayer } from "../monitor";
 import PhotoPresentationPreview from "./PhotoPresentationPreview.vue";
 import NativeTitlePreview from "./NativeTitlePreview.vue";
 import NativeCaptionPreview from "./NativeCaptionPreview.vue";
@@ -456,6 +457,7 @@ interface Resource {
   owner: string;
   entry: ResolvedSequenceClip;
   element: HTMLMediaElement | HTMLImageElement | null;
+  comparison?: HTMLVideoElement;
   ready: boolean;
   failed: boolean;
   running: boolean;
@@ -464,7 +466,6 @@ interface Resource {
 }
 const pictures = new Map<string, Resource>();
 const sounds = new Map<string, Resource>();
-const comparisonVideos = new Map<string, HTMLVideoElement>();
 const banks = shallowRef<Resource[]>([]);
 const layers = shallowRef<Resource[]>([]);
 const audible = shallowRef<Resource[]>([]);
@@ -501,20 +502,17 @@ function media(resource: Resource): HTMLMediaElement | undefined {
     ? (resource.element as HTMLMediaElement | undefined)
     : undefined;
 }
+function releaseComparison(resource: Resource) {
+  if (!resource.comparison) return;
+  releasePreviewPlayer(resource.comparison);
+  resource.comparison = undefined;
+}
 function release(resource: Resource) {
-  const comparison = comparisonVideos.get(resource.key);
-  if (comparison) {
-    comparison.pause();
-    comparison.removeAttribute("src");
-    comparison.load();
-    comparisonVideos.delete(resource.key);
-  }
+  releaseComparison(resource);
   const element = media(resource);
   if (element) {
-    element.pause();
     element.muted = true;
-    element.removeAttribute?.("src");
-    element.load?.();
+    releasePreviewPlayer(element);
   }
   resource.element = null;
   resource.running = false;
@@ -694,7 +692,11 @@ function reconcile(
     }
     const result = resolve(frame);
     const primary = result.primary;
-    const next = nextPrimary(frame, primary);
+    // The paused inspector needs the visible transition layers only.
+    const next =
+      props.previewFrame === undefined
+        ? nextPrimary(frame, primary)
+        : undefined;
     banks.value = [primary, next]
       .filter((entry): entry is ResolvedSequenceClip => !!entry)
       .map((entry) => resourceFor(entry));
@@ -834,15 +836,14 @@ function run(resource: Resource, running: boolean) {
   }
 }
 function bindComparisonVideo(resource: Resource, element: unknown) {
-  if (!(element instanceof HTMLVideoElement)) {
-    comparisonVideos.delete(resource.key);
-    return;
-  }
-  comparisonVideos.set(resource.key, element);
+  // The wipe can close while its primary picture stays mounted.
+  if (element !== resource.comparison) releaseComparison(resource);
+  if (!(element instanceof HTMLVideoElement)) return;
+  resource.comparison = element;
   syncComparisonVideo(resource);
 }
 function syncComparisonVideo(resource: Resource) {
-  const comparison = comparisonVideos.get(resource.key);
+  const comparison = resource.comparison;
   if (!comparison) return;
   const source = media(resource);
   if (!source || props.splitWipePercent === undefined || !props.active) {
@@ -1153,7 +1154,10 @@ function select(resource: Resource) {
 watch(
   () => props.previewFrame,
   (frame) => {
+    const before = transport.frame.value;
     if (frame !== undefined) transport.seek(frame);
+    // Switching modes at the same frame bypasses the frame watcher below.
+    if (resolved.value && before === transport.frame.value) reconcile();
   },
   { immediate: true, flush: "sync" },
 );

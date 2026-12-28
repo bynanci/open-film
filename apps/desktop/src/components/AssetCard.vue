@@ -49,32 +49,49 @@ onBeforeUnmount(() => stopWaiting?.());
 onActivated(() => {
   failed.value = false;
 });
-const previewAspect = computed(() => {
+const previewStyle = computed(() => {
   const dimensions = props.asset.dimensions;
-  if (!dimensions || dimensions.width <= 0 || dimensions.height <= 0) return 1;
-  return Math.min(1.6, Math.max(0.68, dimensions.width / dimensions.height));
+  const ratio =
+    dimensions && dimensions.width > 0 && dimensions.height > 0
+      ? dimensions.width / dimensions.height
+      : 1;
+  return {
+    "--asset-aspect-ratio": String(Math.min(1.6, Math.max(0.68, ratio))),
+    "--asset-object-fit": ratio < 0.68 || ratio > 1.6 ? "contain" : "cover",
+  };
 });
-const previewFit = computed(() => {
-  const dimensions = props.asset.dimensions;
-  if (!dimensions || dimensions.width <= 0 || dimensions.height <= 0)
-    return "cover";
-  const ratio = dimensions.width / dimensions.height;
-  return ratio < 0.68 || ratio > 1.6 ? "contain" : "cover";
-});
-const previewStyle = computed(() => ({
-  "--asset-aspect-ratio": String(previewAspect.value),
-  "--asset-object-fit": previewFit.value,
-}));
 const sourceInfo = computed(() => sourcePreview(props.asset));
-const kind = computed(() =>
-  sourceInfo.value.requiresReframedExport
+// Busy changes disable every card on the page. Reuse translations until
+// the asset, choice or locale changes, including when a thumbnail arrives.
+const labels = computed(() => {
+  const { mediaType, name, state } = props.asset;
+  const kind = sourceInfo.value.requiresReframedExport
     ? "kind360"
-    : props.asset.mediaType === "image"
+    : mediaType === "image"
       ? "kindPhoto"
-      : props.asset.mediaType === "audio"
+      : mediaType === "audio"
         ? "kindAudio"
-        : "kindVideo",
-);
+        : "kindVideo";
+  return {
+    kind: t(`media.source.${kind}`),
+    image: t(
+      `media.card.${props.choice ? (props.chosen ? "remove" : "select") : "inspect"}`,
+      { name },
+    ),
+    actions: props.choice
+      ? undefined
+      : {
+          favorite: t(
+            `media.card.${state.favorite ? "unfavorite" : "favorite"}`,
+            { name },
+          ),
+          lock: t(`media.card.${state.locked ? "unlock" : "lock"}`, { name }),
+          reject: t(`media.card.${state.rejected ? "restore" : "reject"}`, {
+            name,
+          }),
+        },
+  };
+});
 // Reimport can rebuild the same cache URI. A fresh catalog object means retry
 // a thumbnail that failed earlier, without requiring the Library to remount.
 watch(
@@ -107,23 +124,16 @@ watch(
         "
         class="asset-image-button"
         :style="previewStyle"
-        :aria-label="
-          t(
-            `media.card.${choice ? (chosen ? 'remove' : 'select') : 'inspect'}`,
-            {
-              name: asset.name,
-            },
-          )
-        "
+        :aria-label="labels.image"
         :aria-pressed="choice ? !!chosen : !!selected"
         :disabled="choice && mutationDisabled"
         @click="$emit('select', asset)"
       >
         <img
-          v-if="asset.thumbnailUri && !failed"
+          v-if="nearby && asset.thumbnailUri && !failed"
           crossorigin="anonymous"
-          :src="nearby ? thumbnailUrl(asset.id) : undefined"
-          :alt="nearby ? asset.name : ''"
+          :src="thumbnailUrl(asset.id)"
+          :alt="asset.name"
           decoding="async"
           loading="lazy"
           @error="failed = true"
@@ -155,7 +165,7 @@ watch(
                   : 'image'
             "
             :size="12"
-          />{{ t(`media.source.${kind}`) }}</span
+          />{{ labels.kind }}</span
         >
         <span v-if="asset.duration !== undefined" class="asset-duration">{{
           formatDuration(asset.duration)
@@ -198,14 +208,10 @@ watch(
         {{ t("media.card.rejectedState") }}
       </span>
     </div>
-    <div v-if="!choice" class="asset-actions">
+    <div v-if="labels.actions" class="asset-actions">
       <button
         :class="{ active: asset.state.favorite }"
-        :aria-label="
-          t(`media.card.${asset.state.favorite ? 'unfavorite' : 'favorite'}`, {
-            name: asset.name,
-          })
-        "
+        :aria-label="labels.actions.favorite"
         :aria-pressed="!!asset.state.favorite"
         :disabled="mutationDisabled"
         @click="$emit('toggle', asset, 'favorite')"
@@ -214,11 +220,7 @@ watch(
       </button>
       <button
         :class="{ active: asset.state.locked }"
-        :aria-label="
-          t(`media.card.${asset.state.locked ? 'unlock' : 'lock'}`, {
-            name: asset.name,
-          })
-        "
+        :aria-label="labels.actions.lock"
         :aria-pressed="!!asset.state.locked"
         :disabled="mutationDisabled"
         @click="$emit('toggle', asset, 'locked')"
@@ -227,11 +229,7 @@ watch(
       </button>
       <button
         :class="{ active: asset.state.rejected }"
-        :aria-label="
-          t(`media.card.${asset.state.rejected ? 'restore' : 'reject'}`, {
-            name: asset.name,
-          })
-        "
+        :aria-label="labels.actions.reject"
         :aria-pressed="!!asset.state.rejected"
         :disabled="mutationDisabled"
         @click="$emit('toggle', asset, 'rejected')"

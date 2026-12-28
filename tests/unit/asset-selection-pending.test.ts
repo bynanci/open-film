@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { transformSync } from "esbuild";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { flatten, loadComponent, mountComponent } from "./helpers/vue-sfc-host";
 
 interface Asset {
   id: string;
@@ -22,15 +23,22 @@ const vue = requireDesktop("vue") as {
   proxyRefs: <T extends object>(value: T) => T;
   [key: string]: unknown;
 };
-const { parse, compileTemplate } = requireDesktop("@vue/compiler-sfc") as {
-  parse: (source: string) => { descriptor: { template: { content: string } } };
+const { compileTemplate } = requireDesktop("@vue/compiler-sfc") as {
   compileTemplate: (options: object) => { code: string; errors: unknown[] };
 };
 const appSource = readFileSync(resolve("apps/desktop/src/App.vue"), "utf8");
-const cardSource = readFileSync(
-  resolve("apps/desktop/src/components/AssetCard.vue"),
-  "utf8",
-);
+const t = (key: string) => key;
+const assetCard = loadComponent("apps/desktop/src/components/AssetCard.vue", {
+  "../thumbnail-viewport": { whenThumbnailNear: () => undefined },
+  "vue-i18n": { useI18n: () => ({ t }) },
+  "../sourcePresentation": {
+    sourcePreview: () => ({
+      requiresReframedExport: false,
+      previewSupported: true,
+    }),
+  },
+  "./Icon.vue": { render: () => null },
+});
 function renderTemplate(template: string) {
   const compiled = compileTemplate({
     source: template,
@@ -48,9 +56,6 @@ function renderTemplate(template: string) {
   );
   return (values: object) => module.exports.render!(values, []);
 }
-const renderCard = renderTemplate(
-  parse(cardSource).descriptor.template.content,
-);
 const inspector = appSource.match(
   /<div class="inspector-controls">([\s\S]*?)<\/div>/u,
 )?.[0];
@@ -143,7 +148,6 @@ function host() {
     rateAsset: (asset: Asset, rating: number) => Promise<void>;
     inspectAsset: (asset: Asset) => Promise<void>;
   };
-  const t = (key: string) => key;
   function controls(asset: Asset) {
     const values = vue.proxyRefs({
       ...dependencies,
@@ -160,26 +164,16 @@ function host() {
         node.type === "AssetCard" &&
         (node.props?.asset as Asset | undefined)?.id === asset.id,
     )!;
-    const child = renderCard({
+    const child = mountComponent(assetCard, {
       ...parentCard.props,
-      mutationDisabled: parentCard.props?.["mutation-disabled"],
-      sourceInfo: { requiresReframedExport: false, previewSupported: true },
-      kind: "kindVideo",
-      t,
-      $emit: (_event: string, selected: Asset, key: StateKey) =>
-        app.toggleAsset(selected, key),
     });
-    const card = nodes(child).filter(
-      (node) =>
-        node.type === "button" &&
-        node.props?.["aria-label"] &&
-        String(node.props["aria-label"]).startsWith("media.card.") &&
-        String(node.props["aria-label"]) !== "media.card.inspect",
+    onTestFinished(child.unmount);
+    const buttons = flatten(child.root).filter((node) => node.tag === "button");
+    const card = buttons.filter(
+      (node) => node.props["aria-label"] !== "media.card.inspect",
     );
-    const inspect = nodes(child).find(
-      (node) =>
-        node.type === "button" &&
-        node.props?.["aria-label"] === "media.card.inspect",
+    const inspect = buttons.find(
+      (node) => node.props["aria-label"] === "media.card.inspect",
     )!;
     const inspectorButtons = nodes(renderInspector(values)).filter(
       (node) => node.type === "button",
