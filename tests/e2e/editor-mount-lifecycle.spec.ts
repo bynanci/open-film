@@ -1,4 +1,4 @@
-import { link, mkdtemp, readFile, rm } from "node:fs/promises";
+import { link, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -10,7 +10,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { OpenFilmApplication } from "@openfilm/application";
-import { runProcess } from "@openfilm/media";
+import { createThumbnail, runProcess } from "@openfilm/media";
 import type { EditorState } from "../../apps/desktop/src/api.js";
 import { initialLocale, navigate, openFilm } from "./ui-helpers.js";
 
@@ -21,9 +21,7 @@ let source: string;
 let sourceHash: string;
 
 test.use({ actionTimeout: 15_000, viewport: { width: 1280, height: 720 } });
-test.beforeAll(async () => {
-  root = await mkdtemp(join(tmpdir(), "openfilm-editor-mount-"));
-  source = join(root, "generated.png");
+async function createPhoto(path: string, color: string) {
   await runProcess("ffmpeg", [
     "-v",
     "error",
@@ -31,14 +29,20 @@ test.beforeAll(async () => {
     "-f",
     "lavfi",
     "-i",
-    "color=teal:s=96x64",
+    `color=${color}:s=96x64`,
     "-frames:v",
     "1",
     "-threads",
     "1",
     "-y",
-    source,
+    path,
   ]);
+}
+
+test.beforeAll(async () => {
+  root = await mkdtemp(join(tmpdir(), "openfilm-editor-mount-"));
+  source = join(root, "generated.png");
+  await createPhoto(source, "teal");
   sourceHash = createHash("sha256")
     .update(await readFile(source))
     .digest("hex");
@@ -256,6 +260,93 @@ test("defers an untouched editor, then retains selection and history across work
     (await readEditor(request)).composition.tracks[0]!.clips[1]!
       .timelineDuration,
   ).toBe(4);
+});
+
+async function prepareColorProject(color: "red" | "blue") {
+  const project = await prepareProject(color);
+  const path = join(root, `${color}.png`);
+  await createPhoto(path, color);
+  const app = await OpenFilmApplication.open(project.path);
+  try {
+    const asset = {
+      ...app.catalog.getAsset("asset-0")!,
+      uri: pathToFileURL(path).href,
+      contentHash: createHash("sha256")
+        .update(await readFile(path))
+        .digest("hex"),
+      thumbnailUri: "cache/thumbnails/photo.jpg",
+    };
+    await mkdir(join(project.path, "cache", "thumbnails"), { recursive: true });
+    await createThumbnail(asset, join(project.path, asset.thumbnailUri));
+    app.catalog.upsertAsset(asset);
+    app.project.stories[0]!.beats[0]!.selectedAssetIds = [asset.id];
+    await app.save();
+  } finally {
+    app.close();
+  }
+  return project;
+}
+
+test("a project switch refreshes decoded thumbnails and Storyboard photos with reused asset IDs", async ({
+  page,
+  request,
+}) => {
+  const first = await prepareColorProject("red");
+  const second = await prepareColorProject("blue");
+  await open(request, first.path);
+  await page.goto("/");
+
+  // Browsers may reuse decoded pixels while previous elements are still
+  // alive, even with no-store. Do not rely on GC between projects.
+  const images = await page.evaluateHandle(() => new Set<HTMLImageElement>());
+  const sample = async (selector: string) => {
+    await expect(page.locator(selector)).toBeVisible();
+    return images.evaluate(async (held, selector) => {
+      const image = document.querySelector<HTMLImageElement>(selector)!;
+      await image.decode();
+      held.add(image);
+      const canvas = document.createElement("canvas");
+      const context = canvas.getContext("2d")!;
+      context.drawImage(image, 0, 0, 1, 1);
+      const pixel = context.getImageData(0, 0, 1, 1).data;
+      return {
+        url: image.currentSrc,
+        color: pixel[0]! > 200 ? "red" : pixel[2]! > 200 ? "blue" : "other",
+      };
+    }, selector);
+  };
+  const visit = async (color: string) => {
+    await libraryReady(page);
+    const card = await sample(".contact-sheet .asset-image-button img");
+    await navigate(page, "story");
+    await page.getByTestId("perspective-tab-storyboard").click();
+    await page.getByTestId("storyboard-preview-asset-0").click();
+    const preview = await sample(".storyboard-media-preview img");
+    await navigate(page, "edit");
+    await expect(page.locator(".editor-save-state")).toHaveText("Saved");
+    const clip = await sample("#clip-clip-0 img");
+    expect([card.color, preview.color, clip.color]).toEqual([
+      color,
+      color,
+      color,
+    ]);
+    expect(clip.url).toBe(card.url);
+    return { card: card.url, preview: preview.url };
+  };
+  try {
+    const before = await visit("red");
+    await page
+      .getByRole("button", { name: "Switch project", exact: true })
+      .click();
+    await openFilm(page, second.path);
+    const after = await visit("blue");
+    for (const url of [before.card, before.preview])
+      expect(new URL(url).searchParams.get("projectId")).toBe(first.id);
+    for (const url of [after.card, after.preview])
+      expect(new URL(url).searchParams.get("projectId")).toBe(second.id);
+  } finally {
+    await images.dispose();
+  }
 });
 
 async function holdScriptReview(page: Page) {

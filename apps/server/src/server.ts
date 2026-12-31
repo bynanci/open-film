@@ -4710,15 +4710,18 @@ export async function startServer(options: ServerOptions = {}) {
           return;
         }
         const source = /^\/api\/source\/([^/]+)$/.exec(route);
-        if (method === "GET" && source) {
-          // A decoder may start a later range read after the user has
-          // switched projects. Keep project-bound readers on their own film.
+        const thumbnail = /^\/api\/thumbnail\/([^/]+)$/.exec(route);
+        if (method === "GET" && (source || thumbnail)) {
+          // Lazy thumbnails and later decoder range reads can arrive after
+          // a switch. Keep project-bound readers on their own film.
           const owners = url.searchParams.getAll("projectId");
           if (
             owners.length &&
             (owners.length !== 1 || owners[0] !== application.project.id)
           )
             throw new HttpError(409, "The preview project changed.");
+        }
+        if (method === "GET" && source) {
           const asset = application.catalog.getAsset(
             decodeURIComponent(source[1]!),
           );
@@ -6127,7 +6130,6 @@ export async function startServer(options: ServerOptions = {}) {
             return;
           }
         }
-        const thumbnail = /^\/api\/thumbnail\/([^/]+)$/.exec(route);
         if (method === "GET" && thumbnail) {
           const asset = application.catalog.getAsset(
             decodeURIComponent(thumbnail[1]!),

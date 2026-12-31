@@ -9,6 +9,8 @@ import Icon from "./Icon.vue";
 import GardenStones from "./GardenStones.vue";
 
 const props = defineProps<{
+  projectId: string;
+  sourceVersion: number;
   story: Story;
   composition?: Composition | null;
   assets: MediaAsset[];
@@ -317,7 +319,7 @@ watch(
                 assetMap.get(playingAssetId)?.mediaType === '360-video'
               "
               :key="playingAssetId"
-              :src="sourceUrl(playingAssetId)"
+              :src="sourceUrl(playingAssetId, sourceVersion, projectId)"
               controls
               autoplay
               preload="metadata"
@@ -327,7 +329,7 @@ watch(
             <audio
               v-else-if="assetMap.get(playingAssetId)?.mediaType === 'audio'"
               :key="playingAssetId"
-              :src="sourceUrl(playingAssetId)"
+              :src="sourceUrl(playingAssetId, sourceVersion, projectId)"
               controls
               autoplay
               :aria-label="assetMap.get(playingAssetId)?.name"
@@ -336,7 +338,7 @@ watch(
             <img
               v-else
               :key="playingAssetId"
-              :src="sourceUrl(playingAssetId)"
+              :src="sourceUrl(playingAssetId, sourceVersion, projectId)"
               :alt="assetMap.get(playingAssetId)?.name"
               crossorigin="anonymous"
               @error="previewFailed = true"

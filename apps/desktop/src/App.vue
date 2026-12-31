@@ -65,6 +65,7 @@ import {
   api,
   post,
   patch,
+  beginThumbnailSession,
   thumbnailUrl,
   previewUrl,
   type EditorState,
@@ -265,7 +266,8 @@ const noticeMessage = computed(() =>
 const settingsOpen = ref(false);
 const workspaceCommandsOpen = ref(false);
 const expertMode = computed(() => preferences.workspaceMode === "expert");
-watch([() => project.value?.id, projectGeneration], () => {
+watch([() => project.value?.id, projectGeneration], ([id]) => {
+  beginThumbnailSession(id);
   workspaceCommandsOpen.value = false;
 });
 const workspaceHeader = ref<HTMLElement | null>(null);
@@ -5551,6 +5553,8 @@ onUnmounted(() => {
             <StoryboardView
               v-else-if="storyPerspective === 'storyboard'"
               :key="`storyboard-${activeStory.id}`"
+              :project-id="project.id"
+              :source-version="sourceVersion"
               :story="activeStory"
               :composition="activeComposition"
               :assets="cachedAssets"

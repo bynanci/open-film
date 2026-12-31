@@ -582,8 +582,19 @@ function stageBrowserSource(
     xhr.send(input.file);
   });
 }
+// A decoded image can be reused while its old DOM element is still alive,
+// even when the server specifies no-store. A project switch or version
+// restore starts a new session. Keep URLs stable for ordinary tab returns.
+let thumbnailGeneration = 0;
+let thumbnailQuery = "";
+export function beginThumbnailSession(projectId: string | undefined) {
+  thumbnailQuery =
+    projectId === undefined
+      ? ""
+      : `?projectId=${encodeURIComponent(projectId)}&v=${++thumbnailGeneration}`;
+}
 export const thumbnailUrl = (id: string): string =>
-  `${prefix}/thumbnail/${encodeURIComponent(id)}`;
+  `${prefix}/thumbnail/${encodeURIComponent(id)}${thumbnailQuery}`;
 export const previewUrl = (version: number): string =>
   `${prefix}/preview?v=${version}`;
 export const versionComparisonMediaUrl = (

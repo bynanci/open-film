@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { createThumbnail } from "@openfilm/media";
 import { OpenFilmApplication } from "@openfilm/application";
 import type { Composition, MediaAsset, Story } from "@openfilm/core";
 import { startServer } from "../../apps/server/src/server.js";
@@ -25,7 +26,7 @@ afterEach(async () => {
   for (const action of cleanup.splice(0).reverse()) await action();
 });
 
-async function openEditor(sourceLocked = false) {
+async function openEditor(sourceLocked = false, withThumbnail = false) {
   const root = await mkdtemp(join(tmpdir(), "openfilm-editor-http-"));
   cleanup.push(() => rm(root, { recursive: true, force: true }));
   await generateSampleMedia(root);
@@ -46,6 +47,13 @@ async function openEditor(sourceLocked = false) {
       state: { locked: sourceLocked },
       metadata: {},
     });
+  }
+  if (withThumbnail) {
+    const asset = app.catalog.getAsset("motion-asset")!;
+    const thumbnailUri = "cache/thumbnails/motion.jpg";
+    await mkdir(join(directory, "cache", "thumbnails"), { recursive: true });
+    await createThumbnail(asset, join(directory, thumbnailUri));
+    app.catalog.upsertAsset({ ...asset, thumbnailUri });
   }
   app.project.stories.push({
     id: "story",
@@ -418,6 +426,29 @@ describe("real timeline HTTP editing", () => {
       expect(current.revision).toBe(initial.revision);
       expect(current.canUndo).toBe(false);
       expect(await readFile(join(directory, "project.json"))).toEqual(before);
+    }
+  });
+
+  it("streams thumbnails only for the current project or unscoped clients", async () => {
+    const { base, directory } = await openEditor(false, true);
+    const { project } = await (await fetch(`${base}/api/project`)).json();
+    const id = encodeURIComponent(project.id);
+    const url = `${base}/api/thumbnail/motion-asset`;
+    const guarded = `${url}?v=1&projectId=`;
+    for (const owner of ["", "another-project", id + "&projectId=" + id]) {
+      const stale = await fetch(guarded + owner);
+      expect(stale.status).toBe(409);
+      expect(stale.headers.get("content-type")).toContain("application/json");
+    }
+    const cached = await readFile(
+      join(directory, "cache/thumbnails/motion.jpg"),
+    );
+    for (const target of [guarded + id, url]) {
+      const response = await fetch(target);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toBe("image/jpeg");
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      expect(Buffer.from(await response.arrayBuffer())).toEqual(cached);
     }
   });
 

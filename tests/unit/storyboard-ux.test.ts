@@ -88,11 +88,13 @@ const dependencies = {
     template: '<span class="icon"></span>',
   },
 };
+const owner = { projectId: "storyboard-project", sourceVersion: 1 };
 const component = () =>
   loadComponent("apps/desktop/src/components/StoryboardView.vue", dependencies);
 
 it("measures covered timeline time once when video and audio overlap", async () => {
   const mounted = mountComponent(component(), {
+    ...owner,
     story,
     assets: [photo],
     composition,
@@ -110,6 +112,7 @@ it("measures covered timeline time once when video and audio overlap", async () 
 
 it("does not present another story's active cut as this storyboard's mapping", async () => {
   const mounted = mountComponent(component(), {
+    ...owner,
     story,
     assets: [photo],
     composition: { ...composition, storyId: "other" },
@@ -129,6 +132,7 @@ it("does not present another story's active cut as this storyboard's mapping", a
 it("leaves Enter and Space on nested controls to their native actions", async () => {
   const selected = vi.fn();
   const mounted = mountComponent(component(), {
+    ...owner,
     story,
     assets: [photo],
     "onSelect-beat": selected,
@@ -161,6 +165,7 @@ it("leaves Enter and Space on nested controls to their native actions", async ()
 
 it("keeps offline source preview controls disabled", async () => {
   const mounted = mountComponent(component(), {
+    ...owner,
     story,
     assets: [photo],
     activeBeatId: "beat",

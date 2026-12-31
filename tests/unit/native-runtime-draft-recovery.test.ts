@@ -358,7 +358,14 @@ async function fixture(
       "./graphic-scene-agent-receipt": {
         hasGraphicSceneAgentReceipt: () => false,
       },
-      "./api": { api, post, patch, thumbnailUrl: String, previewUrl: String },
+      "./api": {
+        api,
+        post,
+        patch,
+        beginThumbnailSession: noop,
+        thumbnailUrl: String,
+        previewUrl: String,
+      },
       "./nativeBenchmark": {
         nativeBenchmark: { afterFrames, record: noop },
       },
