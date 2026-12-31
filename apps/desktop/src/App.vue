@@ -2356,6 +2356,19 @@ async function refreshJobs(refreshImportedMedia = true) {
       result.analysisRecovery && Object.keys(result.analysisRecovery).length
         ? result.analysisRecovery
         : EMPTY_ANALYSIS_RECOVERY;
+    // A fast review can finish after the panel's first suggestions read.
+    // Once Activity publishes completion, later polls see no transition.
+    if (
+      result.jobs.some(
+        (job) =>
+          job.type === "scene-script-review" &&
+          job.status === "completed" &&
+          prior.get(job.id)?.status !== "completed" &&
+          job.storyId === activeStory.value?.id &&
+          job.beatId === activeBeat.value?.id,
+      )
+    )
+      void storyScriptReview.value?.refresh?.();
     if (refreshImportedMedia) {
       try {
         await refreshPendingMedia();
