@@ -149,7 +149,9 @@ function host(
     total: ref(0),
     librarySummary: ref({ total: 0, images: 0, videos: 0, audio: 0 }),
     cacheFetchedAssets: (incoming: { id: string }[]) => incoming,
-    storyScriptReview: ref(null),
+    activeStory: ref({ id: "story" }),
+    activeBeat: ref({ id: "beat" }),
+    storyScriptReview: ref<{ refresh?: () => Promise<void> } | null>(null),
     post: (path: string, body: unknown) => {
       posts.push({ path, body });
       return acknowledgement.promise.then(() => ({ jobId: "second-import" }));
@@ -193,6 +195,7 @@ function host(
   };
   return {
     ...app,
+    storyScriptReview: dependencies.storyScriptReview,
     reloadAssets: dependencies.reloadAssets,
     assetReads,
     assets,
@@ -211,6 +214,85 @@ function host(
     refreshes,
   };
 }
+
+describe("App script review completion", () => {
+  const review: Job = {
+    id: "script",
+    type: "scene-script-review",
+    storyId: "story",
+    beatId: "beat",
+    scriptField: "narration",
+    status: "completed",
+    progress: 1,
+  };
+
+  it.each(["running", "completed"] as const)(
+    "shows generated suggestions once when the first Activity response is %s",
+    async (status) => {
+      const h = host();
+      let published = 0;
+      const shown: number[] = [];
+      const refresh = async () => {
+        shown.push(published);
+      };
+      h.storyScriptReview.value = { refresh };
+      const activity = h.refreshJobs();
+      await refresh(); // The panel read raced ahead of publication.
+      published = 1;
+      h.reads[0]!.resolve({
+        jobs: [{ ...review, status, progress: status === "running" ? 0 : 1 }],
+      });
+      await activity;
+      expect(shown).toEqual(status === "completed" ? [0, 1] : [0]);
+
+      for (const read of [h.pollJobs, h.refreshJobs, h.pollJobs]) {
+        const pending = read();
+        h.reads.at(-1)!.resolve({ jobs: [review] });
+        await pending;
+      }
+      expect(shown).toEqual([0, 1]);
+      expect(h.refreshes).toEqual({ assets: 0, project: 0, media: 0 });
+    },
+  );
+
+  it("ignores superseded Activity, other review owners and the previous project", async () => {
+    const h = host();
+    const refresh = vi.fn(async () => {});
+    h.storyScriptReview.value = { refresh };
+    const older = h.refreshJobs();
+    const latest = h.refreshJobs();
+    h.reads[1]!.resolve({
+      jobs: [
+        { ...review, id: "another-beat", beatId: "other" },
+        { ...review, id: "another-story", storyId: "other" },
+      ],
+    });
+    await latest;
+    h.reads[0]!.resolve({ jobs: [review] });
+    await older;
+    const previous = h.refreshJobs();
+    h.project.value = { id: "another-film" };
+    h.resetJobView();
+    h.reads[2]!.resolve({ jobs: [review] });
+    await previous;
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("does not block an import on a pending script panel refresh", async () => {
+    const h = host();
+    const loading = deferred<void>();
+    const refresh = vi.fn(() => loading.promise);
+    h.storyScriptReview.value = { refresh };
+    const activity = h.refreshJobs();
+    h.reads[0]!.resolve({ jobs: [review, imported()] });
+    await turn();
+    const media = { ...h.refreshes };
+    loading.resolve();
+    await activity;
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(media).toEqual({ assets: 1, project: 1, media: 1 });
+  });
+});
 
 describe("App import completion refresh", () => {
   it("aborts a stalled periodic jobs read before allowing the next poll", async () => {

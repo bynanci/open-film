@@ -258,6 +258,182 @@ test("defers an untouched editor, then retains selection and history across work
   ).toBe(4);
 });
 
+async function holdScriptReview(page: Page) {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/StoryScriptReview.vue*", async (route) => {
+    await gate;
+    await route.continue();
+  });
+  return release;
+}
+
+test("a quick return from Story honors the edit request even if the review code is slow", async ({
+  page,
+  request,
+}) => {
+  const project = await prepareProject("Quick Story return");
+  await open(request, project.path);
+  const reads = editorRequests(page);
+  const pageErrors: string[] = [];
+  page.on("pageerror", (event) => pageErrors.push(event.message));
+  await page.goto("/");
+  await libraryReady(page);
+  await navigate(page, "edit");
+  await expect(page.getByTestId("editor-save-state")).toHaveText("Saved");
+  await page.locator("#clip-clip-1").click();
+
+  // Hold any newly requested review code past the loading placeholder.
+  // The outline is already usable. With no pending acceptance, a single
+  // click can complete the return before this module finishes loading.
+  const release = await holdScriptReview(page);
+  try {
+    await navigate(page, "story");
+    await expect(page.locator(".beat-list button")).toHaveCount(1);
+    await expect(
+      page.locator(".story-writing-tools .workspace-loading"),
+    ).toHaveCount(1);
+    await navigate(page, "edit");
+    await expect(page.locator(".workspace-edit")).toBeVisible();
+    await expect(page.getByTestId("editor-save-state")).toHaveText("Saved");
+  } finally {
+    release();
+  }
+  await expect(page.locator(".workspace-edit")).toBeVisible();
+  await expect(page.getByTestId("editor-save-state")).toHaveText("Saved");
+  await expect(page.locator("#clip-clip-1")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(reads).toHaveLength(2);
+  expect(pageErrors).toEqual([]);
+});
+
+for (const arrival of ["before", "during", "saving"]) {
+  const timing =
+    arrival === "saving"
+      ? "during the title save"
+      : `${arrival} review loading`;
+  test(`a receipt written ${timing} blocks Edit until acceptance is confirmed`, async ({
+    page,
+    request,
+  }) => {
+    const project = await prepareProject(`First visit receipt ${arrival}`);
+    await open(request, project.path);
+    const reads = editorRequests(page);
+    const pageErrors: string[] = [];
+    page.on("pageerror", (event) => pageErrors.push(event.message));
+    await page.goto("/");
+    await libraryReady(page);
+    const other = arrival === "saving" ? await page.context().newPage() : null;
+    if (other) {
+      other.on("pageerror", (event) => pageErrors.push(event.message));
+      await other.goto("/");
+      await libraryReady(other);
+      await page.bringToFront();
+    }
+    await navigate(page, "edit");
+    await expect(page.getByTestId("editor-save-state")).toHaveText("Saved");
+    const key = `openfilm:script-review-accept:${project.id}`;
+    const value = JSON.stringify({
+      storyId: "shared-story-id",
+      beatId: "beat",
+      field: "narration",
+      suggestionId: "unconfirmed",
+      receipt: { baseRevision: "pending", requestId: "unconfirmed-receipt" },
+    });
+    const saveReceipt = () =>
+      (other ?? page).evaluate(
+        ({ key, value }) => localStorage.setItem(key, value),
+        {
+          key,
+          value,
+        },
+      );
+    if (arrival === "before") await saveReceipt();
+    const title = "Saved while the review loads";
+    const expectedReads = other ? 2 : 1;
+    const release = await holdScriptReview(page);
+    try {
+      await navigate(page, "story");
+      await expect(
+        page.locator(".story-writing-tools .workspace-loading"),
+      ).toHaveCount(1);
+      const narration = page.getByTestId("beat-script-narration");
+      if (arrival === "before") {
+        await expect(narration).toBeDisabled();
+      } else if (other) {
+        await page.locator(".beat-fields input").first().fill(title);
+        await page.route("**/api/stories/shared-story-id", async (route) => {
+          // Another window writes a receipt after the first recovery
+          // check. Allow the original request to reach the real service.
+          if (route.request().method() === "PATCH") await saveReceipt();
+          await route.continue();
+        });
+      } else {
+        await expect(narration).toBeEnabled();
+        await saveReceipt();
+      }
+      await navigate(page, "edit");
+      if (other) {
+        await expect.poll(() => reads.length).toBe(expectedReads);
+        expect((await readEditor(request)).story.beats[0]?.title).toBe(title);
+      }
+      await expect(page.locator(".workspace-story")).toBeVisible();
+      expect(reads).toHaveLength(expectedReads);
+    } finally {
+      release();
+      await other?.close();
+    }
+    await expect(page.getByTestId("script-review-pending")).toBeAttached();
+    await navigate(page, "edit");
+    await expect(page.getByTestId("script-review-retry-accept")).toBeVisible();
+    await expect(page.getByTestId("script-review-retry-accept")).toBeEnabled();
+    await expect(page.locator(".workspace-story")).toBeVisible();
+    expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBe(
+      value,
+    );
+    expect(reads).toHaveLength(expectedReads);
+    expect(pageErrors).toEqual([]);
+  });
+}
+
+test("saving a Story title on the way back to Edit reads the fresh cut once", async ({
+  page,
+  request,
+}) => {
+  const project = await prepareProject("Save on exit");
+  await open(request, project.path);
+  const reads = editorRequests(page);
+  const writes: string[] = [];
+  page.on("request", (entry) => {
+    if (entry.method() === "PATCH" || entry.url().endsWith("/edit"))
+      writes.push(new URL(entry.url()).pathname);
+  });
+  await page.goto("/");
+  await libraryReady(page);
+  await navigate(page, "edit");
+  await expect(page.getByTestId("editor-save-state")).toHaveText("Saved");
+  await page.locator("#clip-clip-1").click();
+  await navigate(page, "story");
+  await expect(page.locator(".story-script-review")).toBeAttached();
+  const title = "A fresh title";
+  await page.locator(".beat-fields input").first().fill(title);
+  await navigate(page, "edit");
+  await expect(page.locator(".workspace-edit")).toBeVisible();
+  await expect(page.getByTestId("editor-save-state")).toHaveText("Saved");
+  await expect(page.locator(".editor-beat-action strong")).toHaveText(title);
+  await expect(page.locator("#clip-clip-1")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect((await readEditor(request)).story.beats[0]!.title).toBe(title);
+  expect(reads).toHaveLength(2);
+  expect(writes).toEqual(["/api/stories/shared-story-id"]);
+});
+
 async function changeDuringRefresh(
   page: Page,
   request: APIRequestContext,
@@ -299,8 +475,28 @@ async function changeDuringRefresh(
       writes.push(entry.url());
   });
   try {
+    // A retained editor must already report Opening on its first active
+    // update. Exposing the old Saved state could signal a premature return.
+    await page.evaluate(() => {
+      const observer = new MutationObserver(() => {
+        const status = document.querySelector(
+          ".workspace-edit .editor-save-state",
+        );
+        if (!status) return;
+        observer.disconnect();
+        status.setAttribute(
+          "data-first-status",
+          status.textContent?.trim() ?? "",
+        );
+      });
+      observer.observe(document.body, { attributes: true, subtree: true });
+    });
     await navigate(page, "edit");
     await expect(page.getByTestId("editor-save-state")).toHaveText(
+      "Opening cut…",
+    );
+    await expect(page.getByTestId("editor-save-state")).toHaveAttribute(
+      "data-first-status",
       "Opening cut…",
     );
     await expect.poll(() => reads.length).toBe(2);

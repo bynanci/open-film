@@ -1,3 +1,7 @@
+import {
+  scriptAcceptanceKey,
+  readScriptAcceptance,
+} from "../../apps/desktop/src/script-review-acceptance";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
@@ -13,10 +17,13 @@ const functions = [
   "run",
   "hydrateBeat",
   "saveBeat",
+  "hasPendingScriptReview",
+  "flushStoryReview",
   "flushPending",
   "scriptReviewAccepted",
   "restoreScriptReviewTarget",
   "changeTab",
+  "setWorkspace",
   "handleSelectBeat",
 ];
 const code = transformSync(
@@ -121,6 +128,11 @@ function fixture(graphBeatSaveTask?: Promise<boolean>) {
     beatDraft,
     beatDirty,
     storyScriptReview,
+    scriptAcceptanceKey,
+    readScriptAcceptance,
+    storyPerspective: vue.ref("outline"),
+    panelReviewPending: vue.ref(false),
+    storyReviewBusy: vue.ref(false),
     busy: vue.ref(""),
     error: vue.ref<unknown>(null),
     notice: vue.ref<unknown>(null),
@@ -128,7 +140,11 @@ function fixture(graphBeatSaveTask?: Promise<boolean>) {
     saveCategories: vi.fn(async () => true),
     flushEditor: vi.fn(async () => true),
     candidateOffset: vue.ref(0),
-    timelineEditor: vue.ref(null),
+    timelineEditor: vue.ref<{
+      saved: boolean;
+      hasPending: boolean;
+      reload: () => Promise<void>;
+    } | null>(null),
     tabNavigation: { serial: 0 },
     storyReviewPendingCount: vue.ref(0),
     patch: vi.fn(async (_path: string, body: { beats: typeof story.beats }) => {
@@ -154,9 +170,10 @@ function fixture(graphBeatSaveTask?: Promise<boolean>) {
     editorMountRequested: vue.ref(false),
     activeComposition: vue.ref(null),
     clipCount: vue.ref(1),
-    setWorkspace: (workspace: string) => {
-      tab.value = workspace;
-    },
+    editorFlushReady: vue.ref(true),
+    stopComparisonPreviews: vi.fn(async () => true),
+    setLastWorkspaceForProject: vi.fn(),
+    importCompletion: vue.ref(null),
     nativeBenchmark: { record: vi.fn() },
     checkMediaStatus: vi.fn(async () => {}),
   };
@@ -253,6 +270,136 @@ describe("Story review through the actual App draft and navigation functions", (
     );
     expect(h.project.value.timelines).toEqual(h.original.timelines);
   });
+  it.each(["typed", "removed", "switched"])(
+    "keeps a Story draft if its beat was %s during save on the way to Edit",
+    async (change) => {
+      const h = fixture();
+      const gate = deferred<void>();
+      const reload = vi.fn(async () => {});
+      h.timelineEditor.value = { saved: true, hasPending: false, reload };
+      h.holdPatch(gate.promise);
+      const entering = h.changeTab("edit");
+      await drain();
+      expect(h.busy.value).toBe("savingBeat");
+      if (change === "typed") h.beatDraft.value.title = "Newer title";
+      if (change === "removed")
+        h.refreshProject.mockImplementationOnce(async () => {
+          h.project.value.stories[0]!.beats = [];
+        });
+      if (change === "switched") h.activeBeatIndex.value = 1;
+      const title = h.beatDraft.value.title;
+      gate.resolve();
+      await entering;
+      expect(h.tab.value).toBe("story");
+      expect(h.beatDirty.value).toBe(true);
+      expect(h.beatDraft.value.title).toBe(title);
+      expect(reload).toHaveBeenCalledTimes(1);
+    },
+  );
+  it.each(["editor", "story"])(
+    "does not leave or reload after a rejected %s save",
+    async (failure) => {
+      const h = fixture();
+      const reload = vi.fn(async () => {});
+      const pending = failure === "editor";
+      h.timelineEditor.value = { saved: !pending, hasPending: pending, reload };
+      if (pending) h.flushEditor.mockResolvedValueOnce(false);
+      else h.patch.mockRejectedValueOnce(new Error("Save failed"));
+      await h.changeTab("edit");
+      expect(h.tab.value).toBe("story");
+      expect(h.beatDirty.value).toBe(true);
+      expect(h.beatDraft.value.narration).toBe("Draft words");
+      expect(h.patch).toHaveBeenCalledTimes(pending ? 0 : 1);
+      expect(reload).not.toHaveBeenCalled();
+      expect(h.project.value).toEqual(h.original);
+    },
+  );
+  it("refreshes a saved beat when reselecting Story cancels the transition", async () => {
+    const h = fixture();
+    const gate = deferred<boolean>();
+    const reload = vi.fn(async () => {});
+    h.timelineEditor.value = { saved: true, hasPending: false, reload };
+    h.stopComparisonPreviews.mockReturnValueOnce(gate.promise);
+    const entering = h.changeTab("edit");
+    await drain();
+    expect(h.stopComparisonPreviews).toHaveBeenCalledOnce();
+    expect(h.busy.value).toBe("");
+    expect(h.beatDirty.value).toBe(false);
+    expect(reload).not.toHaveBeenCalled();
+    await h.changeTab("story");
+    gate.resolve(true);
+    await entering;
+    expect(h.tab.value).toBe("story");
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(h.project.value.stories[0]!.beats[0]!.script.narration).toBe(
+      "Draft words",
+    );
+  });
+  function pendingReceipt(h: ReturnType<typeof fixture>) {
+    return {
+      storyId: h.activeStory.value!.id,
+      beatId: h.activeBeat.value!.id,
+      field: "narration",
+      suggestionId: "unconfirmed",
+      receipt: { baseRevision: "before", requestId: "initial-request" },
+    };
+  }
+  it("rechecks acceptance receipts before leaving an outline whose review has not mounted", async () => {
+    const h = fixture();
+    const key = scriptAcceptanceKey(h.project.value.id);
+    const receipt = pendingReceipt(h);
+    h.storage.set(key, JSON.stringify(receipt));
+    expect(await h.flushPending()).toBe(false);
+    await h.changeTab("library");
+    expect(h.tab.value).toBe("story");
+    expect(h.patch).not.toHaveBeenCalled();
+    expect(h.beatDirty.value).toBe(true);
+    h.storage.set(key, JSON.stringify({ ...receipt, beatId: "other" }));
+    await h.changeTab("library");
+    expect(h.tab.value).toBe("library");
+    expect(h.patch).toHaveBeenCalledOnce();
+  });
+  it.each([
+    { wait: "save", dirty: true },
+    { wait: "preview", dirty: true },
+    { wait: "preview", dirty: false },
+  ])(
+    "keeps Story open for recovery arriving during $wait (changed title: $dirty)",
+    async ({ wait, dirty }) => {
+      const h = fixture();
+      const key = scriptAcceptanceKey(h.project.value.id);
+      const value = JSON.stringify(pendingReceipt(h));
+      const reload = vi.fn(async () => {});
+      h.timelineEditor.value = { saved: true, hasPending: false, reload };
+      h.beatDirty.value = dirty;
+      if (dirty) h.beatDraft.value.title = "Saved during navigation";
+      const save = deferred<void>();
+      const preview = deferred<boolean>();
+      if (wait === "save") h.holdPatch(save.promise);
+      else h.stopComparisonPreviews.mockReturnValueOnce(preview.promise);
+
+      const entering = h.changeTab("edit");
+      await drain();
+      if (wait === "save") expect(h.busy.value).toBe("savingBeat");
+      else expect(h.stopComparisonPreviews).toHaveBeenCalledOnce();
+      h.storage.set(key, value);
+      save.resolve();
+      preview.resolve(true);
+      await entering;
+
+      expect(h.tab.value).toBe("story");
+      expect(h.setLastWorkspaceForProject).not.toHaveBeenCalled();
+      expect(h.stopComparisonPreviews).toHaveBeenCalledTimes(
+        wait === "save" ? 0 : 1,
+      );
+      expect(h.storage.get(key)).toBe(value);
+      expect(h.patch).toHaveBeenCalledTimes(dirty ? 1 : 0);
+      expect(reload).toHaveBeenCalledTimes(dirty ? 1 : 0);
+      expect(h.beatDirty.value).toBe(false);
+      if (dirty)
+        expect(h.activeBeat.value?.title).toBe("Saved during navigation");
+    },
+  );
   it("awaits review acceptance before leaving Story and retains the tab on an uncertain result", async () => {
     const h = fixture();
     h.beatDirty.value = false;

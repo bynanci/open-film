@@ -3,6 +3,10 @@ import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { transform } from "esbuild";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  scriptAcceptanceKey,
+  readScriptAcceptance,
+} from "../../apps/desktop/src/script-review-acceptance";
 import { ApiError } from "../../apps/desktop/src/api";
 import en from "../../apps/desktop/src/i18n/locales/en-US";
 import zh from "../../apps/desktop/src/i18n/locales/zh-TW";
@@ -212,6 +216,8 @@ function fixture(storage = new Map<string, string>(), locale = "en-US") {
       ReviewTextDiff: reviewTextDiffPanel(i18n.global.t),
       api,
       ApiError,
+      scriptAcceptanceKey,
+      readScriptAcceptance,
       post: vi.fn(),
       useI18n: () => ({ t: i18n.global.t }),
       errorDetail: String,

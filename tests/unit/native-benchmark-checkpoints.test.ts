@@ -571,6 +571,15 @@ function actualFunction(
   )(dependencies) as (...args: unknown[]) => unknown;
 }
 
+const flushStoryReview = actualFunction(
+  "apps/desktop/src/App.vue",
+  "flushStoryReview",
+  {
+    storyScriptReview: ref(null),
+    hasPendingScriptReview: () => false,
+  },
+);
+
 function categoryNavigationFixture(busy = ref(""), error = ref<unknown>("")) {
   const categoryDirty = ref(false);
   const notice = ref<unknown>(null);
@@ -1036,7 +1045,8 @@ describe("actual workspace readiness guards", () => {
       tabNavigation: { serial: 0 },
       graphBeatSaveTask: undefined,
       ...categories,
-      storyScriptReview: ref(null),
+      flushStoryReview,
+      hasPendingScriptReview: () => false,
       tab,
       relinkBusy: ref(!!options.relinking),
       busy,
@@ -1098,7 +1108,7 @@ describe("actual workspace readiness guards", () => {
       },
     );
     const compose = actualFunction("apps/desktop/src/App.vue", "compose", {
-      storyScriptReview: ref(null),
+      flushStoryReview,
       flushEditor,
       activeStory: ref({ id: "story" }),
       beatDirty,
@@ -1613,7 +1623,8 @@ describe("actual workspace readiness guards", () => {
       tabNavigation: { serial: 0 },
       graphBeatSaveTask: undefined,
       ...categories,
-      storyScriptReview: ref(null),
+      flushStoryReview,
+      hasPendingScriptReview: () => false,
       tab,
       relinkBusy: ref(false),
       busy,

@@ -763,3 +763,63 @@ for (const [locale, viewport] of [
     expect(await fixture.assertOriginalsUnchanged()).toBe(true);
   });
 }
+
+test("shows the generated card when Activity first sees a completed script review", async ({
+  page,
+  request,
+}) => {
+  await sourceFilm(request);
+  await begin(page);
+  await expect(page.getByTestId("script-review-generate")).toBeEnabled();
+  const path = `/stories/${storyId}/script-review/suggestions`;
+  const before = await request.get(
+    `${api}${path}?beatId=${beatId}&field=narration&offset=0&limit=10&status=pending`,
+  );
+  expect(before.ok()).toBe(true);
+  expect((await before.json()).total).toBe(0);
+
+  // Keep a prior periodic poll pending while the explicit Activity request
+  // reports completion. Replay the real pre-run suggestions snapshot once.
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const pendingNarration = (url: URL) =>
+    url.pathname === `/api${path}` &&
+    url.searchParams.get("field") === "narration";
+  await page.route(
+    pendingNarration,
+    (route) => route.fulfill({ response: before }),
+    { times: 1 },
+  );
+  const first = page.waitForResponse((response) =>
+    pendingNarration(new URL(response.url())),
+  );
+  let polling = false;
+  await page.route("**/api/jobs", async (route) => {
+    if (!polling) {
+      polling = true;
+      await held;
+    } else {
+      await first;
+      await expect
+        .poll(
+          async () =>
+            (await suggestions(request, "narration", "pending")).total,
+        )
+        .toBe(1);
+    }
+    await route.continue();
+  });
+  try {
+    await expect.poll(() => polling).toBe(true);
+    const { suggestion } = await generate(page, request, "narration");
+    expect(suggestion.after).toBe(narration + marker);
+    await expect(page.getByTestId("beat-script-narration")).toHaveValue(
+      narration,
+    );
+  } finally {
+    release();
+    await page.unrouteAll({ behavior: "wait" });
+  }
+});

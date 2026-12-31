@@ -33,6 +33,10 @@ import type {
   WorkflowStep,
 } from "./appTypes";
 import { indexBeatTimeline, durationStatus } from "./duration";
+import {
+  readScriptAcceptance,
+  scriptAcceptanceKey,
+} from "./script-review-acceptance";
 import { hasGraphicSceneAgentReceipt } from "./graphic-scene-agent-receipt";
 import AppLauncher from "./components/AppLauncher.vue";
 import type { PresetAcceptance } from "@openfilm/application";
@@ -555,11 +559,48 @@ function publishJobs(next: Job[]) {
   )
     jobs.value = next;
 }
-const storyScriptReview = ref<InstanceType<typeof StoryScriptReview> | null>(
+const scriptReviewPanel = ref<InstanceType<typeof StoryScriptReview> | null>(
   null,
 );
+// An async template ref can point at WorkspaceLoading until the review mounts.
+const storyScriptReview = computed(() => {
+  const panel = scriptReviewPanel.value;
+  return typeof panel?.flush === "function" ? panel : null;
+});
 const storyReviewBusy = ref(false);
-const storyReviewPending = ref(false);
+const panelReviewPending = ref(false);
+function hasPendingScriptReview() {
+  if (storyScriptReview.value) return panelReviewPending.value;
+  if (
+    tab.value !== "story" ||
+    storyPerspective.value !== "outline" ||
+    !project.value ||
+    !activeStory.value ||
+    !activeBeat.value
+  )
+    return false;
+  // A matching receipt blocks the same actions even before the panel has
+  // mounted. With no receipt, switching tabs need not wait for the review code.
+  return (
+    storyReviewBusy.value ||
+    panelReviewPending.value ||
+    !!readScriptAcceptance({
+      projectId: project.value.id,
+      storyId: activeStory.value.id,
+      beatId: activeBeat.value.id,
+    })
+  );
+}
+const storyReviewPending = computed(hasPendingScriptReview);
+function flushStoryReview() {
+  const review = storyScriptReview.value;
+  // Read recovery again at navigation time. A receipt can arrive after the
+  // outline renders, before the review code and its flush operation are ready.
+  if (review) return review.flush();
+  if (hasPendingScriptReview()) return Promise.resolve(false);
+  // Preserve synchronous editor persistence when there is no review work.
+  return undefined;
+}
 const storyReviewPendingCount = ref(0);
 // Empty poll results carry no recovery evidence; keep their prop identity stable.
 // Non-empty maps remain fresh so owner/checkpoint changes are always published.
@@ -1114,6 +1155,7 @@ async function stopComparisonPreviews(): Promise<boolean> {
 async function setWorkspace(
   workspace: Tab,
   current?: () => boolean,
+  onSelected?: () => Promise<void>,
 ): Promise<boolean> {
   if (workspace !== tab.value && !(await stopComparisonPreviews()))
     return false;
@@ -1122,6 +1164,7 @@ async function setWorkspace(
   tab.value = workspace;
   if (workspace === "edit") editorMountRequested.value = true;
   if (project.value) setLastWorkspaceForProject(project.value.id, workspace);
+  if (onSelected) await onSelected();
   return true;
 }
 function restoreWorkspace(projectId?: string) {
@@ -1220,6 +1263,9 @@ async function changeTab(next: Tab) {
   const refresh = tab.value === "edit" ? tabNavigation.refresh : undefined;
   const current = () =>
     request === tabNavigation.serial &&
+    // Another window can leave a receipt while we save a title or stop a
+    // preview. During lazy loading, storage changes aren't reactive here.
+    !hasPendingScriptReview() &&
     (!refresh ||
       (tab.value === "edit" &&
         editorFlushReady.value &&
@@ -1234,11 +1280,24 @@ async function changeTab(next: Tab) {
     if (!current() || !refresh.editor.saved) return;
   }
   if (graphBeatSaveTask) await graphBeatSaveTask;
-  if (storyScriptReview.value && !(await storyScriptReview.value.flush()))
-    return;
+  const review = flushStoryReview();
+  if (review && !(await review)) return;
   if (categoryDirty.value && !(await saveCategories())) return;
-  if (beatDirty.value && !(await saveBeat())) return;
-  if (!current()) return;
+  // A successful Story save and an immediate Edit return both refresh
+  // the same retained editor. Keep one authoritative read on activation.
+  const beatEditor =
+    beatDirty.value && next === "edit" ? timelineEditor.value : null;
+  if (beatDirty.value && !(await saveBeat(beatEditor))) return;
+  function refreshAfterCancellation() {
+    if (
+      beatEditor &&
+      beatEditor === timelineEditor.value &&
+      beatEditor.saved &&
+      !beatEditor.hasPending
+    )
+      return beatEditor.reload();
+  }
+  if (!current()) return refreshAfterCancellation();
   if (next === "edit") {
     if (
       typeof window !== "undefined" &&
@@ -1252,18 +1311,22 @@ async function changeTab(next: Tab) {
     // the await and the follow-up reload duplicates the initial GET.
     const mountedEditor = timelineEditor.value;
     editorMountRequested.value = true;
-    if (!(await setWorkspace(next, current))) return;
-    if (
-      typeof mountedEditor?.reload === "function" &&
-      mountedEditor === timelineEditor.value &&
-      !mountedEditor.hasPending
-    ) {
-      // Only a clean, already mounted return read can defer navigation.
-      // First mount and recovery still use the normal editor readiness gate.
-      if (!mountedEditor.saved) {
-        await mountedEditor.reload();
+    async function refreshEditor() {
+      if (
+        typeof mountedEditor?.reload !== "function" ||
+        mountedEditor !== timelineEditor.value ||
+        mountedEditor.hasPending
+      )
+        return;
+      // Let Vue settle first mounts, recovery and owner changes as before.
+      if (!editorFlushReady.value || !mountedEditor.saved) {
+        await nextTick();
+        if (mountedEditor === timelineEditor.value && !mountedEditor.hasPending)
+          await mountedEditor.reload();
         return;
       }
+      // Start a clean return read in the activation update so the first
+      // visible status reflects the fresh read already in progress.
       const refresh = {
         editor: mountedEditor,
         generation: projectGeneration.value,
@@ -1276,6 +1339,8 @@ async function changeTab(next: Tab) {
         if (tabNavigation.refresh === refresh) delete tabNavigation.refresh;
       }
     }
+    if (!(await setWorkspace(next, current, refreshEditor)))
+      return refreshAfterCancellation();
     return;
   }
   if (!(await flushEditor()) || !current()) return;
@@ -1948,12 +2013,8 @@ async function uploadFiles(files: File[], previews?: ImportPreviewOptions) {
 }
 async function flushPending(preparingScriptReview = false) {
   if (graphBeatSaveTask) await graphBeatSaveTask;
-  if (
-    !preparingScriptReview &&
-    storyScriptReview.value &&
-    !(await storyScriptReview.value.flush())
-  )
-    return false;
+  const review = !preparingScriptReview && flushStoryReview();
+  if (review && !(await review)) return false;
   if (categoryDirty.value && !(await saveCategories())) return false;
   if (!(await flushEditor())) return false;
   return beatDirty.value ? saveBeat() : true;
@@ -2298,6 +2359,19 @@ async function refreshJobs(refreshImportedMedia = true) {
       result.analysisRecovery && Object.keys(result.analysisRecovery).length
         ? result.analysisRecovery
         : EMPTY_ANALYSIS_RECOVERY;
+    // A fast review can finish after the panel's first suggestions read.
+    // Once Activity publishes completion, later polls see no transition.
+    if (
+      result.jobs.some(
+        (job) =>
+          job.type === "scene-script-review" &&
+          job.status === "completed" &&
+          prior.get(job.id)?.status !== "completed" &&
+          job.storyId === activeStory.value?.id &&
+          job.beatId === activeBeat.value?.id,
+      )
+    )
+      void storyScriptReview.value?.refresh?.();
     if (refreshImportedMedia) {
       try {
         await refreshPendingMedia();
@@ -2700,9 +2774,7 @@ function hydrateBeat() {
 async function restoreScriptReviewTarget() {
   if (!project.value) return;
   try {
-    const raw = localStorage.getItem(
-      `openfilm:script-review-accept:${project.value.id}`,
-    );
+    const raw = localStorage.getItem(scriptAcceptanceKey(project.value.id));
     if (!raw) return;
     const value = JSON.parse(raw) as { storyId?: string; beatId?: string };
     const story = project.value.stories.find(
@@ -2809,7 +2881,9 @@ async function refreshSuggestions() {
     notice.value = message("feedback.suggestionsRefreshed");
   });
 }
-async function saveBeat(): Promise<boolean> {
+async function saveBeat(
+  refreshOnEntry: typeof timelineEditor.value = null,
+): Promise<boolean> {
   if (!(await flushEditor())) return false;
   const story = activeStory.value;
   const beat = activeBeat.value;
@@ -2849,12 +2923,22 @@ async function saveBeat(): Promise<boolean> {
       beats,
     });
     await refreshProject();
-    await timelineEditor.value?.reload();
-    if (
+    const unchanged = () =>
       activeStory.value?.id === story.id &&
       activeBeat.value?.id === beat.id &&
-      JSON.stringify(beatDraft.value) === savedSignature
-    ) {
+      JSON.stringify(beatDraft.value) === savedSignature;
+    const editor = timelineEditor.value;
+    // Keep the normal hidden refresh when typing continued during the save,
+    // or if recovery, a replaced editor or another action owns this read.
+    if (
+      editor &&
+      (editor !== refreshOnEntry ||
+        !editor.saved ||
+        editor.hasPending ||
+        !unchanged())
+    )
+      await editor.reload();
+    if (unchanged()) {
       beatDirty.value = false;
       notice.value = message("feedback.beatSaved");
     }
@@ -2862,8 +2946,8 @@ async function saveBeat(): Promise<boolean> {
   return saved && !beatDirty.value;
 }
 async function compose() {
-  if (storyScriptReview.value && !(await storyScriptReview.value.flush()))
-    return;
+  const review = flushStoryReview();
+  if (review && !(await review)) return;
   if (!(await flushEditor())) return;
   const story = activeStory.value;
   if (!story) return;
@@ -5568,7 +5652,7 @@ onUnmounted(() => {
                       storyReviewBusy ||
                       storyReviewPending
                     "
-                    @click="saveBeat"
+                    @click="saveBeat()"
                   >
                     {{ t("app.story.saveBeat")
                     }}<Icon name="check" :size="15" />
@@ -5698,7 +5782,7 @@ onUnmounted(() => {
                             activeBeat.id,
                           ])
                         "
-                        ref="storyScriptReview"
+                        ref="scriptReviewPanel"
                         :project-id="project.id"
                         :story-id="activeStory.id"
                         :beat-id="activeBeat.id"
@@ -5708,7 +5792,7 @@ onUnmounted(() => {
                         @accepted="scriptReviewAccepted"
                         @activity="refreshJobs"
                         @busy="storyReviewBusy = $event"
-                        @pending="storyReviewPending = $event"
+                        @pending="panelReviewPending = $event"
                         @pending-count="storyReviewPendingCount = $event"
                       />
                     </details>
