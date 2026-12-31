@@ -128,7 +128,14 @@ Older APIs without source/subframe methods yield unavailable evidence, not succe
 If capture stops on an invalid track count or frame, check the value and type
 returned by the installed API. A Boolean cannot establish zero tracks or frame
 one. The runner preserves fractional positions and compares decimal frame-rate
-settings such as `"29.97"`. To verify a native project export, it requires both
+settings such as `"29.97"`.
+
+Only the Boolean `True` confirms a project action. An unconfirmed frame rate
+stops the run before import. An unconfirmed save stops it before export and
+close. An unconfirmed close stops it before reopen. Check `setFrameRate`,
+`saved` and `closedAfterSave` in the evidence before deciding how to recover.
+If a reply cannot be represented in JSON, the runner records its type under
+`invalidResponseType`. Verifying a native project export still requires both
 a Boolean success response and a nonempty `.drp` file.
 Neither a mock nor this bundle's parser run is accepted as Resolve application proof.
 

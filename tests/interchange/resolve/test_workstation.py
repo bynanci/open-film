@@ -8,7 +8,7 @@ import sys
 import tempfile
 import types
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.dont_write_bytecode = True
 RUNNER = pathlib.Path(__file__).resolve().parents[3] / "scripts/resolve-qa/resolve_qa.py"
@@ -329,7 +329,7 @@ class WorkstationTest(unittest.TestCase):
 
     def test_native_export_failure_invalid_flag_or_missing_file_cannot_pass(self):
         # Only failure classification is exercised: these are not application observations.
-        for export_result in [False, True, 1, "False"]:
+        for export_result in [False, True, 1, "False", b"1"]:
             class Project:
                 def GetName(self):
                     return self.name
@@ -365,12 +365,60 @@ class WorkstationTest(unittest.TestCase):
             resolve = types.SimpleNamespace(GetProjectManager=lambda: manager)
             with self.subTest(export_result=export_result), patch.object(qa, "connect", return_value=(resolve, {"status": "failure-test-double", "versionFields": [20, 2, 0]})), patch.object(qa, "observe", return_value=self.observation()):
                 output, code = qa.run(self.root, qa.prepare(self.root), "cuts")
-            evidence = qa.read_json(output / "evidence.json")
-            self.assertEqual(code, 2)
-            self.assertEqual(evidence["status"], "mismatch")
-            self.assertEqual(evidence["nativeProjectArtifact"]["status"], "mismatch")
-            self.assertNotIn("nativeProject", evidence)
-            self.assertFalse(evidence["realNleVerified"])
+                evidence = qa.read_json(output / "evidence.json")
+                self.assertEqual(code, 2)
+                self.assertEqual(evidence["status"], "mismatch")
+                self.assertEqual(evidence["nativeProjectArtifact"]["status"], "mismatch")
+                if isinstance(export_result, bytes):
+                    self.assertEqual(evidence["nativeProjectExported"], {"invalidResponseType": "bytes"})
+                self.assertNotIn("nativeProject", evidence)
+                self.assertFalse(evidence["realNleVerified"])
+
+    def test_only_explicit_success_allows_the_next_project_action(self):
+        prepared = qa.prepare(self.root)
+        steps = ["setFrameRate", "import", "saved", "export", "closedAfterSave", "reopen"]
+        for stage in ("setFrameRate", "saved", "closedAfterSave"):
+            for result in (None, False, 0, 1, -1, "False", "true", [False], {"ok": False}, b"1", float("nan")):
+                with self.subTest(stage=stage, result=result):
+                    actions = []
+                    manager, project, pool = Mock(), Mock(), Mock()
+                    manager.GetCurrentProject.return_value = None
+
+                    def create(name):
+                        project.GetName.return_value = name
+                        manager.GetCurrentProject.return_value = project
+                        return project
+
+                    def respond(action):
+                        actions.append(action)
+                        return result if stage == action else True
+
+                    def close(_):
+                        manager.GetCurrentProject.return_value = None
+                        return respond("closedAfterSave")
+
+                    manager.CreateProject.side_effect = create
+                    project.SetSetting.side_effect = lambda *args: respond("setFrameRate")
+                    project.GetMediaPool.return_value = pool
+                    pool.ImportTimelineFromFile.side_effect = lambda *args: respond("import")
+                    manager.SaveProject.side_effect = lambda: respond("saved")
+                    manager.ExportProject.side_effect = lambda *args: respond("export")
+                    manager.CloseProject.side_effect = close
+                    manager.LoadProject.side_effect = lambda name: respond("reopen")
+                    resolve = types.SimpleNamespace(GetProjectManager=lambda: manager)
+                    env = {"status": "failure-test-double", "versionFields": [20, 2, 0]}
+                    with patch.object(qa, "connect", return_value=(resolve, env)), patch.object(qa, "observe", return_value=self.observation()):
+                        output, code = qa.run(self.root, prepared, "cuts")
+                    evidence = qa.read_json(output / "evidence.json")
+                    self.assertEqual(actions, steps[:steps.index(stage) + 1])
+                    self.assertEqual(code, 2)
+                    self.assertEqual(evidence["status"], "blocked")
+                    self.assertFalse(evidence["realNleVerified"])
+                    if isinstance(result, (bytes, float)):
+                        self.assertEqual(evidence[stage], {"invalidResponseType": type(result).__name__})
+                    else:
+                        self.assertEqual(evidence[stage], result)
+                        self.assertIs(type(evidence[stage]), type(result))
 
     def test_unsaved_qa_project_is_never_closed(self):
         # Failure-only double; it proves no data-loss action occurs, not API success.
