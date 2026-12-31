@@ -2387,7 +2387,9 @@ async function refreshJobs(refreshImportedMedia = true) {
   return project.value?.id === projectId ? result.jobs : undefined;
 }
 async function pollJobs() {
-  if (!project.value || polling) return;
+  // Closing checks jobs explicitly. The server may already have released
+  // the project while the close response is still in transit.
+  if (!project.value || polling || busy.value === "closingProject") return;
   const generation = ++jobsGeneration;
   const projectId = project.value.id;
   const controller = new AbortController();

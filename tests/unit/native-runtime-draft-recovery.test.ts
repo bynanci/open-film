@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { transformSync } from "esbuild";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Job } from "@openfilm/core";
 import { isWorkspaceCommandShortcut } from "../../apps/desktop/src/workspace-commands";
 import * as activityJobs from "../../apps/desktop/src/activity-jobs";
 import * as scriptReviewAcceptance from "../../apps/desktop/src/script-review-acceptance";
@@ -67,6 +68,7 @@ interface AppState {
   connected: boolean;
   recentProjects: { path: string; status: string }[];
   changeWorkspace: () => Promise<void>;
+  pollJobs: () => Promise<void>;
   openProject: (path: string) => Promise<void>;
   boot: () => Promise<void>;
   beatDraft: Draft;
@@ -222,7 +224,7 @@ async function fixture(
       params?.get("ids") === "photo" && assetRead
         ? assetRead()
         : { assets: [structuredClone(asset)], total: 1 },
-    jobs: async () => ({ jobs: [] }),
+    jobs: async (): Promise<{ jobs: Job[] }> => ({ jobs: [] }),
     mediaStatus: async () => ({ assets: [], libraries: [] }),
     projectAvailability: (paths: string[], signal?: AbortSignal) =>
       new Promise((resolve, reject) => {
@@ -539,6 +541,63 @@ describe("mounted recent project checks", () => {
     h.checks[0]!.finish("missing");
     await settle();
     expect(h.current.setupState.recentProjects[0]?.status).toBe("missing");
+  });
+
+  it("checks jobs before close and pauses polling until the next project opens", async () => {
+    const h = await fixture();
+    const state = h.current.setupState;
+    const jobs = vi.spyOn(h.api, "jobs");
+    let release!: () => void;
+    const response = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    h.post.mockImplementationOnce(async () => {
+      h.setProject(null, null);
+      await response;
+    });
+    const closing = state.changeWorkspace();
+    try {
+      await settle();
+      expect(h.post).toHaveBeenCalledWith("/project/close");
+      expect(jobs).toHaveBeenCalledTimes(1);
+      expect(state.project?.id).toBe("project");
+      await state.pollJobs();
+      expect(jobs).toHaveBeenCalledTimes(1);
+    } finally {
+      release();
+      await closing;
+    }
+    expect(state.project).toBeNull();
+    await state.pollJobs();
+    expect(jobs).toHaveBeenCalledTimes(1);
+    await state.openProject(recentPath);
+    jobs.mockClear();
+    await state.pollJobs();
+    expect(jobs).toHaveBeenCalledTimes(1);
+  });
+
+  it("resumes polling after active jobs veto a close or a close fails", async () => {
+    const h = await fixture();
+    const state = h.current.setupState;
+    const jobs = vi.spyOn(h.api, "jobs");
+    jobs.mockResolvedValueOnce({
+      jobs: [{ id: "active", type: "import", status: "running" }],
+    });
+    await state.changeWorkspace();
+    expect(h.post).not.toHaveBeenCalled();
+    await state.pollJobs();
+    expect(jobs).toHaveBeenCalledTimes(2);
+    jobs.mockRejectedValueOnce(new Error("Activity unavailable"));
+    await state.changeWorkspace();
+    expect(h.post).not.toHaveBeenCalled();
+    await state.pollJobs();
+    expect(jobs).toHaveBeenCalledTimes(4);
+    h.post.mockRejectedValueOnce(new Error("Close failed"));
+    await state.changeWorkspace();
+    expect(h.post).toHaveBeenCalledWith("/project/close");
+    expect(state.project?.id).toBe("project");
+    await state.pollJobs();
+    expect(jobs).toHaveBeenCalledTimes(6);
   });
 
   it("opens an unchecked row while welcome is usable and drops an old answer after reopening the launcher", async () => {
