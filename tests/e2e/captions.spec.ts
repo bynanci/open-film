@@ -368,6 +368,64 @@ test("Edit creates a manual Traditional Chinese cue and reopens its saved text",
   );
 });
 
+test("locating a cue waits for the new video and respects repeated, retimed clips", async ({
+  page,
+}) => {
+  const fixture = await seed("Locate captions");
+  await initialLocale(page);
+  await page.goto("/");
+  await openFilm(page, fixture.path);
+  await navigate(page, "edit");
+  await page.getByTestId("caption-source-track").selectOption("dialogue");
+  await page.getByTestId("caption-import-track").click();
+  const cues = page.getByTestId("caption-cue");
+  await expect(cues).toHaveCount(2);
+  await page.locator("#clip-missing-transcript").click();
+  const video = page.getByLabel("Selected clip source preview", {
+    exact: true,
+  });
+  await expect
+    .poll(() => video.evaluate((player: HTMLVideoElement) => player.readyState))
+    .toBeGreaterThanOrEqual(1);
+
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const url = `**/api/source/${fixture.assetId}?*`;
+  let intercepted = false;
+  await page.route(url, async (route) => {
+    intercepted = true;
+    await held;
+    await route.continue();
+  });
+  try {
+    await cues.first().dblclick();
+    await expect(page.locator("#clip-fast-instance")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect.poll(() => intercepted).toBe(true);
+    await expect(video).toHaveJSProperty("readyState", 0);
+  } finally {
+    release();
+  }
+  const position = () =>
+    video.evaluate((player: HTMLVideoElement) =>
+      player.readyState >= 2 && !player.seeking && player.paused
+        ? [player.currentTime, player.playbackRate]
+        : null,
+    );
+  // Both captions refer to source second 2. Their timeline positions differ.
+  await expect.poll(position).toEqual([2, 2]);
+  await cues.nth(1).dblclick();
+  await expect(page.locator("#clip-repeated-instance")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect.poll(position).toEqual([2, 1]);
+});
+
 test("caption font draft survives an earlier cue save acknowledgement", async ({
   page,
   request,

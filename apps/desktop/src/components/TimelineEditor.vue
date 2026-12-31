@@ -1043,7 +1043,7 @@ watch(
     if (expert) {
       sourcePlayer.value?.pause();
       photoPlayer.value?.pause();
-    } else pendingSourceSeek.value = sourceTime.value;
+    } else requestSourceSeek(sourceTime.value);
   },
 );
 const editorElement = ref<HTMLElement | null>(null);
@@ -1096,8 +1096,26 @@ const draggedClipId = ref("");
 const replacementId = ref("");
 const replacementPickerReady = ref(false);
 const eagerReplacementLimit = 100;
-const sourcePlayer = ref<HTMLMediaElement | null>(null);
-const pendingSourceSeek = ref<number>();
+const sourcePlayer = shallowRef<HTMLMediaElement | null>(null);
+const metadataReady = new WeakSet<HTMLMediaElement>();
+const pendingSourceSeek = shallowRef<{
+  clipId: string;
+  sourceKey: string;
+  time: number;
+}>();
+function requestSourceSeek(time: number) {
+  const clip = playbackClip.value;
+  pendingSourceSeek.value = clip
+    ? { clipId: clip.id, sourceKey: sourcePlaybackKey.value, time }
+    : undefined;
+}
+function requestedSourceTime(clip: Clip) {
+  const request = pendingSourceSeek.value;
+  return request?.clipId === clip.id &&
+    request.sourceKey === sourcePlaybackKey.value
+    ? request.time
+    : undefined;
+}
 const sourceError = ref("");
 const titlePreviewFailed = ref(false);
 const titlePreviewRetry = ref(0);
@@ -1158,7 +1176,7 @@ async function previewGraphicAtTime(time: number): Promise<boolean> {
   const sourceAtTime = clip
     ? (clip.sourceIn ?? 0) + localTime * (clip.transform?.speed ?? 1)
     : 0;
-  pendingSourceSeek.value = clip ? sourceAtTime : undefined;
+  requestSourceSeek(sourceAtTime);
   await nextTick();
   if (
     props.projectId !== projectId ||
@@ -1167,16 +1185,8 @@ async function previewGraphicAtTime(time: number): Promise<boolean> {
   )
     return false;
   if (photoPresentationActive.value) photoPlayer.value?.seekTo(localTime);
-  const player = sourcePlayer.value;
-  if (player) {
-    player.pause();
-    // A newly mounted video must retain this seek until loadedmetadata.
-    if (player.readyState >= 1) configurePlayer();
-    else sourceTime.value = sourceAtTime;
-  } else {
-    pendingSourceSeek.value = undefined;
-    sourceTime.value = sourceAtTime;
-  }
+  sourcePlayer.value?.pause();
+  if (!sourcePlayer.value) sourceTime.value = sourceAtTime;
   return true;
 }
 function setGraphicAgentBusy(value: boolean) {
@@ -2103,17 +2113,17 @@ function beatDuration(clips: Clip[]) {
   }
   return end - start;
 }
-function chooseClip(clip: Clip, openInspector = true) {
+function chooseClip(clip: Clip, openInspector = true, seekTo?: number) {
   if (currentPrecision.value?.hasPending || directionBlocked.value) return;
   if (editMode.value === "transcript" && transcriptEditor.value) {
     void transcriptEditor.value.flush().then((saved) => {
-      if (saved) applyClipSelection(clip, openInspector);
+      if (saved) applyClipSelection(clip, openInspector, seekTo);
     });
     return;
   }
-  applyClipSelection(clip, openInspector);
+  applyClipSelection(clip, openInspector, seekTo);
 }
-function applyClipSelection(clip: Clip, openInspector = true) {
+function applyClipSelection(clip: Clip, openInspector = true, seekTo?: number) {
   clipTransformOverlay.value?.cancel();
   graphicPreviewTime.value = undefined;
   pendingSourceSeek.value = undefined;
@@ -2123,6 +2133,10 @@ function applyClipSelection(clip: Clip, openInspector = true) {
   selectedClipId.value = clip.id;
   selectedBeatId.value = clip.beatId ?? "";
   inspector.value = "clip";
+  if (seekTo !== undefined) {
+    sourcePlayer.value?.pause();
+    requestSourceSeek(seekTo);
+  }
 }
 function chooseBeat(beatId: string) {
   if (directionBlocked.value) return;
@@ -2293,13 +2307,15 @@ function locateCaption(track: CaptionTrack, cueId: string) {
         startSeconds < item.timelineStart + item.timelineDuration,
     );
   if (!clip) return;
-  chooseClip(clip);
   const sourceTarget =
     (clip.sourceIn ?? 0) +
     Math.max(0, startSeconds - clip.timelineStart) *
       (clip.transform?.speed ?? 1);
-  sourceTime.value = Math.min(clip.sourceOut ?? sourceTarget, sourceTarget);
-  if (sourcePlayer.value) sourcePlayer.value.currentTime = sourceTime.value;
+  chooseClip(
+    clip,
+    true,
+    Math.min(clip.sourceOut ?? sourceTarget, sourceTarget),
+  );
 }
 async function importNativeCaptions() {
   if (
@@ -3113,8 +3129,10 @@ function replace() {
 const vSourcePreview: ObjectDirective<HTMLMediaElement> = {
   created(player) {
     player.onloadedmetadata = (event) => {
+      if (player !== sourcePlayer.value) return;
+      metadataReady.add(player);
       if (player instanceof HTMLVideoElement) capturePreviewSize(event);
-      configurePlayer();
+      configurePlayer(true);
     };
     if (player instanceof HTMLVideoElement) player.onseeked = updateSourceTime;
     player.ontimeupdate = updateSourceTime;
@@ -3128,6 +3146,7 @@ const vSourcePreview: ObjectDirective<HTMLMediaElement> = {
   },
   beforeUnmount(player) {
     // Resetting a media element can enqueue events after its replacement mounts.
+    metadataReady.delete(player);
     player.onloadedmetadata = null;
     player.onseeked = null;
     player.ontimeupdate = null;
@@ -3138,32 +3157,50 @@ const vSourcePreview: ObjectDirective<HTMLMediaElement> = {
     releasePreviewPlayer(player);
   },
 };
-function configurePlayer() {
+function setPreviewGain(player: HTMLMediaElement, clip: Clip, time: number) {
+  const localTime =
+    (time - (clip.sourceIn ?? 0)) / (clip.transform?.speed ?? 1);
+  const gain =
+    (clip.transform?.volume ?? 1) *
+    evaluateAudioGain(clip.audioAutomation, localTime, clip.timelineDuration);
+  if (player.volume !== gain) player.volume = gain;
+}
+function configurePlayer(initial = false) {
   const player = sourcePlayer.value;
   const clip = playbackClip.value;
   if (!player || !clip) return;
   const sourceIn = clip.sourceIn ?? 0;
   const sourceOut =
     clip.sourceOut ?? assetMap.value.get(clip.assetId)?.duration ?? Infinity;
-  const requested = pendingSourceSeek.value;
+  const requested = requestedSourceTime(clip);
   const nextTime = Math.max(
     sourceIn,
     Math.min(sourceOut, requested ?? sourceIn),
   );
-  player.currentTime = nextTime;
   sourceTime.value = nextTime;
-  pendingSourceSeek.value = undefined;
+  // readyState can advance before the queued loadedmetadata event. Consume
+  // the target only after that event, or it can rewind a just-requested seek.
+  if (metadataReady.has(player) && player.readyState > 0) {
+    pendingSourceSeek.value = undefined;
+    // An explicit initial seek replaces a poster with the real start frame.
+    if (
+      player.currentTime !== nextTime ||
+      (initial &&
+        player instanceof HTMLVideoElement &&
+        (player.poster || player.readyState < 2))
+    )
+      player.currentTime = nextTime;
+  }
   playbackBoundaryHandled = false;
   try {
-    player.playbackRate = clip.transform?.speed ?? 1;
+    const speed = clip.transform?.speed ?? 1;
+    if (player.playbackRate !== speed) player.playbackRate = speed;
     if (sourceError.value === unsupportedSpeedMessage) sourceError.value = "";
   } catch {
     player.pause();
     sourceError.value = unsupportedSpeedMessage;
   }
-  player.volume =
-    (clip.transform?.volume ?? 1) *
-    evaluateAudioGain(clip.audioAutomation, 0, clip.timelineDuration);
+  setPreviewGain(player, clip, nextTime);
 }
 
 async function navigateToTime(
@@ -3223,19 +3260,14 @@ async function navigateToTime(
   inspectorOpen.value = true;
   inspector.value = "clip";
   selectedBeatId.value = clip.beatId ?? "";
-  pendingSourceSeek.value = sourceTimeAtEdit;
   selectedClipId.value = clip.id;
+  requestSourceSeek(sourceTimeAtEdit);
   await nextTick();
   if (props.projectId !== projectId || props.compositionId !== compositionId)
     return false;
   if (photoPresentationActive.value) photoPlayer.value?.seekTo(localTime);
-  const player = sourcePlayer.value;
-  if (player) {
-    player.pause();
-    player.currentTime = sourceTimeAtEdit;
-    sourceTime.value = sourceTimeAtEdit;
-    pendingSourceSeek.value = undefined;
-  } else sourceTime.value = sourceTimeAtEdit;
+  sourcePlayer.value?.pause();
+  if (!sourcePlayer.value) sourceTime.value = sourceTimeAtEdit;
   return true;
 }
 function stopAtOut() {
@@ -3272,13 +3304,8 @@ function updateSourceTime() {
   if (!sourcePlayer.value) return;
   sourceTime.value = sourcePlayer.value.currentTime;
   const clip = playbackClip.value;
-  if (clip?.audioAutomation) {
-    const time =
-      (sourceTime.value - (clip.sourceIn ?? 0)) / (clip.transform?.speed ?? 1);
-    sourcePlayer.value.volume =
-      (clip.transform?.volume ?? 1) *
-      evaluateAudioGain(clip.audioAutomation, time, clip.timelineDuration);
-  }
+  if (clip?.audioAutomation)
+    setPreviewGain(sourcePlayer.value, clip, sourceTime.value);
   stopAtOut();
   if (graphicPreviewTime.value !== undefined && clip) {
     const time =
@@ -3325,7 +3352,8 @@ function stepSourceFrame(direction: -1 | 1) {
   const maximum =
     clip.sourceOut ?? playbackAsset.value.duration ?? player.duration;
   const next = clampFrameStep(
-    player.currentTime,
+    requestedSourceTime(clip) ??
+      (metadataReady.has(player) ? player.currentTime : sourceTime.value),
     direction,
     monitorFrameRate.value,
     minimum,
@@ -3333,8 +3361,7 @@ function stepSourceFrame(direction: -1 | 1) {
   );
   player.pause();
   playbackBoundaryHandled = false;
-  player.currentTime = next;
-  sourceTime.value = next;
+  requestSourceSeek(next);
 }
 function seekSource(event: Event) {
   const player = sourcePlayer.value;
@@ -3345,8 +3372,7 @@ function seekSource(event: Event) {
   const maximum = clip.sourceOut ?? playbackAsset.value?.duration ?? minimum;
   player.pause();
   playbackBoundaryHandled = false;
-  player.currentTime = Math.max(minimum, Math.min(maximum, requested));
-  sourceTime.value = player.currentTime;
+  requestSourceSeek(Math.max(minimum, Math.min(maximum, requested)));
 }
 function toggleMonitorGuides() {
   const next = !(showRuleOfThirds.value && showSafeFrame.value);
@@ -4061,16 +4087,26 @@ watch(selectedClip, (clip, previous) => {
       if (next[key] !== before[key]) clipFields.value[key] = next[key];
     }
   }
-  if (
-    !previous ||
-    previous.id !== clip.id ||
-    previous.assetId !== clip.assetId ||
-    previous.sourceIn !== clip.sourceIn ||
-    previous.transform?.speed !== clip.transform?.speed ||
-    previous.transform?.volume !== clip.transform?.volume
-  )
-    void nextTick(configurePlayer);
 });
+// Resolve selection and explicit navigation together, after the keyed media
+// replacement. A second clip watcher must not rewind an explicit jump.
+watch(
+  [selectedClip, pendingSourceSeek],
+  ([clip, request], [previous, before]) => {
+    if (
+      (request && request !== before) ||
+      (clip &&
+        (!previous ||
+          previous.id !== clip.id ||
+          previous.assetId !== clip.assetId ||
+          previous.sourceIn !== clip.sourceIn ||
+          previous.transform?.speed !== clip.transform?.speed ||
+          previous.transform?.volume !== clip.transform?.volume))
+    )
+      configurePlayer();
+  },
+  { flush: "post" },
+);
 function beatValues(beat: StoryBeat) {
   return {
     title: beat.title,
