@@ -125,6 +125,11 @@ audio source timing and ambiguous endpoint conventions still require manual chec
 A reported 29.97 project rate is compared to 30000/1001 within 0.0001 fps; clip
 positions/durations use a strict 0.0001-frame tolerance, preserving rounding failures.
 Older APIs without source/subframe methods yield unavailable evidence, not success.
+If capture stops on an invalid track count or frame, check the value and type
+returned by the installed API. A Boolean cannot establish zero tracks or frame
+one. The runner preserves fractional positions and compares decimal frame-rate
+settings such as `"29.97"`. To verify a native project export, it requires both
+a Boolean success response and a nonempty `.drp` file.
 Neither a mock nor this bundle's parser run is accepted as Resolve application proof.
 
 ## API research and limits

@@ -170,6 +170,53 @@ class WorkstationTest(unittest.TestCase):
         self.assertTrue(all(item["status"] == "passed" for item in checks))
         self.assertEqual(qa.classify(checks), "api-checks-passed-manual-qa-required")
 
+    def test_counts_and_frames_do_not_accept_boolean_or_unrepresentable_readings(self):
+        for expected in [0, 1, 0.0, 1.0]:
+            for actual in [False, True, 10**400, float("inf"), float("nan"), "not a frame"]:
+                with self.subTest(expected=expected, actual=actual):
+                    self.assertEqual(qa.comparison("frame", expected, actual)["status"], "mismatch")
+        self.assertEqual(qa.comparison("rate", 23.976, "23.976")["status"], "passed")
+        self.assertEqual(qa.comparison("frame", 1.5, 1.50005, 0.0001)["status"], "passed")
+        self.assertEqual(qa.comparison("frame", 0, None)["status"], "unavailable")
+        self.assertEqual(qa.comparison("artifact", True, 1)["status"], "mismatch")
+        for kind, value in [("audio", False), ("video", True)]:
+            observed = self.observation()
+            observed["trackCounts"][kind] = value
+            self.assertEqual(qa.classify(qa.compare_observation(self.expected(), observed)), "mismatch")
+        observed = self.observation()
+        observed["tracks"][0]["index"] = True
+        self.assertNotEqual(qa.classify(qa.compare_observation(self.expected(), observed)),
+                            "api-checks-passed-manual-qa-required")
+
+    def observe_clip(self, origin=100, end=196, clip_start=148, count=1, rate="24"):
+        project = types.SimpleNamespace(GetSetting=lambda key: "24")
+        clip = types.SimpleNamespace(GetStart=lambda subframes: clip_start, GetDuration=lambda subframes: 24)
+        timeline = types.SimpleNamespace(
+            GetStartFrame=lambda: origin, GetEndFrame=lambda: end, GetName=lambda: "Timing check",
+            GetSetting=lambda key: rate, GetTrackCount=lambda kind: count if kind == "video" else 0,
+            GetItemListInTrack=lambda kind, index: [clip],
+        )
+        return qa.observe(project, timeline, True)
+
+    def test_invalid_api_values_are_rejected_before_range_or_subtraction(self):
+        for field in ["origin", "end", "clip_start"]:
+            for value in [True, False, float("nan"), float("inf"), 10**400]:
+                with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                    self.observe_clip(**{field: value})
+        for count in [False, True, -1, 1.25, "1", None, 10**400]:
+            with self.subTest(count=count), self.assertRaises(ValueError):
+                self.observe_clip(count=count)
+
+    def test_observation_preserves_subframes_missing_starts_and_timeline_rate_failures(self):
+        result = self.observe_clip(origin=100.25, end=197, clip_start=148.75)
+        self.assertEqual(result["durationFrames"], 96.75)
+        self.assertEqual(result["tracks"][0]["clips"][0]["startFrame"], 48.5)
+        missing = self.observe_clip(clip_start=None)
+        self.assertIsNone(missing["tracks"][0]["clips"][0]["startFrame"])
+        self.assertEqual(self.observe_clip(rate=None)["frameRate"], "24")
+        invalid = self.observe_clip(rate=False)
+        self.assertEqual(qa.compare_observation(self.expected(), invalid)[0]["status"], "mismatch")
+
     def test_fractional_rounding_and_wrong_source_hash_are_mismatches(self):
         expected, observed = self.expected(), self.observation()
         expected["tracks"][0]["clips"][0]["startFrame"] = 47.952047952
@@ -280,9 +327,9 @@ class WorkstationTest(unittest.TestCase):
                 self.assertEqual(evidence["status"], "blocked")
                 self.assertFalse(evidence["realNleVerified"])
 
-    def test_native_export_false_or_missing_file_cannot_pass(self):
+    def test_native_export_failure_invalid_flag_or_missing_file_cannot_pass(self):
         # Only failure classification is exercised: these are not application observations.
-        for export_result in [False, True]:
+        for export_result in [False, True, 1, "False"]:
             class Project:
                 def GetName(self):
                     return self.name
@@ -305,6 +352,8 @@ class WorkstationTest(unittest.TestCase):
                 def SaveProject(self):
                     return True
                 def ExportProject(self, *args):
+                    if export_result is not True:
+                        pathlib.Path(args[1]).write_bytes(b"test-double")
                     return export_result
                 def CloseProject(self, project):
                     self.project = None
