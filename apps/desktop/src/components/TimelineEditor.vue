@@ -1184,7 +1184,6 @@ async function previewGraphicAtTime(time: number): Promise<boolean> {
     graphicPreviewTime.value !== requestedTime
   )
     return false;
-  if (photoPresentationActive.value) photoPlayer.value?.seekTo(localTime);
   sourcePlayer.value?.pause();
   if (!sourcePlayer.value) sourceTime.value = sourceAtTime;
   return true;
@@ -3168,11 +3167,23 @@ function setPreviewGain(player: HTMLMediaElement, clip: Clip, time: number) {
 function configurePlayer(initial = false) {
   const player = sourcePlayer.value;
   const clip = playbackClip.value;
-  if (!player || !clip) return;
+  if (!clip) return;
   const sourceIn = clip.sourceIn ?? 0;
+  const requested = requestedSourceTime(clip);
+  if (!player) {
+    // Stills have no metadata event. Plain images use the source clock for
+    // captions, while photo presentations also own a clip-local clock.
+    if (requested !== undefined && playbackAsset.value?.mediaType === "image") {
+      sourceTime.value = requested;
+      pendingSourceSeek.value = undefined;
+      photoPlayer.value?.seekTo(
+        (requested - sourceIn) / (clip.transform?.speed ?? 1),
+      );
+    }
+    return;
+  }
   const sourceOut =
     clip.sourceOut ?? assetMap.value.get(clip.assetId)?.duration ?? Infinity;
-  const requested = requestedSourceTime(clip);
   const nextTime = Math.max(
     sourceIn,
     Math.min(sourceOut, requested ?? sourceIn),
@@ -3300,7 +3311,6 @@ async function navigateToTime(
       ),
     );
   }
-  if (photoPresentationActive.value) photoPlayer.value?.seekTo(localTime);
   sourcePlayer.value?.pause();
   if (!sourcePlayer.value) sourceTime.value = sourceTimeAtEdit;
   return true;

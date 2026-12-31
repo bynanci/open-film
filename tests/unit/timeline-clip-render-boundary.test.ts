@@ -454,6 +454,7 @@ async function mountTimeline(
   };
   const benchmarkInvoke = vi.fn();
   const benchmarkFrame = vi.fn();
+  const photoSeek = vi.fn();
   const dependencies: Record<string, unknown> = {
     vue,
     "../thumbnail-viewport": { observeTimelineThumbnail, whenThumbnailNear },
@@ -562,7 +563,16 @@ async function mountTimeline(
     },
     "./PhotoPresentationPreview.vue": {
       __esModule: true,
-      default: { render: () => null },
+      default: {
+        setup(_props: unknown, context: { expose: (value: object) => void }) {
+          context.expose({ seekTo: photoSeek, pause: vi.fn() });
+          return () => null;
+        },
+      },
+    },
+    "./NativeCaptionPreview.vue": {
+      __esModule: true,
+      default: { render: () => vue.h("native-caption") },
     },
     "./PhotoPresentationInspector.vue": {
       __esModule: true,
@@ -757,6 +767,7 @@ async function mountTimeline(
     click,
     reload,
     monitorInstances,
+    photoSeek,
     sourceInstances,
     sourceRequest,
     sourceData,
@@ -1981,7 +1992,7 @@ describe("Timeline clip render boundary", () => {
     view.assertReadOnly();
   });
 
-  it("locates a caption on the new source without seeking the outgoing one", async () => {
+  function captionFixture() {
     const state = fixture(2);
     state.composition.captionTracks = [
       {
@@ -2002,7 +2013,51 @@ describe("Timeline clip render boundary", () => {
         ],
       },
     ];
+    return state;
+  }
+
+  it.each([false, true])(
+    "locates a caption on a plain still image (already selected %s)",
+    async (alreadySelected) => {
+      const state = captionFixture();
+      state.assets[1]!.mediaType = "image";
+      const view = await mountTimeline(state);
+      if (alreadySelected) await view.click(1);
+      const cue = flatten(view.root).find(
+        (item) => item.props["data-testid"] === "caption-cue",
+      )!;
+      (cue.props.onDblclick as () => void)();
+      await settle();
+      expect(view.button(1).props["aria-pressed"]).toBe(true);
+      expect(
+        flatten(view.root).find((item) => item.tag === "native-caption")?.props
+          .frame,
+      ).toBe(165);
+      view.assertReadOnly();
+    },
+  );
+
+  it("positions the photo presentation when locating its caption or navigating to a shot", async () => {
+    const state = captionFixture();
+    state.assets[1]!.mediaType = "image";
+    state.composition.tracks[0]!.clips[1]!.layout = {
+      version: 1,
+      preset: "contain",
+    };
     const view = await mountTimeline(state);
+    const cue = flatten(view.root).find(
+      (item) => item.props["data-testid"] === "caption-cue",
+    )!;
+    (cue.props.onDblclick as () => void)();
+    await settle();
+    expect(view.photoSeek.mock.calls).toEqual([[1.5]]);
+    expect(await view.navigateToTime(6.5)).toBe(true);
+    expect(view.photoSeek.mock.calls).toEqual([[1.5], [2.5]]);
+    view.assertReadOnly();
+  });
+
+  it("locates a caption on the new source without seeking the outgoing one", async () => {
+    const view = await mountTimeline(captionFixture());
     const first = sourceVideo(view.root);
     await loadMetadata(first);
     const before = [...first.seeks!];
