@@ -557,12 +557,36 @@ test("captures the actual shareable workspace at each product step", async ({
   )!;
   await page.locator(`[id="clip-${clip.id}"]`).click();
   await expect(page.locator(".editor-source-screen img").first()).toBeVisible();
+  const workspace = page.locator(".editor-workspace");
+  async function resizeEditor(viewport: { width: number; height: number }) {
+    const previous = await workspace.evaluate((node) => ({
+      viewport: window.innerHeight,
+      height: node.clientHeight,
+    }));
+    await page.setViewportSize(viewport);
+    // The browser can acknowledge the viewport before the editor fits the
+    // grid on its next animation frame. Check the new layout before capture.
+    await expect
+      .poll(() =>
+        workspace.evaluate(
+          (node, height) => ({
+            direction: Math.sign(node.clientHeight - height),
+            fits: node.getBoundingClientRect().bottom <= window.innerHeight,
+          }),
+          previous.height,
+        ),
+      )
+      .toEqual({
+        direction: Math.sign(viewport.height - previous.viewport),
+        fits: true,
+      });
+  }
   for (const viewport of [
     { width: 1280, height: 720 },
     { width: 1440, height: 900 },
     { width: 1920, height: 1080 },
   ]) {
-    await page.setViewportSize(viewport);
+    await resizeEditor(viewport);
     const documentWidth = await page.evaluate(
       () => document.documentElement.scrollWidth,
     );
@@ -577,23 +601,28 @@ test("captures the actual shareable workspace at each product step", async ({
       ),
     });
   }
-  await page.setViewportSize({ width: 1280, height: 720 });
+  await resizeEditor({ width: 1280, height: 720 });
   const inspector = page.locator("#timeline-inspector");
   const photoDuration = inspector.getByRole("spinbutton", {
     name: "Photo duration",
   });
-  const initialInspectorBounds = await inspector.boundingBox();
-  const initialFieldBounds = await photoDuration.boundingBox();
-  expect(initialInspectorBounds).not.toBeNull();
-  expect(initialFieldBounds).not.toBeNull();
-  expect(
-    await inspector.evaluate(
-      (panel) => getComputedStyle(panel, "::-webkit-scrollbar").width,
-    ),
-  ).toBe("8px");
-  expect(initialFieldBounds!.y + initialFieldBounds!.height).toBeGreaterThan(
-    initialInspectorBounds!.y + initialInspectorBounds!.height,
-  );
+  const fieldBounds = () =>
+    photoDuration.evaluate((field) => {
+      const panel = document.getElementById("timeline-inspector")!;
+      const fieldRect = field.getBoundingClientRect();
+      const panelRect = panel.getBoundingClientRect();
+      return {
+        top: fieldRect.top,
+        bottom: fieldRect.bottom,
+        panelTop: panelRect.top,
+        panelBottom: panelRect.bottom,
+        scrollTop: panel.scrollTop,
+        scrollbar: getComputedStyle(panel, "::-webkit-scrollbar").width,
+      };
+    });
+  const initialField = await fieldBounds();
+  expect(initialField.scrollbar).toBe("8px");
+  expect(initialField.bottom).toBeGreaterThan(initialField.panelBottom);
   await inspector.getByRole("tab", { name: "Clip", exact: true }).focus();
   for (let attempt = 0; attempt < 24; attempt += 1) {
     if (
@@ -603,18 +632,7 @@ test("captures the actual shareable workspace at each product step", async ({
     await page.keyboard.press("Tab");
   }
   await expect(photoDuration).toBeFocused();
-  const focusedField = await photoDuration.evaluate((field) => {
-    const panel = document.getElementById("timeline-inspector")!;
-    const fieldRect = field.getBoundingClientRect();
-    const panelRect = panel.getBoundingClientRect();
-    return {
-      top: fieldRect.top,
-      bottom: fieldRect.bottom,
-      panelTop: panelRect.top,
-      panelBottom: panelRect.bottom,
-      scrollTop: panel.scrollTop,
-    };
-  });
+  const focusedField = await fieldBounds();
   expect(focusedField.scrollTop).toBeGreaterThan(0);
   expect(focusedField.top).toBeGreaterThanOrEqual(focusedField.panelTop - 1);
   expect(focusedField.bottom).toBeLessThanOrEqual(focusedField.panelBottom + 1);
