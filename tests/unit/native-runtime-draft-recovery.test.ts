@@ -6,6 +6,7 @@ import { transformSync } from "esbuild";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isWorkspaceCommandShortcut } from "../../apps/desktop/src/workspace-commands";
 import * as activityJobs from "../../apps/desktop/src/activity-jobs";
+import * as scriptReviewAcceptance from "../../apps/desktop/src/script-review-acceptance";
 import {
   flatten,
   mountComponent,
@@ -363,6 +364,7 @@ async function fixture(
       },
       "./garden-lighting": { startGardenLighting: () => noop },
       "./activity-jobs": activityJobs,
+      "./script-review-acceptance": scriptReviewAcceptance,
       "./preferences": {
         preferences: vue.reactive({ workspaceMode: "standard" }),
         getLastWorkspaceForProject: () => undefined,
@@ -1192,6 +1194,33 @@ describe("native recovery retains actual App local draft owners", () => {
 });
 
 describe("pending Retry preserves live App close barriers", () => {
+  it("blocks native close with an unconfirmed acceptance before the review panel mounts", async () => {
+    const h = await fixture();
+    const key = scriptReviewAcceptance.scriptAcceptanceKey("project");
+    const pending = JSON.stringify({
+      storyId: "story",
+      beatId: "beat",
+      field: "narration",
+      suggestionId: "unconfirmed",
+      receipt: { baseRevision: "base", requestId: "pending" },
+    });
+    localStorage.setItem(key, pending);
+    await h.retry();
+    h.current.setupState.beatDraft.narration = "Retain this local edit";
+    h.current.setupState.beatDirty = true;
+    await h.close();
+    expect(h.invoke).toHaveBeenCalledWith("native_runtime_close", {
+      requestId: 1,
+      cancel: true,
+    });
+    expect(h.patch).not.toHaveBeenCalled();
+    expect(h.current.setupState.beatDirty).toBe(true);
+    expect(h.current.setupState.beatDraft.narration).toBe(
+      "Retain this local edit",
+    );
+    expect(localStorage.getItem(key)).toBe(pending);
+  });
+
   it("vetoes an unknown active owner without flushing against it", async () => {
     const h = await fixture();
     h.setRuntimeState("starting");
