@@ -270,6 +270,71 @@ describe("Story review through the actual App draft and navigation functions", (
     );
     expect(h.project.value.timelines).toEqual(h.original.timelines);
   });
+  it.each(["typed", "removed", "switched"])(
+    "keeps a Story draft if its beat was %s during save on the way to Edit",
+    async (change) => {
+      const h = fixture();
+      const gate = deferred<void>();
+      const reload = vi.fn(async () => {});
+      h.timelineEditor.value = { saved: true, hasPending: false, reload };
+      h.holdPatch(gate.promise);
+      const entering = h.changeTab("edit");
+      await drain();
+      expect(h.busy.value).toBe("savingBeat");
+      if (change === "typed") h.beatDraft.value.title = "Newer title";
+      if (change === "removed")
+        h.refreshProject.mockImplementationOnce(async () => {
+          h.project.value.stories[0]!.beats = [];
+        });
+      if (change === "switched") h.activeBeatIndex.value = 1;
+      const title = h.beatDraft.value.title;
+      gate.resolve();
+      await entering;
+      expect(h.tab.value).toBe("story");
+      expect(h.beatDirty.value).toBe(true);
+      expect(h.beatDraft.value.title).toBe(title);
+      expect(reload).toHaveBeenCalledTimes(1);
+    },
+  );
+  it.each(["editor", "story"])(
+    "does not leave or reload after a rejected %s save",
+    async (failure) => {
+      const h = fixture();
+      const reload = vi.fn(async () => {});
+      const pending = failure === "editor";
+      h.timelineEditor.value = { saved: !pending, hasPending: pending, reload };
+      if (pending) h.flushEditor.mockResolvedValueOnce(false);
+      else h.patch.mockRejectedValueOnce(new Error("Save failed"));
+      await h.changeTab("edit");
+      expect(h.tab.value).toBe("story");
+      expect(h.beatDirty.value).toBe(true);
+      expect(h.beatDraft.value.narration).toBe("Draft words");
+      expect(h.patch).toHaveBeenCalledTimes(pending ? 0 : 1);
+      expect(reload).not.toHaveBeenCalled();
+      expect(h.project.value).toEqual(h.original);
+    },
+  );
+  it("refreshes a saved beat when reselecting Story cancels the transition", async () => {
+    const h = fixture();
+    const gate = deferred<boolean>();
+    const reload = vi.fn(async () => {});
+    h.timelineEditor.value = { saved: true, hasPending: false, reload };
+    h.stopComparisonPreviews.mockReturnValueOnce(gate.promise);
+    const entering = h.changeTab("edit");
+    await drain();
+    expect(h.stopComparisonPreviews).toHaveBeenCalledOnce();
+    expect(h.busy.value).toBe("");
+    expect(h.beatDirty.value).toBe(false);
+    expect(reload).not.toHaveBeenCalled();
+    await h.changeTab("story");
+    gate.resolve(true);
+    await entering;
+    expect(h.tab.value).toBe("story");
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(h.project.value.stories[0]!.beats[0]!.script.narration).toBe(
+      "Draft words",
+    );
+  });
   it("rechecks acceptance receipts before leaving an outline whose review has not mounted", async () => {
     const h = fixture();
     const key = scriptAcceptanceKey(h.project.value.id);

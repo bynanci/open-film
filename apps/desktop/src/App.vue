@@ -1155,6 +1155,7 @@ async function stopComparisonPreviews(): Promise<boolean> {
 async function setWorkspace(
   workspace: Tab,
   current?: () => boolean,
+  onSelected?: () => Promise<void>,
 ): Promise<boolean> {
   if (workspace !== tab.value && !(await stopComparisonPreviews()))
     return false;
@@ -1163,6 +1164,7 @@ async function setWorkspace(
   tab.value = workspace;
   if (workspace === "edit") editorMountRequested.value = true;
   if (project.value) setLastWorkspaceForProject(project.value.id, workspace);
+  if (onSelected) await onSelected();
   return true;
 }
 function restoreWorkspace(projectId?: string) {
@@ -1278,8 +1280,21 @@ async function changeTab(next: Tab) {
   const review = flushStoryReview();
   if (review && !(await review)) return;
   if (categoryDirty.value && !(await saveCategories())) return;
-  if (beatDirty.value && !(await saveBeat())) return;
-  if (!current()) return;
+  // A successful Story save and an immediate Edit return both refresh
+  // the same retained editor. Keep one authoritative read on activation.
+  const beatEditor =
+    beatDirty.value && next === "edit" ? timelineEditor.value : null;
+  if (beatDirty.value && !(await saveBeat(beatEditor))) return;
+  function refreshAfterCancellation() {
+    if (
+      beatEditor &&
+      beatEditor === timelineEditor.value &&
+      beatEditor.saved &&
+      !beatEditor.hasPending
+    )
+      return beatEditor.reload();
+  }
+  if (!current()) return refreshAfterCancellation();
   if (next === "edit") {
     if (
       typeof window !== "undefined" &&
@@ -1293,18 +1308,22 @@ async function changeTab(next: Tab) {
     // the await and the follow-up reload duplicates the initial GET.
     const mountedEditor = timelineEditor.value;
     editorMountRequested.value = true;
-    if (!(await setWorkspace(next, current))) return;
-    if (
-      typeof mountedEditor?.reload === "function" &&
-      mountedEditor === timelineEditor.value &&
-      !mountedEditor.hasPending
-    ) {
-      // Only a clean, already mounted return read can defer navigation.
-      // First mount and recovery still use the normal editor readiness gate.
-      if (!mountedEditor.saved) {
-        await mountedEditor.reload();
+    async function refreshEditor() {
+      if (
+        typeof mountedEditor?.reload !== "function" ||
+        mountedEditor !== timelineEditor.value ||
+        mountedEditor.hasPending
+      )
+        return;
+      // Let Vue settle first mounts, recovery and owner changes as before.
+      if (!editorFlushReady.value || !mountedEditor.saved) {
+        await nextTick();
+        if (mountedEditor === timelineEditor.value && !mountedEditor.hasPending)
+          await mountedEditor.reload();
         return;
       }
+      // Start a clean return read in the activation update so the first
+      // visible status reflects the fresh read already in progress.
       const refresh = {
         editor: mountedEditor,
         generation: projectGeneration.value,
@@ -1317,6 +1336,8 @@ async function changeTab(next: Tab) {
         if (tabNavigation.refresh === refresh) delete tabNavigation.refresh;
       }
     }
+    if (!(await setWorkspace(next, current, refreshEditor)))
+      return refreshAfterCancellation();
     return;
   }
   if (!(await flushEditor()) || !current()) return;
@@ -2844,7 +2865,9 @@ async function refreshSuggestions() {
     notice.value = message("feedback.suggestionsRefreshed");
   });
 }
-async function saveBeat(): Promise<boolean> {
+async function saveBeat(
+  refreshOnEntry: typeof timelineEditor.value = null,
+): Promise<boolean> {
   if (!(await flushEditor())) return false;
   const story = activeStory.value;
   const beat = activeBeat.value;
@@ -2884,12 +2907,22 @@ async function saveBeat(): Promise<boolean> {
       beats,
     });
     await refreshProject();
-    await timelineEditor.value?.reload();
-    if (
+    const unchanged = () =>
       activeStory.value?.id === story.id &&
       activeBeat.value?.id === beat.id &&
-      JSON.stringify(beatDraft.value) === savedSignature
-    ) {
+      JSON.stringify(beatDraft.value) === savedSignature;
+    const editor = timelineEditor.value;
+    // Keep the normal hidden refresh when typing continued during the save,
+    // or if recovery, a replaced editor or another action owns this read.
+    if (
+      editor &&
+      (editor !== refreshOnEntry ||
+        !editor.saved ||
+        editor.hasPending ||
+        !unchanged())
+    )
+      await editor.reload();
+    if (unchanged()) {
       beatDirty.value = false;
       notice.value = message("feedback.beatSaved");
     }
@@ -5603,7 +5636,7 @@ onUnmounted(() => {
                       storyReviewBusy ||
                       storyReviewPending
                     "
-                    @click="saveBeat"
+                    @click="saveBeat()"
                   >
                     {{ t("app.story.saveBeat")
                     }}<Icon name="check" :size="15" />

@@ -371,6 +371,40 @@ for (const arrival of ["before", "during"]) {
   });
 }
 
+test("saving a Story title on the way back to Edit reads the fresh cut once", async ({
+  page,
+  request,
+}) => {
+  const project = await prepareProject("Save on exit");
+  await open(request, project.path);
+  const reads = editorRequests(page);
+  const writes: string[] = [];
+  page.on("request", (entry) => {
+    if (entry.method() === "PATCH" || entry.url().endsWith("/edit"))
+      writes.push(new URL(entry.url()).pathname);
+  });
+  await page.goto("/");
+  await libraryReady(page);
+  await navigate(page, "edit");
+  await expect(page.getByTestId("editor-save-state")).toHaveText("Saved");
+  await page.locator("#clip-clip-1").click();
+  await navigate(page, "story");
+  await expect(page.locator(".story-script-review")).toBeAttached();
+  const title = "A fresh title";
+  await page.locator(".beat-fields input").first().fill(title);
+  await navigate(page, "edit");
+  await expect(page.locator(".workspace-edit")).toBeVisible();
+  await expect(page.getByTestId("editor-save-state")).toHaveText("Saved");
+  await expect(page.locator(".editor-beat-action strong")).toHaveText(title);
+  await expect(page.locator("#clip-clip-1")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect((await readEditor(request)).story.beats[0]!.title).toBe(title);
+  expect(reads).toHaveLength(2);
+  expect(writes).toEqual(["/api/stories/shared-story-id"]);
+});
+
 async function changeDuringRefresh(
   page: Page,
   request: APIRequestContext,
@@ -412,8 +446,28 @@ async function changeDuringRefresh(
       writes.push(entry.url());
   });
   try {
+    // A retained editor must already report Opening on its first active
+    // update. Exposing the old Saved state could signal a premature return.
+    await page.evaluate(() => {
+      const observer = new MutationObserver(() => {
+        const status = document.querySelector(
+          ".workspace-edit .editor-save-state",
+        );
+        if (!status) return;
+        observer.disconnect();
+        status.setAttribute(
+          "data-first-status",
+          status.textContent?.trim() ?? "",
+        );
+      });
+      observer.observe(document.body, { attributes: true, subtree: true });
+    });
     await navigate(page, "edit");
     await expect(page.getByTestId("editor-save-state")).toHaveText(
+      "Opening cut…",
+    );
+    await expect(page.getByTestId("editor-save-state")).toHaveAttribute(
+      "data-first-status",
       "Opening cut…",
     );
     await expect.poll(() => reads.length).toBe(2);
