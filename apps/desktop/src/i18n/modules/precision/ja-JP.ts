@@ -251,6 +251,12 @@ export default {
       waveformHint:
         "素材の波形はまだ読み込まれていません。候補の素材時間とタイムライン位置は下に表示されます。",
       candidateList: "検出された無音候補",
+      candidatePage: "無音候補の範囲",
+      range: "全{total}件中 {first}–{last}件",
+      previousPage: "前の無音候補",
+      nextPage: "次の無音候補",
+      allPages: "集計と最終的な編集には、すべてのページの選択が反映されます。",
+      toActions: "レビュー操作に移動",
       timelinePosition: "タイムライン",
       notOnTimeline: "メインタイムラインに対応範囲がありません",
       preview: "プレビュー",

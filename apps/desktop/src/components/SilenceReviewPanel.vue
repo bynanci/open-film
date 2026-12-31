@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  ref,
+  shallowRef,
+  watch,
+} from "vue";
 import { useI18n } from "vue-i18n";
 import type {
   Composition,
@@ -64,8 +71,14 @@ const optionsValid = computed(
 const job = ref<Job>();
 const jobState = ref<SilenceJobState>();
 const freshness = ref<SilenceFreshness>("unverified");
-const reviewState = ref<SilenceReviewState>();
-const selectedCandidateIds = ref<string[]>([]);
+// Replace immutable service snapshots and ordered selections as a whole.
+const reviewState = shallowRef<SilenceReviewState>();
+const selectedCandidateIds = shallowRef<string[]>([]);
+const pageSize = 25;
+const candidatePage = ref(0);
+const pagePicker = ref<HTMLSelectElement>();
+const candidateList = ref<HTMLOListElement>();
+const reviewActions = ref<HTMLElement>();
 const pending = ref(false);
 const error = ref<unknown>();
 const conflict = ref(false);
@@ -104,6 +117,11 @@ const selectedSource = computed(() =>
 );
 const proposal = computed(() => reviewState.value?.review.proposal);
 const candidates = computed(() => proposal.value?.candidates ?? []);
+const pageCount = computed(() => Math.ceil(candidates.value.length / pageSize));
+const pageStart = computed(() => candidatePage.value * pageSize);
+const pageCandidates = computed(() =>
+  candidates.value.slice(pageStart.value, pageStart.value + pageSize),
+);
 const selectedIds = computed(() => new Set(selectedCandidateIds.value));
 const selectedCandidates = computed(() =>
   candidates.value.filter((candidate) => selectedIds.value.has(candidate.id)),
@@ -121,12 +139,15 @@ const estimatedDuration = computed(() =>
     0,
   ),
 );
-const hasSelectionChanges = computed(
-  () =>
-    !!proposal.value &&
-    JSON.stringify(selectedCandidateIds.value) !==
-      JSON.stringify(proposal.value.selectedCandidateIds),
-);
+const hasSelectionChanges = computed(() => {
+  const saved = proposal.value?.selectedCandidateIds;
+  const selected = selectedCandidateIds.value;
+  return (
+    !!saved &&
+    (saved.length !== selected.length ||
+      saved.some((id, index) => id !== selected[index]))
+  );
+});
 const currentReview = computed(
   () => job.value?.status === "waiting-review" && !!proposal.value,
 );
@@ -209,6 +230,17 @@ function haltPolling() {
   pollTimer = undefined;
 }
 
+async function showCandidatePage(page: number) {
+  if (!Number.isInteger(page) || page < 0 || page >= pageCount.value) return;
+  candidatePage.value = page;
+  await nextTick();
+  // At either boundary the button that moved us there becomes disabled.
+  if (page === 0 || page === pageCount.value - 1) {
+    pagePicker.value?.focus({ preventScroll: true });
+  }
+  candidateList.value?.firstElementChild?.scrollIntoView({ block: "nearest" });
+}
+
 function publishCandidates() {
   if (!selectedAssetId.value) return;
   const selected = selectedIds.value;
@@ -271,7 +303,6 @@ async function refreshJob(jobId: string, stamp = generation) {
           ...saved.review.proposal.selectedCandidateIds,
         ];
         selectedReviewJob.value = saved.job.id;
-        publishCandidates();
       }
     } else {
       reviewState.value = undefined;
@@ -389,7 +420,6 @@ function toggleCandidate(candidateId: string, keep: boolean) {
     .map((candidate) => candidate.id);
   reviseRequest = undefined;
   applyRequestId = undefined;
-  publishCandidates();
 }
 
 async function createSelectionReview() {
@@ -624,6 +654,14 @@ watch(
     if (active && selectedAssetId.value) void discover();
   },
 );
+watch(
+  () => reviewState.value?.review.reviewId,
+  () => {
+    candidatePage.value = 0;
+  },
+);
+// The saved selection and each edit replace this list exactly once. Refreshing
+// the same job after Apply must not restore the cleared waveform overlay.
 watch(selectedCandidateIds, publishCandidates);
 watch(confirmation, (open) => {
   if (open) {
@@ -832,13 +870,73 @@ onBeforeUnmount(() => {
         <p v-if="!waveformReady" class="silence-note" role="status">
           {{ t("precision.silence.waveformHint") }}
         </p>
+        <div v-if="pageCount > 1" class="silence-page-note">
+          <span class="silence-note">{{
+            t("precision.silence.allPages")
+          }}</span>
+          <button
+            class="editor-button compact"
+            type="button"
+            @click="reviewActions?.focus()"
+          >
+            {{ t("precision.silence.toActions") }}
+          </button>
+        </div>
+        <div v-if="pageCount > 1" class="silence-pages">
+          <button
+            class="editor-button compact"
+            type="button"
+            :aria-label="t('precision.silence.previousPage')"
+            :title="t('precision.silence.previousPage')"
+            :disabled="candidatePage === 0"
+            @click="showCandidatePage(candidatePage - 1)"
+          >
+            ←
+          </button>
+          <label class="editor-field">
+            <select
+              ref="pagePicker"
+              :aria-label="t('precision.silence.candidatePage')"
+              :value="candidatePage"
+              @change="
+                showCandidatePage(
+                  ($event.target as HTMLSelectElement).selectedIndex,
+                )
+              "
+            >
+              <option v-for="page in pageCount" :key="page" :value="page - 1">
+                {{
+                  t("precision.silence.range", {
+                    first: (page - 1) * pageSize + 1,
+                    last: Math.min(page * pageSize, candidates.length),
+                    total: candidates.length,
+                  })
+                }}
+              </option>
+            </select>
+          </label>
+          <button
+            class="editor-button compact"
+            type="button"
+            :aria-label="t('precision.silence.nextPage')"
+            :title="t('precision.silence.nextPage')"
+            :disabled="candidatePage + 1 >= pageCount"
+            @click="showCandidatePage(candidatePage + 1)"
+          >
+            →
+          </button>
+        </div>
         <ol
+          ref="candidateList"
+          :start="pageStart + 1"
           class="silence-candidates"
           :aria-label="t('precision.silence.candidateList')"
         >
           <li
-            v-for="(candidate, index) in candidates"
+            v-for="(candidate, index) in pageCandidates"
             :key="candidate.id"
+            :aria-setsize="candidates.length"
+            :aria-posinset="pageStart + index + 1"
             class="silence-candidate"
           >
             <label class="silence-candidate-toggle">
@@ -859,7 +957,7 @@ onBeforeUnmount(() => {
                 "
               />
               <span class="silence-candidate-index">{{
-                String(index + 1).padStart(2, "0")
+                String(pageStart + index + 1).padStart(2, "0")
               }}</span>
               <span class="silence-candidate-time"
                 >{{ time(candidate.sourceInterval.start) }}–{{
@@ -916,7 +1014,11 @@ onBeforeUnmount(() => {
           :active="active"
           @audition-start="emit('auditionStart')"
         />
-        <div class="silence-actions silence-review-actions">
+        <div
+          ref="reviewActions"
+          tabindex="-1"
+          class="silence-actions silence-review-actions"
+        >
           <button
             class="editor-button"
             :disabled="!canRevise"
@@ -1150,6 +1252,31 @@ onBeforeUnmount(() => {
 .silence-summary span {
   color: var(--of-text-muted);
   font-size: var(--of-font-caption);
+}
+.silence-page-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--of-space-2);
+}
+.silence-pages {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--of-space-2);
+  padding-block: var(--of-space-1);
+  background: var(--of-surface-1);
+}
+.silence-pages .editor-field,
+.silence-pages select {
+  width: 100%;
+  min-width: 0;
+}
+.silence-pages + .silence-candidates .silence-candidate {
+  scroll-margin-block-start: 4rem;
 }
 .silence-candidates {
   display: grid;

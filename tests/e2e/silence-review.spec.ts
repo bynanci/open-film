@@ -26,9 +26,9 @@ const roots: string[] = [];
 
 test.use({ viewport: { width: 1024, height: 768 }, actionTimeout: 15_000 });
 
-function wave(): Buffer {
+function wave(duration: number): Buffer {
   const rate = 48_000;
-  const samples = 4 * rate;
+  const samples = duration * rate;
   const bytes = Buffer.alloc(44 + samples * 2);
   bytes.write("RIFF", 0);
   bytes.writeUInt32LE(36 + samples * 2, 4);
@@ -46,7 +46,10 @@ function wave(): Buffer {
   for (let index = 0; index < samples; index++) {
     const seconds = index / rate;
     const quiet =
-      (seconds >= 0.75 && seconds < 1.5) || (seconds >= 2 && seconds < 2.75);
+      duration > 4
+        ? seconds < duration - 1 && seconds % 1 >= 0.25
+        : (seconds >= 0.75 && seconds < 1.5) ||
+          (seconds >= 2 && seconds < 2.75);
     const value = quiet
       ? 0
       : Math.round(12_000 * Math.sin((2 * Math.PI * 440 * index) / rate));
@@ -55,11 +58,15 @@ function wave(): Buffer {
   return bytes;
 }
 
-async function createProject(request: APIRequestContext, open = true) {
+async function createProject(
+  request: APIRequestContext,
+  open = true,
+  duration = 4,
+) {
   const root = await mkdtemp(join(tmpdir(), "openfilm-silence-review-ui-"));
   roots.push(root);
   const source = join(root, "synthetic-voice.wav");
-  await writeFile(source, wave());
+  await writeFile(source, wave(duration));
   const app = await OpenFilmApplication.create(
     join(root, "silence-review.openfilm"),
     "Synthetic silence review",
@@ -71,7 +78,7 @@ async function createProject(request: APIRequestContext, open = true) {
     uri: pathToFileURL(source).href,
     contentHash: await hashFile(source),
     mediaType: "audio",
-    duration: 4,
+    duration,
     tags: [],
     state: {},
     metadata: {},
@@ -80,8 +87,8 @@ async function createProject(request: APIRequestContext, open = true) {
   app.project.stories.push({
     id: "silence-review-story",
     title: "Synthetic voice",
-    targetDuration: 4,
-    maxDuration: 8,
+    targetDuration: duration,
+    maxDuration: duration * 2,
     beats: [
       {
         id: "voice-beat",
@@ -94,7 +101,7 @@ async function createProject(request: APIRequestContext, open = true) {
   app.project.timelines.push({
     id: compositionId,
     storyId: "silence-review-story",
-    duration: 4,
+    duration,
     tracks: [
       {
         id: "voice-track",
@@ -105,9 +112,9 @@ async function createProject(request: APIRequestContext, open = true) {
             assetId: asset.id,
             beatId: "voice-beat",
             sourceIn: 0,
-            sourceOut: 4,
+            sourceOut: duration,
             timelineStart: 0,
-            timelineDuration: 4,
+            timelineDuration: duration,
           },
         ],
       },
@@ -192,6 +199,7 @@ test("analyzes, revises an immutable Review, applies through the editor history,
 
   const checkboxes = page.locator(".silence-candidate input[type=checkbox]");
   await expect(checkboxes).toHaveCount(2);
+  await expect(page.locator(".silence-pages")).toHaveCount(0);
   await checkboxes.nth(1).focus();
   await page.keyboard.press("Space");
   await expect(page.getByText(/Create a new durable Review/)).toBeVisible();
@@ -468,6 +476,7 @@ test("analyzes, revises an immutable Review, applies through the editor history,
   await expect(page.locator(".editor-save-state")).toHaveText("Saved");
 
   const applied = await composition(request);
+  await expect(page.locator(".precision-silence-candidate")).toHaveCount(0);
   expect(applied.duration).toBeCloseTo(
     4 - revisedReview.review.proposal.totalDurationReduced,
     2,
@@ -502,6 +511,158 @@ test("analyzes, revises an immutable Review, applies through the editor history,
         job.id === childJob.id && job.status === "completed",
     ),
   ).toBe(true);
+});
+
+test("keeps selections and waveform markers across pages and saves the exact ordered review", async ({
+  page,
+  request,
+}) => {
+  const fixture = await createProject(request, true, 54);
+  const before = await composition(request);
+  await initialLocale(page, "en-US");
+  await openSilenceReview(page);
+  const waitForReview = () =>
+    page.waitForResponse(
+      (response) =>
+        response.request().method() === "GET" &&
+        /^\/api\/silence\/jobs\/[^/]+\/review$/.test(
+          new URL(response.url()).pathname,
+        ),
+    );
+  const analysis = waitForReview();
+  await page
+    .getByRole("button", { name: "Analyze silence", exact: true })
+    .click();
+  const original = (await (await analysis).json()).review.proposal;
+  expect(original.candidates).toHaveLength(53);
+  expect(original.selectedCandidateIds).toHaveLength(53);
+  const rows = page.locator(".silence-candidate");
+  const inputs = rows.getByRole("checkbox");
+  const marks = page.locator(".precision-silence-candidate");
+  const range = page.getByRole("combobox", { name: "Silence candidate range" });
+  const next = page.getByRole("button", { name: "Next silence candidates" });
+  const previous = page.getByRole("button", {
+    name: "Previous silence candidates",
+  });
+  const accept = page.getByRole("button", {
+    name: "Accept removal",
+    exact: true,
+  });
+  await expect(rows).toHaveCount(25);
+  await expect(marks).toHaveCount(53);
+  await expect(range.locator("option")).toHaveText([
+    "1–25 of 53",
+    "26–50 of 53",
+    "51–53 of 53",
+  ]);
+  await expect(previous).toBeDisabled();
+  await expect(accept).toBeEnabled();
+  await inputs.first().press("Space");
+  await expect(marks.first()).toHaveClass(/excluded/);
+  await expect(accept).toBeDisabled();
+
+  await next.press("Enter");
+  await expect(range).toHaveValue("1");
+  await expect(rows.first()).toHaveAttribute("aria-posinset", "26");
+  await expect(rows.first()).toHaveAttribute("aria-setsize", "53");
+  await inputs.nth(2).uncheck();
+  await expect(marks.nth(27)).toHaveClass(/excluded/);
+  await next.press("Enter");
+  await expect(range).toBeFocused();
+  await expect(next).toBeDisabled();
+  await expect(rows).toHaveCount(3);
+  await expect(rows.last().locator(".silence-candidate-index")).toHaveText(
+    "53",
+  );
+  await inputs.last().uncheck();
+  await expect(page.locator(".silence-summary strong").first()).toHaveText(
+    "50",
+  );
+  await expect(
+    page.locator(".precision-silence-candidate.excluded"),
+  ).toHaveCount(3);
+  const toolbar = page.locator(".precision-wave-toolbar");
+  const beforeZoom = Number(await marks.first().getAttribute("x"));
+  await toolbar.getByRole("button", { name: "Zoom in", exact: true }).click();
+  await expect(marks).toHaveCount(27);
+  expect(Number(await marks.first().getAttribute("x"))).toBeCloseTo(
+    beforeZoom * 2,
+  );
+  await toolbar.getByRole("button", { name: "Zoom out", exact: true }).click();
+  await expect(marks).toHaveCount(53);
+  await expect(marks.last()).toHaveClass(/excluded/);
+
+  await previous.click();
+  await expect(inputs.nth(2)).not.toBeChecked();
+  await range.selectOption("0");
+  await expect(inputs.first()).not.toBeChecked();
+  await range.selectOption("2");
+  await expect(inputs.last()).not.toBeChecked();
+  await rows
+    .last()
+    .getByRole("button", { name: "Preview", exact: true })
+    .click();
+  await expect
+    .poll(() =>
+      page
+        .locator(".precision-player-region audio")
+        .evaluate((node) => (node as HTMLAudioElement).currentTime),
+    )
+    .toBeGreaterThan(52);
+  await page.getByRole("button", { name: "Jump to review actions" }).click();
+  await expect(page.locator(".silence-review-actions")).toBeFocused();
+  const revised = waitForReview();
+  await page
+    .getByRole("button", { name: "Create updated Review", exact: true })
+    .click();
+  const saved = (await (await revised).json()).review.proposal;
+  expect(saved.selectedCandidateIds).toEqual(
+    original.selectedCandidateIds.filter(
+      (_id: string, index: number) => ![0, 27, 52].includes(index),
+    ),
+  );
+  await expect(accept).toBeEnabled();
+  await expect(range).toHaveValue("0");
+  await expect(inputs.first()).not.toBeChecked();
+  expect(await composition(request)).toEqual(before);
+  await range.selectOption("2");
+  await appendFile(fixture.source, Buffer.from([0]));
+  await page
+    .getByRole("button", { name: "Reconnect to job", exact: true })
+    .click();
+  await expect(page.locator(".silence-status")).toHaveText(
+    "Edit changed · review again",
+  );
+  await expect(inputs.last()).toBeDisabled();
+  await expect(accept).toBeDisabled();
+  await range.selectOption("1");
+  await expect(inputs.nth(2)).not.toBeChecked();
+  await expect(inputs.nth(2)).toBeDisabled();
+  expect(await composition(request)).toEqual(before);
+
+  // Once the original bytes are back, the saved selection still owns the
+  // edit, including the exclusions that are not on the current page.
+  await writeFile(fixture.source, wave(54));
+  await page
+    .getByRole("button", { name: "Reconnect to job", exact: true })
+    .click();
+  await expect(accept).toBeEnabled();
+  await accept.click();
+  const applied = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      /^\/api\/silence\/jobs\/[^/]+\/apply$/.test(
+        new URL(response.url()).pathname,
+      ),
+  );
+  await page
+    .getByRole("button", { name: "Apply reviewed edit", exact: true })
+    .click();
+  expect((await applied).ok()).toBe(true);
+  await expect(marks).toHaveCount(0);
+  const cut = await composition(request);
+  expect(cut.duration).toBeCloseTo(54 - saved.totalDurationReduced, 2);
+  expect(cut.tracks[0]!.clips).toHaveLength(51);
 });
 
 test("blocks acceptance after the analyzed source becomes stale", async ({

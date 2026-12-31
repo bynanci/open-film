@@ -1993,25 +1993,27 @@ defineExpose({
                 height="100"
                 class="precision-selected-range"
               />
-              <rect
-                v-for="candidate in visibleSilenceCandidates"
-                :key="candidate.id"
-                :x="x(candidate.sourceInterval.start)"
-                y="7"
-                :width="
-                  Math.max(
-                    2,
-                    x(candidate.sourceInterval.end) -
-                      x(candidate.sourceInterval.start),
-                  )
-                "
-                height="86"
-                :class="
-                  candidate.selected
-                    ? 'precision-silence-candidate selected'
-                    : 'precision-silence-candidate excluded'
-                "
-              />
+              <g v-memo="[visibleSilenceCandidates, viewStart, viewDuration]">
+                <rect
+                  v-for="candidate in visibleSilenceCandidates"
+                  :key="candidate.id"
+                  :x="x(candidate.sourceInterval.start)"
+                  y="7"
+                  :width="
+                    Math.max(
+                      2,
+                      x(candidate.sourceInterval.end) -
+                        x(candidate.sourceInterval.start),
+                    )
+                  "
+                  height="86"
+                  :class="
+                    candidate.selected
+                      ? 'precision-silence-candidate selected'
+                      : 'precision-silence-candidate excluded'
+                  "
+                />
+              </g>
               <path :d="wavePath" class="precision-wave-path" />
               <line
                 v-for="marker in visibleMarkers.slice(0, 200)"
