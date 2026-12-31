@@ -250,6 +250,13 @@ export default {
       waveformHint:
         "The source waveform is not loaded yet. Candidate source and timeline times remain available below.",
       candidateList: "Detected silence candidates",
+      candidatePage: "Silence candidate range",
+      range: "{first}–{last} of {total}",
+      previousPage: "Previous silence candidates",
+      nextPage: "Next silence candidates",
+      allPages:
+        "The summary and final edit include selections from every page.",
+      toActions: "Jump to review actions",
       timelinePosition: "Timeline",
       notOnTimeline: "No matching primary timeline range",
       preview: "Preview",

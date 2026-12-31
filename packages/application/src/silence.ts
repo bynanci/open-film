@@ -488,7 +488,9 @@ export class SilenceService {
     record: StoredReview,
     signal?: AbortSignal,
   ): Promise<void> {
-    const text = JSON.stringify(record, null, 2) + "\n";
+    // Keep the byte limit for the review itself. Indentation can otherwise
+    // exhaust it on a valid recording with thousands of quiet intervals.
+    const text = JSON.stringify(record) + "\n";
     if (Buffer.byteLength(text) > MAX_REVIEW_BYTES)
       throw new ApplicationError(
         "request.tooLarge",

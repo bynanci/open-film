@@ -44,9 +44,10 @@ afterEach(async () => {
     await rm(root, { recursive: true, force: true });
 });
 
-function wave(quiet = true): Buffer {
-  const rate = 48000,
-    samples = 4 * rate;
+const denseDuration = 640;
+function wave(quiet: boolean | "dense" = true): Buffer {
+  const rate = quiet === "dense" ? 8000 : 48000;
+  const samples = (quiet === "dense" ? denseDuration : 4) * rate;
   const bytes = Buffer.alloc(44 + samples * 2);
   bytes.write("RIFF", 0);
   bytes.writeUInt32LE(36 + samples * 2, 4);
@@ -63,15 +64,18 @@ function wave(quiet = true): Buffer {
   bytes.writeUInt32LE(samples * 2, 40);
   for (let i = 0; i < samples; i++) {
     const t = i / rate;
-    const sample =
-      quiet && t >= 1 && t < 2
-        ? 0
-        : Math.round(12000 * Math.sin(2 * Math.PI * 440 * t));
+    // At 8 kHz, repeat 80 ms of tone and 240 ms of silence 2,000 times.
+    const silent =
+      quiet === "dense" ? i % 2560 >= 640 : quiet && t >= 1 && t < 2;
+    const sample = silent
+      ? 0
+      : Math.round(12000 * Math.sin(2 * Math.PI * 440 * t));
     bytes.writeInt16LE(sample, 44 + i * 2);
   }
   return bytes;
 }
-async function fixture(quiet = true) {
+async function fixture(quiet: boolean | "dense" = true) {
+  const duration = quiet === "dense" ? denseDuration : 4;
   const root = await mkdtemp(join(tmpdir(), "openfilm-silence-review-"));
   roots.push(root);
   const source = join(root, "voice.wav");
@@ -87,7 +91,7 @@ async function fixture(quiet = true) {
     uri: pathToFileURL(source).href,
     contentHash: sourceHash,
     mediaType: "audio",
-    duration: 4,
+    duration,
     tags: [],
     state: {},
     metadata: {},
@@ -96,8 +100,8 @@ async function fixture(quiet = true) {
   app.project.stories.push({
     id: "story",
     title: "A reviewed source",
-    targetDuration: 4,
-    maxDuration: 8,
+    targetDuration: duration,
+    maxDuration: duration * 2,
     beats: [
       {
         id: "beat",
@@ -110,7 +114,7 @@ async function fixture(quiet = true) {
   app.project.timelines.push({
     id: "timeline",
     storyId: "story",
-    duration: 4,
+    duration,
     tracks: [
       {
         id: "audio",
@@ -121,9 +125,9 @@ async function fixture(quiet = true) {
             assetId: asset.id,
             beatId: "beat",
             sourceIn: 0,
-            sourceOut: 4,
+            sourceOut: duration,
             timelineStart: 0,
-            timelineDuration: 4,
+            timelineDuration: duration,
           },
         ],
       },
@@ -222,11 +226,42 @@ it("persists an immutable exact review, applies after reopening, shares undo/red
   );
 });
 
+it("persists and reopens 2,000 quiet intervals within the existing review byte limit", async () => {
+  const f = await fixture("dense");
+  const review = await f.app.silence.createProposal("timeline", "voice", {
+    minimumSilenceSeconds: 0.1,
+    paddingSeconds: 0.02,
+  });
+  expect(review.proposal.candidates).toHaveLength(2000);
+  expect(review.proposal.selectedCandidateIds).toHaveLength(2000);
+  const path = reviewPath(f.directory, review.reviewId);
+  const stored = await readFile(path);
+  const indented = JSON.stringify(JSON.parse(stored.toString("utf8")), null, 2);
+  expect(Buffer.byteLength(indented)).toBeGreaterThan(1024 ** 2);
+  expect(stored.length).toBeLessThanOrEqual(1024 ** 2);
+  expect(f.editor.get("timeline")).toEqual(f.before);
+  f.app.close();
+  applications.delete(f.app);
+  const reopened = await OpenFilmApplication.open(f.directory);
+  applications.add(reopened);
+  expect(await reopened.silence.readProposal(review.reviewId)).toEqual(review);
+  await writeFile(path, indented);
+  await expect(
+    reopened.silence.readProposal(review.reviewId),
+  ).rejects.toMatchObject({
+    code: "analysis.resultStale",
+  });
+});
+
 it("creates a selection-only immutable Review without reanalyzing or replacing its source Review", async () => {
   const f = await fixture();
   const original = await f.app.silence.createProposal("timeline", "voice", {
     paddingSeconds: 0.1,
   });
+  // Earlier project directories contain indented JSON under the same review ID.
+  const originalPath = reviewPath(f.directory, original.reviewId);
+  const originalRecord = JSON.parse(await readFile(originalPath, "utf8"));
+  await writeFile(originalPath, JSON.stringify(originalRecord, null, 2) + "\n");
   const analyze = vi.spyOn(f.app.silence, "analyzeAsset");
   const revised = await f.app.silence.createDerivedProposal(
     original.reviewId,

@@ -48,6 +48,10 @@ are shown in the panel and do not change the Composition.
   interval. Candidate overlays use the existing Precision waveform and retain
   selected/excluded states. Preview seeks the existing source player and stops
   at the candidate boundary.
+- For more than 25 intervals, use the range picker or the arrows to change
+  pages. Row numbers, the waveform, the selected count and the estimated
+  duration cover the whole review. A change on another page still counts.
+  Use “Jump to review actions” to reach the buttons below the list.
 - Keep/exclude actions are staged until “Create updated Review” succeeds. The
   new Review is a durable child Job; the parent Review remains byte-for-byte
   unchanged.
@@ -99,6 +103,13 @@ SilenceService and TimelineEditor. The acceptance test verifies the exact
 Composition duration against the saved Review proposal, undoes and redoes the
 edit, then closes and reopens the project and verifies the durable Job and
 Composition.
+
+The paged review test uses 53 quiet intervals. It excludes one interval on
+each of three pages, checks the waveform and keyboard focus, then verifies
+the ordered selection and the cut after applying the updated review.
+The service test reopens 2,000 intervals from a compact JSON file. The
+1 MiB storage limit still applies to every review, including older indented
+files.
 
 ## Known limits
 

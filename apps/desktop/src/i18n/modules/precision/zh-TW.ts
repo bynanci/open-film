@@ -236,6 +236,12 @@ export default {
       waveformHint:
         "來源波形尚未載入；下方仍會顯示候選區段的來源時間與時間軸位置。",
       candidateList: "偵測到的靜音候選區段",
+      candidatePage: "靜音候選區段範圍",
+      range: "{first}–{last}，共 {total} 段",
+      previousPage: "上一頁靜音候選區段",
+      nextPage: "下一頁靜音候選區段",
+      allPages: "摘要與最終剪輯會納入所有頁面勾選的區段。",
+      toActions: "跳至審閱操作",
       timelinePosition: "時間軸",
       notOnTimeline: "主要時間軸沒有對應範圍",
       preview: "預覽",

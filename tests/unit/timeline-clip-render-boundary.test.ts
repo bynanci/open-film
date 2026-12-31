@@ -56,6 +56,7 @@ interface HostNode {
   tagName: string;
   text: string;
   props: Record<string, unknown>;
+  onPatch?: (key: string) => void;
   children: HostNode[];
   parent: HostNode | null;
   style: Record<string, unknown>;
@@ -175,6 +176,12 @@ function flatten(root: HostNode): HostNode[] {
 }
 function text(root: HostNode): string {
   return root.text + root.children.map(text).join("");
+}
+function precisionPicker(root: HostNode) {
+  const picker = flatten(root).find((item) =>
+    hasClass(item, "precision-source-picker"),
+  )!;
+  return flatten(picker).find((item) => item.tag === "select");
 }
 function replacementPicker(root: HostNode) {
   return flatten(root).find((item) =>
@@ -452,6 +459,7 @@ async function mountTimeline(
     errorDetail: String,
     localizeError: String,
   };
+  const monitorLayout = vue.ref("tabbed");
   const benchmarkInvoke = vi.fn();
   const benchmarkFrame = vi.fn();
   const photoSeek = vi.fn();
@@ -489,11 +497,13 @@ async function mountTimeline(
         theme: "system",
         workspaceMode: "expert",
         defaultFilmLocale: "en-US",
-        cutDeskMonitorLayout: "tabbed",
+        cutDeskMonitorLayout: monitorLayout,
         cutDeskSplitRatio: 0.5,
       }),
       setCutDeskSplitRatio: vi.fn(),
-      setCutDeskMonitorLayout: vi.fn(),
+      setCutDeskMonitorLayout: vi.fn((layout: string) => {
+        monitorLayout.value = layout;
+      }),
       setEditorInspectorOpen: vi.fn(),
     },
     "../nativeBenchmark": {
@@ -661,6 +671,7 @@ async function mountTimeline(
       _old: unknown,
       value: unknown,
     ) => {
+      element.onPatch?.(key);
       element.props[key] = value;
       if (key === "value") element.value = value;
     },
@@ -2342,6 +2353,59 @@ describe("Timeline clip render boundary", () => {
     expect(view.clipLabels.mock.calls.length).toBeGreaterThan(0);
     expect(JSON.stringify(state)).toBe(before);
     expect(view.api.editor).toHaveBeenCalledTimes(1);
+    view.assertReadOnly();
+  });
+
+  it("builds the tabbed Precision picker on first use and keeps it current across Story selections", async () => {
+    const view = await mountTimeline(fixture(), {}, false, true);
+    expect(precisionPicker(view.root)).toBeUndefined();
+    await view.click(499);
+    expect(precisionPicker(view.root)).toBeUndefined();
+    await view.mode("precision.precisionMode");
+    const mounted = precisionPicker(view.root)!;
+    expect(mounted.options).toHaveLength(500);
+    expect(mounted.value).toBe("instance-499");
+    const option = mounted.options[17]!;
+    expect(text(option)).toContain("Memory 17");
+    // Keyed options can keep their identity while still being patched on every selection.
+    const optionPatch = vi.fn();
+    for (const choice of mounted.options) choice.onPatch = optionPatch;
+    await view.mode("precision.storyMode");
+    await view.click(17);
+    expect(precisionPicker(view.root)).toBe(mounted);
+    expect(mounted.options[17]).toBe(option);
+    await view.mode("precision.precisionMode");
+    expect(mounted.value).toBe("instance-17");
+    expect(mounted.options[17]).toBe(option);
+    expect(optionPatch).not.toHaveBeenCalled();
+    await view.mode("precision.storyMode");
+    const updated = fixture(18);
+    updated.revision = "renamed";
+    updated.assets[17]!.name = "Renamed clip";
+    updated.composition.tracks[0]!.clips.reverse();
+    await view.reload(updated);
+    await view.mode("precision.precisionMode");
+    expect(mounted.value).toBe("instance-17");
+    expect(mounted.options).toHaveLength(18);
+    expect(mounted.options[0]!.value).toBe("instance-17");
+    expect(text(mounted.options[0]!)).toContain("Renamed clip");
+    view.assertReadOnly();
+  });
+
+  it("keeps every visible Source choice while the dual desk targets Record", async () => {
+    const view = await mountTimeline(fixture(3), {}, true, true);
+    await view.click(2);
+    await view.clickControl("cutDesk.layout.dual");
+    const pane = flatten(view.root).find((item) =>
+      hasClass(item, "cut-desk-source-pane"),
+    )!;
+    expect(precisionPicker(view.root)).toBeUndefined();
+    const source = precisionPicker(pane)!;
+    expect(source.options).toHaveLength(3);
+    expect(source.value).toBe("instance-2");
+    await view.click(1);
+    expect(source.options).toHaveLength(3);
+    expect(source.value).toBe("instance-1");
     view.assertReadOnly();
   });
 
