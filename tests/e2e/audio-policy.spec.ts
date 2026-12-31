@@ -473,6 +473,15 @@ test("production Record owns sound across pause, seek, interrupted preparation, 
     `${api}/record-audio-preview/${oldId}/pcm?startSample=0&count=1`,
   );
   expect(stale.status()).toBe(409);
+  const resumedReads: URL[] = [];
+  page.on("request", (read) => {
+    const url = new URL(read.url());
+    if (
+      read.method() === "GET" &&
+      /^\/api\/record-audio-preview\/[^/]+\/pcm$/.test(url.pathname)
+    )
+      resumedReads.push(url);
+  });
   await page.locator("#sound-play").click();
   await expect(sound).toHaveAttribute("data-record-audio-state", "playing");
   await page.locator("#sound-pause").click();
@@ -495,6 +504,11 @@ test("production Record owns sound across pause, seek, interrupted preparation, 
     await request.get(`${api}/compositions/cut/editor`)
   ).json()) as TimelineEditorState;
   expect(reopened.composition).toEqual(state.composition);
+  // Frame 180 at 30000/1001 fps starts at sample 288288 in the 48 kHz mix.
+  expect(resumedReads[0]?.searchParams.get("startSample")).toBe("288288");
+  expect(resumedReads[0]?.pathname).not.toBe(
+    `/api/record-audio-preview/${oldId}/pcm`,
+  );
   await info.attach("record-generation-guards.json", {
     body: JSON.stringify(
       {

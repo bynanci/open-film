@@ -1797,12 +1797,15 @@ it("synchronizes policy pictures from continuous sound time inside the resolved 
 });
 
 it.each([
-  ["buffered correction", "waiting", true, false],
-  ["unbuffered picture", "waiting", false, true],
-  ["stalled source", "stalled", true, true],
+  ["buffered correction", "waiting", true, false, false],
+  ["new buffered seek after a late canplay", "waiting", true, false, true],
+  ["new unbuffered seek after a late canplay", "waiting", false, true, true],
+  ["stalled source after a late canplay", "stalled", true, true, true],
+  ["unbuffered picture", "waiting", false, true, false],
+  ["stalled source", "stalled", true, true, false],
 ] as const)(
   "keeps the canonical sound clock for a %s and retains genuine media holds",
-  async (_name, nativeEvent, buffered, shouldHold) => {
+  async (_name, nativeEvent, buffered, shouldHold, lateCanplay) => {
     const saved = cut();
     saved.tracks[0]!.clips[0]!.audioTiming = {
       version: 1,
@@ -1846,6 +1849,13 @@ it.each([
         pictureTime = time;
         Object.assign(picture, { seeking: true });
         queueMicrotask(() => {
+          // A previous seek's canplay may arrive after the next seek began.
+          if (lateCanplay)
+            (picture.props.onCanplay as (event: unknown) => void)({
+              type: "canplay",
+              currentTarget: picture,
+              target: picture,
+            });
           (
             picture.props[
               nativeEvent === "waiting" ? "onWaiting" : "onStalled"
@@ -1871,5 +1881,282 @@ it.each([
         .some((node) => node.props["data-record-audio-state"] === "playing"),
     ).toBe(!shouldHold);
     expect(monitor.audio()).toHaveLength(0);
+  },
+);
+
+it.each([
+  ["a paused seek", 20],
+  ["a refresh of the same revision", 20],
+  ["a refresh followed by forward shuttle", 20],
+  ["a new revision", 0],
+  ["a different project", 0],
+] as const)(
+  "starts PCM at the transport frame after %s",
+  async (scenario, expectedFrame) => {
+    const saved = cut();
+    saved.tracks[0]!.clips[0]!.audioTiming = {
+      version: 1,
+      sampleRate: 48000,
+      timelineStartSample: 0,
+      sourceInSample: 48000,
+      sourceOutSample: 96000,
+    };
+    const reads: number[] = [];
+    const runtime = {
+      context: new PolicyAudioContext() as unknown as AudioContext,
+      read: async (_id: string, start: number, count: number) => {
+        reads.push(start);
+        return new Uint8Array(count * 6);
+      },
+    };
+    const monitor = await mount(saved, undefined, undefined, runtime);
+    await monitor.ready("a");
+    await monitor.ready("b");
+    monitor.transport().play();
+    await monitor.pcmTick(0);
+    await monitor.pcmTick(0.517);
+    monitor.transport().pause();
+    expect(monitor.transport().frame).toBe(2);
+    await monitor.seek(20);
+    if (scenario !== "a paused seek") {
+      // Undo can restore the saved revision with a new editor snapshot.
+      if (scenario === "a new revision") monitor.props.revision = "r2";
+      if (scenario === "a different project") monitor.props.projectId = "other";
+      monitor.props.composition = structuredClone(saved);
+      monitor.props.assets = [...monitor.props.assets];
+      await settle();
+      runtime.context = new PolicyAudioContext() as unknown as AudioContext;
+    }
+    await monitor.ready(expectedFrame === 0 ? "a" : "b");
+    expect(monitor.transport().frame).toBe(expectedFrame);
+    reads.length = 0;
+    if (scenario === "a refresh followed by forward shuttle")
+      monitor.transport().shuttle(1);
+    else monitor.transport().play();
+    await monitor.pcmTick(1);
+    expect(monitor.transport().frame).toBe(expectedFrame);
+    expect(reads[0]).toBe(expectedFrame * 4800);
+    await monitor.pcmTick(1.5);
+    expect(monitor.transport().frame).toBe(expectedFrame + 2);
+    expect(monitor.audio()).toHaveLength(0);
+  },
+);
+
+it.each([
+  [30000, 2, 3204, 60, 96096],
+  [60000, 3, 2403, 121, 96897],
+] as const)(
+  "keeps fractional picture seeks and exact PCM resumes at %s/1001",
+  async (numerator, frame, start, finalFrame, finalStart) => {
+    const saved = cut();
+    saved.duration = 2.05;
+    saved.tracks[0]!.clips = [
+      {
+        id: "a",
+        assetId: "a",
+        timelineStart: 0,
+        timelineDuration: saved.duration,
+        sourceIn: 1,
+        audioTiming: {
+          version: 1,
+          sampleRate: 48000,
+          timelineStartSample: 0,
+          sourceInSample: 48000,
+          sourceOutSample: 146400,
+        },
+      },
+    ];
+    const reads: { start: number; count: number }[] = [];
+    const runtime = {
+      context: new PolicyAudioContext() as unknown as AudioContext,
+      read: async (_id: string, sample: number, count: number) => {
+        reads.push({ start: sample, count });
+        return new Uint8Array(count * 6);
+      },
+    };
+    const monitor = await mount(saved, undefined, undefined, runtime);
+    monitor.props.settings = { ...settings, frameRate: numerator / 1001 };
+    await settle();
+    await monitor.ready("a");
+    await monitor.seek(frame);
+    monitor.transport().play();
+    await monitor.pcmTick(0);
+    expect(monitor.transport().frame).toBe(frame);
+    expect(reads[0]?.start).toBe(start);
+
+    // Pause 1 ms into the frame. Resume at the same sample.
+    await monitor.pcmTick(0.251);
+    monitor.transport().pause();
+    reads.length = 0;
+    monitor.transport().play();
+    await monitor.pcmTick(0.251);
+    expect(monitor.transport().frame).toBe(frame);
+    expect(reads[0]?.start).toBe(start + 48);
+
+    // The final selectable picture is the last complete frame. The PCM
+    // range still includes the remainder of the 2.05-second composition.
+    reads.length = 0;
+    await monitor.seek(Number.MAX_SAFE_INTEGER);
+    await monitor.pcmTick(0.251);
+    expect(monitor.transport().frame).toBe(finalFrame);
+    expect(reads[0]).toEqual({ start: finalStart, count: 98400 - finalStart });
+    await monitor.pcmTick(0.51);
+    expect(
+      monitor
+        .nodes()
+        .some((node) => node.props["data-record-audio-state"] === "playing"),
+    ).toBe(true);
+    await monitor.pcmTick(0.6);
+    expect(monitor.transport().playing).toBe(false);
+    expect(monitor.transport().frame).toBe(finalFrame);
+
+    await monitor.seek(frame);
+    monitor.props.projectId = "next";
+    await settle();
+    runtime.context = new PolicyAudioContext() as unknown as AudioContext;
+    await monitor.ready("a");
+    expect(monitor.transport().frame).toBe(0);
+    reads.length = 0;
+    monitor.transport().shuttle(1);
+    await monitor.pcmTick(0);
+    expect(reads[0]?.start).toBe(0);
+    reads.length = 0;
+    await monitor.seek(frame);
+    await monitor.pcmTick(0);
+    expect(reads[0]?.start).toBe(start);
+    expect(monitor.transport().frame).toBe(frame);
+  },
+);
+
+it.each([
+  [10, 1, 0, 9, 0, 48000],
+  [30000 / 1001, 2.05, 60, 60, 96096, 2304],
+  [60000 / 1001, 2.05, 121, 121, 96897, 1503],
+] as const)(
+  "stops at the full PCM endpoint when a late first tick spans the remaining audio at %s fps",
+  async (frameRate, duration, frame, finalFrame, start, count) => {
+    const saved = cut();
+    saved.duration = duration;
+    saved.tracks[0]!.clips = [
+      {
+        id: "a",
+        assetId: "a",
+        timelineStart: 0,
+        timelineDuration: duration,
+        sourceIn: 1,
+        audioTiming: {
+          version: 1,
+          sampleRate: 48000,
+          timelineStartSample: 0,
+          sourceInSample: 48000,
+          sourceOutSample: 48000 + Math.round(duration * 48000),
+        },
+      },
+    ];
+    const context = new PolicyAudioContext();
+    const reads: { start: number; count: number }[] = [];
+    const monitor = await mount(saved, undefined, undefined, {
+      context: context as unknown as AudioContext,
+      read: async (_id, sample, length) => {
+        reads.push({ start: sample, count: length });
+        return new Uint8Array(length * 6);
+      },
+    });
+    monitor.props.settings = { ...settings, frameRate };
+    await settle();
+    await monitor.ready("a");
+    await monitor.seek(frame);
+    monitor.transport().play();
+    await monitor.pcmTick(0);
+    expect(monitor.transport().playing).toBe(true);
+    expect(monitor.transport().buffering).toBe(true);
+    expect(reads).toEqual([{ start, count }]);
+    // The scheduler receives no callback inside the audible window.
+    await monitor.pcmTick(1.5);
+    expect(monitor.transport().playing).toBe(false);
+    expect(monitor.transport().buffering).toBe(false);
+    expect(monitor.transport().frame).toBe(finalFrame);
+    expect(monitor.transport().shuttleRate).toBe(0);
+    expect(context.nodes.every((node) => !node.connected)).toBe(true);
+    await monitor.pcmTick(3);
+    expect(reads).toHaveLength(1);
+    expect(monitor.transport().playing).toBe(false);
+  },
+);
+
+it.each([
+  [30000 / 1001, 2.05, 60, 96096, 98016],
+  [60000 / 1001, 2.05, 121, 96897, 98193],
+  [10, 1, 9, 43200, 44000],
+  [30, 0.02, 0, 0, 720],
+] as const)(
+  "resumes the exact PCM tail and leaves Play and Shuttle stopped at the end at %s fps",
+  async (frameRate, duration, frame, start, paused) => {
+    const saved = cut();
+    saved.duration = duration;
+    saved.tracks[0]!.clips = [
+      {
+        id: "a",
+        assetId: "a",
+        timelineStart: 0,
+        timelineDuration: duration,
+        sourceIn: 1,
+        audioTiming: {
+          version: 1,
+          sampleRate: 48000,
+          timelineStartSample: 0,
+          sourceInSample: 48000,
+          sourceOutSample: 48000 + Math.round(duration * 48000),
+        },
+      },
+    ];
+    const context = new PolicyAudioContext();
+    const reads: { start: number; count: number }[] = [];
+    const monitor = await mount(saved, undefined, undefined, {
+      context: context as unknown as AudioContext,
+      read: async (_id, sample, length) => {
+        reads.push({ start: sample, count: length });
+        return new Uint8Array(length * 6);
+      },
+    });
+    monitor.props.settings = { ...settings, frameRate };
+    await settle();
+    await monitor.ready("a");
+
+    const length = Math.round(duration * 48000);
+    monitor.transport().play();
+    await monitor.pcmTick(0);
+    if (duration > 2) await monitor.pcmTick(2);
+    // Pause during the last picture, including the remaining PCM after
+    // the last complete frame for fractional durations.
+    const pauseTime = 0.25 + paused / 48000;
+    await monitor.pcmTick(pauseTime);
+    expect(monitor.transport().frame).toBe(frame);
+    expect(monitor.transport().playing).toBe(true);
+    monitor.transport().pause();
+    expect(monitor.transport().frame).toBe(frame);
+    reads.length = 0;
+    monitor.transport().play();
+    await monitor.pcmTick(pauseTime);
+    expect(reads).toEqual([{ start: paused, count: length - paused }]);
+    expect(monitor.transport().frame).toBe(frame);
+    await monitor.pcmTick(pauseTime + 0.251);
+    await monitor.pcmTick(4);
+    expect(monitor.transport().playing).toBe(false);
+    expect(monitor.transport().frame).toBe(frame);
+    reads.length = 0;
+    monitor.transport().play();
+    await monitor.pcmTick(4);
+    expect(monitor.transport().playing).toBe(false);
+    monitor.transport().shuttle(1);
+    await monitor.pcmTick(5);
+    expect(monitor.transport().playing).toBe(false);
+    expect(monitor.transport().shuttleRate).toBe(0);
+    expect(monitor.transport().buffering).toBe(false);
+    expect(reads).toEqual([]);
+    await monitor.seek(frame);
+    monitor.transport().play();
+    await monitor.pcmTick(6);
+    expect(reads).toEqual([{ start, count: length - start }]);
   },
 );

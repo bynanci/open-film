@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { RecordAudioPreviewDescriptor } from "@openfilm/application";
+import {
+  sequenceFrameAt,
+  sequenceTimeAt,
+  type ProjectTimebaseV1,
+} from "@openfilm/core";
 export type RecordAudioPlaybackState =
   "preparing" | "ready" | "playing" | "buffering" | "failed";
 export interface RecordAudioPlayback {
@@ -26,6 +31,17 @@ const RATE = 48000,
   BLOCK = 96000,
   BUDGET = 384000,
   LOOKAHEAD = 0.25;
+export function recordFrameStartSample(
+  frame: number,
+  timebase: ProjectTimebaseV1,
+): number {
+  // A nearest sample can still belong to the preceding picture. Check the
+  // transport's floor mapping so integer boundaries survive floating point.
+  const nearest = Math.round(sequenceTimeAt(frame, timebase) * RATE);
+  return sequenceFrameAt(nearest / RATE, timebase, "floor") < frame
+    ? nearest + 1
+    : nearest;
+}
 function descriptorValue(
   value: RecordAudioPreviewDescriptor,
 ): RecordAudioPreviewDescriptor {
@@ -347,7 +363,8 @@ export function createRecordAudioPlayback(
     }
   }
   function pause() {
-    if (disposed) return;
+    // Repeated pauses must not republish an old position over a later seek.
+    if (disposed || !intent) return;
     position = currentPosition();
     retire();
     options.onTime(position);
