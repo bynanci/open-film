@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { transformSync } from "esbuild";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import * as scriptReviewAcceptance from "../../apps/desktop/src/script-review-acceptance";
 import { ApiError } from "../../apps/desktop/src/api";
 import en from "../../apps/desktop/src/i18n/locales/en-US";
 import zh from "../../apps/desktop/src/i18n/locales/zh-TW";
@@ -91,6 +92,7 @@ async function mountReview(
     vue,
     "./ReviewTextDiff.vue": reviewTextDiffPanel(i18n.global.t),
     "vue-i18n": { useI18n: () => ({ t: i18n.global.t }) },
+    "../script-review-acceptance": scriptReviewAcceptance,
     "../api": { api, ApiError, post: vi.fn() },
     "../i18n": {
       errorDetail: String,

@@ -1,3 +1,7 @@
+import {
+  scriptAcceptanceKey,
+  readScriptAcceptance,
+} from "../../apps/desktop/src/script-review-acceptance";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
@@ -13,10 +17,13 @@ const functions = [
   "run",
   "hydrateBeat",
   "saveBeat",
+  "hasPendingScriptReview",
+  "flushStoryReview",
   "flushPending",
   "scriptReviewAccepted",
   "restoreScriptReviewTarget",
   "changeTab",
+  "setWorkspace",
   "handleSelectBeat",
 ];
 const code = transformSync(
@@ -121,6 +128,11 @@ function fixture(graphBeatSaveTask?: Promise<boolean>) {
     beatDraft,
     beatDirty,
     storyScriptReview,
+    scriptAcceptanceKey,
+    readScriptAcceptance,
+    storyPerspective: vue.ref("outline"),
+    panelReviewPending: vue.ref(false),
+    storyReviewBusy: vue.ref(false),
     busy: vue.ref(""),
     error: vue.ref<unknown>(null),
     notice: vue.ref<unknown>(null),
@@ -128,7 +140,11 @@ function fixture(graphBeatSaveTask?: Promise<boolean>) {
     saveCategories: vi.fn(async () => true),
     flushEditor: vi.fn(async () => true),
     candidateOffset: vue.ref(0),
-    timelineEditor: vue.ref(null),
+    timelineEditor: vue.ref<{
+      saved: boolean;
+      hasPending: boolean;
+      reload: () => Promise<void>;
+    } | null>(null),
     tabNavigation: { serial: 0 },
     storyReviewPendingCount: vue.ref(0),
     patch: vi.fn(async (_path: string, body: { beats: typeof story.beats }) => {
@@ -154,9 +170,10 @@ function fixture(graphBeatSaveTask?: Promise<boolean>) {
     editorMountRequested: vue.ref(false),
     activeComposition: vue.ref(null),
     clipCount: vue.ref(1),
-    setWorkspace: (workspace: string) => {
-      tab.value = workspace;
-    },
+    editorFlushReady: vue.ref(true),
+    stopComparisonPreviews: vi.fn(async () => true),
+    setLastWorkspaceForProject: vi.fn(),
+    importCompletion: vue.ref(null),
     nativeBenchmark: { record: vi.fn() },
     checkMediaStatus: vi.fn(async () => {}),
   };
@@ -252,6 +269,27 @@ describe("Story review through the actual App draft and navigation functions", (
       "Draft words",
     );
     expect(h.project.value.timelines).toEqual(h.original.timelines);
+  });
+  it("rechecks acceptance receipts before leaving an outline whose review has not mounted", async () => {
+    const h = fixture();
+    const key = scriptAcceptanceKey(h.project.value.id);
+    const receipt = {
+      storyId: h.activeStory.value!.id,
+      beatId: h.activeBeat.value!.id,
+      field: "narration",
+      suggestionId: "unconfirmed",
+      receipt: { baseRevision: "before", requestId: "initial-request" },
+    };
+    h.storage.set(key, JSON.stringify(receipt));
+    expect(await h.flushPending()).toBe(false);
+    await h.changeTab("library");
+    expect(h.tab.value).toBe("story");
+    expect(h.patch).not.toHaveBeenCalled();
+    expect(h.beatDirty.value).toBe(true);
+    h.storage.set(key, JSON.stringify({ ...receipt, beatId: "other" }));
+    await h.changeTab("library");
+    expect(h.tab.value).toBe("library");
+    expect(h.patch).toHaveBeenCalledOnce();
   });
   it("awaits review acceptance before leaving Story and retains the tab on an uncertain result", async () => {
     const h = fixture();

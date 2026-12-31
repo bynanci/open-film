@@ -258,6 +258,119 @@ test("defers an untouched editor, then retains selection and history across work
   ).toBe(4);
 });
 
+async function holdScriptReview(page: Page) {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/StoryScriptReview.vue*", async (route) => {
+    await gate;
+    await route.continue();
+  });
+  return release;
+}
+
+test("a quick return from Story honors the edit request even if the review code is slow", async ({
+  page,
+  request,
+}) => {
+  const project = await prepareProject("Quick Story return");
+  await open(request, project.path);
+  const reads = editorRequests(page);
+  const pageErrors: string[] = [];
+  page.on("pageerror", (event) => pageErrors.push(event.message));
+  await page.goto("/");
+  await libraryReady(page);
+  await navigate(page, "edit");
+  await expect(page.getByTestId("editor-save-state")).toHaveText("Saved");
+  await page.locator("#clip-clip-1").click();
+
+  // Hold any newly requested review code past the loading placeholder.
+  // The outline is already usable. With no pending acceptance, a single
+  // click can complete the return before this module finishes loading.
+  const release = await holdScriptReview(page);
+  try {
+    await navigate(page, "story");
+    await expect(page.locator(".beat-list button")).toHaveCount(1);
+    await expect(
+      page.locator(".story-writing-tools .workspace-loading"),
+    ).toHaveCount(1);
+    await navigate(page, "edit");
+    await expect(page.locator(".workspace-edit")).toBeVisible();
+    await expect(page.getByTestId("editor-save-state")).toHaveText("Saved");
+  } finally {
+    release();
+  }
+  await expect(page.locator(".workspace-edit")).toBeVisible();
+  await expect(page.getByTestId("editor-save-state")).toHaveText("Saved");
+  await expect(page.locator("#clip-clip-1")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(reads).toHaveLength(2);
+  expect(pageErrors).toEqual([]);
+});
+
+for (const arrival of ["before", "during"]) {
+  test(`a receipt written ${arrival} review loading blocks Edit until acceptance is confirmed`, async ({
+    page,
+    request,
+  }) => {
+    const project = await prepareProject(`First visit receipt ${arrival}`);
+    await open(request, project.path);
+    const reads = editorRequests(page);
+    const pageErrors: string[] = [];
+    page.on("pageerror", (event) => pageErrors.push(event.message));
+    await page.goto("/");
+    await libraryReady(page);
+    await navigate(page, "edit");
+    await expect(page.getByTestId("editor-save-state")).toHaveText("Saved");
+    const key = `openfilm:script-review-accept:${project.id}`;
+    const value = JSON.stringify({
+      storyId: "shared-story-id",
+      beatId: "beat",
+      field: "narration",
+      suggestionId: "unconfirmed",
+      receipt: { baseRevision: "pending", requestId: "unconfirmed-receipt" },
+    });
+    const saveReceipt = () =>
+      page.evaluate(({ key, value }) => localStorage.setItem(key, value), {
+        key,
+        value,
+      });
+    if (arrival === "before") await saveReceipt();
+    const release = await holdScriptReview(page);
+    try {
+      await navigate(page, "story");
+      await expect(
+        page.locator(".story-writing-tools .workspace-loading"),
+      ).toHaveCount(1);
+      const narration = page.getByTestId("beat-script-narration");
+      if (arrival === "before") {
+        await expect(narration).toBeDisabled();
+      } else {
+        await expect(narration).toBeEnabled();
+        await saveReceipt();
+      }
+      await navigate(page, "edit");
+      await expect(page.locator(".workspace-story")).toBeVisible();
+      expect(reads).toHaveLength(1);
+    } finally {
+      release();
+    }
+    await expect(page.getByTestId("script-review-pending")).toBeAttached();
+    await navigate(page, "edit");
+    await expect(page.getByTestId("script-review-retry-accept")).toBeVisible();
+    await expect(page.getByTestId("script-review-retry-accept")).toBeEnabled();
+    await expect(page.locator(".workspace-story")).toBeVisible();
+    expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBe(
+      value,
+    );
+    expect(reads).toHaveLength(1);
+    expect(pageErrors).toEqual([]);
+  });
+}
+
 async function changeDuringRefresh(
   page: Page,
   request: APIRequestContext,

@@ -8,6 +8,11 @@ import {
   watch,
 } from "vue";
 import { useI18n } from "vue-i18n";
+import {
+  scriptAcceptanceKey,
+  readScriptAcceptance,
+  type Acceptance,
+} from "../script-review-acceptance";
 import ReviewTextDiff from "./ReviewTextDiff.vue";
 import type { Job, SceneScriptReviewSuggestion, Story } from "@openfilm/core";
 import {
@@ -42,38 +47,16 @@ const owner = {
   storyId: props.storyId,
   beatId: props.beatId,
 };
-const acceptanceKey = `openfilm:script-review-accept:${owner.projectId}`;
-type Acceptance = {
-  storyId: string;
-  beatId: string;
-  field: ScriptReviewField;
-  suggestionId: string;
-  receipt: { baseRevision: string; requestId: string };
-};
+const acceptanceKey = scriptAcceptanceKey(owner.projectId);
 const field = ref<ScriptReviewField>("narration");
 const uncertainAcceptance = shallowRef<Acceptance>();
 // Persist the receipt before sending, but only ask for recovery after a lost
 // reply. A restored receipt or a retry keeps its existing recovery controls.
 const firstSubmission = shallowRef<Acceptance>();
-try {
-  const raw = localStorage.getItem(acceptanceKey);
-  const value = raw ? (JSON.parse(raw) as Acceptance) : undefined;
-  if (
-    value?.storyId === owner.storyId &&
-    value.beatId === owner.beatId &&
-    ["narration", "visualDirection"].includes(value.field) &&
-    typeof value.suggestionId === "string" &&
-    value.suggestionId.trim() &&
-    typeof value.receipt?.baseRevision === "string" &&
-    value.receipt.baseRevision.trim() &&
-    typeof value.receipt.requestId === "string" &&
-    value.receipt.requestId.trim()
-  ) {
-    uncertainAcceptance.value = value;
-    field.value = value.field;
-  }
-} catch {
-  /* Invalid recovery bytes never create a script change. */
+const restoredAcceptance = readScriptAcceptance(owner);
+if (restoredAcceptance) {
+  uncertainAcceptance.value = restoredAcceptance;
+  field.value = restoredAcceptance.field;
 }
 const history = ref(false);
 const busy = ref(false);

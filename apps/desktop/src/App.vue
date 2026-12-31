@@ -33,6 +33,10 @@ import type {
   WorkflowStep,
 } from "./appTypes";
 import { indexBeatTimeline, durationStatus } from "./duration";
+import {
+  readScriptAcceptance,
+  scriptAcceptanceKey,
+} from "./script-review-acceptance";
 import { hasGraphicSceneAgentReceipt } from "./graphic-scene-agent-receipt";
 import AppLauncher from "./components/AppLauncher.vue";
 import type { PresetAcceptance } from "@openfilm/application";
@@ -555,11 +559,48 @@ function publishJobs(next: Job[]) {
   )
     jobs.value = next;
 }
-const storyScriptReview = ref<InstanceType<typeof StoryScriptReview> | null>(
+const scriptReviewPanel = ref<InstanceType<typeof StoryScriptReview> | null>(
   null,
 );
+// An async template ref can point at WorkspaceLoading until the review mounts.
+const storyScriptReview = computed(() => {
+  const panel = scriptReviewPanel.value;
+  return typeof panel?.flush === "function" ? panel : null;
+});
 const storyReviewBusy = ref(false);
-const storyReviewPending = ref(false);
+const panelReviewPending = ref(false);
+function hasPendingScriptReview() {
+  if (storyScriptReview.value) return panelReviewPending.value;
+  if (
+    tab.value !== "story" ||
+    storyPerspective.value !== "outline" ||
+    !project.value ||
+    !activeStory.value ||
+    !activeBeat.value
+  )
+    return false;
+  // A matching receipt blocks the same actions even before the panel has
+  // mounted. With no receipt, switching tabs need not wait for the review code.
+  return (
+    storyReviewBusy.value ||
+    panelReviewPending.value ||
+    !!readScriptAcceptance({
+      projectId: project.value.id,
+      storyId: activeStory.value.id,
+      beatId: activeBeat.value.id,
+    })
+  );
+}
+const storyReviewPending = computed(hasPendingScriptReview);
+function flushStoryReview() {
+  const review = storyScriptReview.value;
+  // Read recovery again at navigation time. A receipt can arrive after the
+  // outline renders, before the review code and its flush operation are ready.
+  if (review) return review.flush();
+  if (hasPendingScriptReview()) return Promise.resolve(false);
+  // Preserve synchronous editor persistence when there is no review work.
+  return undefined;
+}
 const storyReviewPendingCount = ref(0);
 // Empty poll results carry no recovery evidence; keep their prop identity stable.
 // Non-empty maps remain fresh so owner/checkpoint changes are always published.
@@ -1234,8 +1275,8 @@ async function changeTab(next: Tab) {
     if (!current() || !refresh.editor.saved) return;
   }
   if (graphBeatSaveTask) await graphBeatSaveTask;
-  if (storyScriptReview.value && !(await storyScriptReview.value.flush()))
-    return;
+  const review = flushStoryReview();
+  if (review && !(await review)) return;
   if (categoryDirty.value && !(await saveCategories())) return;
   if (beatDirty.value && !(await saveBeat())) return;
   if (!current()) return;
@@ -1948,12 +1989,8 @@ async function uploadFiles(files: File[], previews?: ImportPreviewOptions) {
 }
 async function flushPending(preparingScriptReview = false) {
   if (graphBeatSaveTask) await graphBeatSaveTask;
-  if (
-    !preparingScriptReview &&
-    storyScriptReview.value &&
-    !(await storyScriptReview.value.flush())
-  )
-    return false;
+  const review = !preparingScriptReview && flushStoryReview();
+  if (review && !(await review)) return false;
   if (categoryDirty.value && !(await saveCategories())) return false;
   if (!(await flushEditor())) return false;
   return beatDirty.value ? saveBeat() : true;
@@ -2700,9 +2737,7 @@ function hydrateBeat() {
 async function restoreScriptReviewTarget() {
   if (!project.value) return;
   try {
-    const raw = localStorage.getItem(
-      `openfilm:script-review-accept:${project.value.id}`,
-    );
+    const raw = localStorage.getItem(scriptAcceptanceKey(project.value.id));
     if (!raw) return;
     const value = JSON.parse(raw) as { storyId?: string; beatId?: string };
     const story = project.value.stories.find(
@@ -2862,8 +2897,8 @@ async function saveBeat(): Promise<boolean> {
   return saved && !beatDirty.value;
 }
 async function compose() {
-  if (storyScriptReview.value && !(await storyScriptReview.value.flush()))
-    return;
+  const review = flushStoryReview();
+  if (review && !(await review)) return;
   if (!(await flushEditor())) return;
   const story = activeStory.value;
   if (!story) return;
@@ -5698,7 +5733,7 @@ onUnmounted(() => {
                             activeBeat.id,
                           ])
                         "
-                        ref="storyScriptReview"
+                        ref="scriptReviewPanel"
                         :project-id="project.id"
                         :story-id="activeStory.id"
                         :beat-id="activeBeat.id"
@@ -5708,7 +5743,7 @@ onUnmounted(() => {
                         @accepted="scriptReviewAccepted"
                         @activity="refreshJobs"
                         @busy="storyReviewBusy = $event"
-                        @pending="storyReviewPending = $event"
+                        @pending="panelReviewPending = $event"
                         @pending-count="storyReviewPendingCount = $event"
                       />
                     </details>
