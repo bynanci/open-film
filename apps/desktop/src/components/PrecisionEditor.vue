@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   computed,
+  h,
   nextTick,
   onBeforeUnmount,
   onMounted,
@@ -84,9 +85,14 @@ const props = defineProps<{
   height?: number;
   composition?: Composition;
   assets?: readonly MediaAsset[];
-  clips: { id: string; label: string }[];
+  // The tabbed editor can mount before its native clip picker is needed.
+  clips?: { id: string; label: string }[];
   submit: (command: TimelineCommand) => boolean;
 }>();
+// A selection changes the native value. Render option nodes only when the
+// choices themselves change, including labels from a refreshed snapshot.
+const ClipChoices = ({ clips }: Pick<typeof props, "clips">) =>
+  clips?.map(({ id, label }) => h("option", { key: id, value: id }, label));
 const emit = defineEmits<{
   select: [clipId: string];
   applied: [];
@@ -1427,17 +1433,15 @@ defineExpose({
     :aria-label="t('precision.title')"
   >
     <div class="precision-source-picker">
-      <label class="editor-field"
-        >{{ t("precision.selectedClip")
-        }}<select
+      <label v-if="clips" class="editor-field">
+        {{ t("precision.selectedClip") }}
+        <select
           :value="clip?.id ?? ''"
           @change="emit('select', ($event.target as HTMLSelectElement).value)"
         >
-          <option v-for="option in clips" :key="option.id" :value="option.id">
-            {{ option.label }}
-          </option>
-        </select></label
-      >
+          <ClipChoices :clips="clips" />
+        </select>
+      </label>
       <TimecodeField
         v-if="playable"
         :frame="sequenceFrameAt(playhead, sourceTimebase)"

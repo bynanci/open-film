@@ -1060,6 +1060,9 @@ const showRuleOfThirds = ref(false);
 const showSafeFrame = ref(false);
 const monitorAspect = ref<"landscape" | "vertical" | "square">("landscape");
 let playbackBoundaryHandled = false;
+// Keep the native picker populated after its first use. Clearing hundreds
+// of options on every return to Story makes the switch itself expensive.
+const precisionPickerReady = ref(false);
 const precisionElement = ref<HTMLElement | null>(null);
 const transcriptElement = ref<HTMLElement | null>(null);
 async function setEditMode(mode: "story" | "precision" | "transcript") {
@@ -1076,6 +1079,7 @@ async function setEditMode(mode: "story" | "precision" | "transcript") {
     return;
   }
   if (mode === editMode.value || !(await flush())) return;
+  if (mode === "precision") precisionPickerReady.value = true;
   editMode.value = mode;
   if (props.expertMode) {
     activeTarget.value = mode === "story" ? "record" : "source";
@@ -5012,7 +5016,7 @@ onBeforeUnmount(() => {
           :height="workspaceHeight"
           :composition="state?.composition"
           :assets="state?.assets ?? []"
-          :clips="clipOptions"
+          :clips="precisionPickerReady ? clipOptions : undefined"
           :submit="command"
           @select="
             (id) => {
