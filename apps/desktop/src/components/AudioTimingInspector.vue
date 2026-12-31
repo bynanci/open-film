@@ -74,6 +74,14 @@ const section = ref<HTMLElement>();
 const canObserve = typeof IntersectionObserver === "function";
 let visible = !canObserve;
 let observer: IntersectionObserver | undefined;
+// Focus can stay on this section while the selected source changes. The
+// browser does not send a new focus event when we reuse the same element.
+function needsHandles() {
+  return (
+    visible ||
+    (!!section.value && section.value === globalThis.document?.activeElement)
+  );
+}
 onMounted(() => {
   if (!canObserve || !section.value) return;
   observer = new IntersectionObserver((entries) => {
@@ -103,7 +111,7 @@ watch(
 watch(
   generation,
   () => {
-    if (visible) void checkHandles();
+    if (needsHandles()) void checkHandles();
   },
   { immediate: true },
 );
@@ -141,10 +149,7 @@ async function checkHandles(retryBusy = true) {
   const signal = controller.signal;
   const current = () =>
     !disposed && !signal.aborted && stamp === generation.value;
-  const needed = () =>
-    current() &&
-    canCheck.value &&
-    (visible || section.value === globalThis.document?.activeElement);
+  const needed = () => current() && canCheck.value && needsHandles();
   const read = () =>
     api.audioHandles(
       props.compositionId,

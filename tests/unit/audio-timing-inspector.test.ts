@@ -151,6 +151,92 @@ async function mountObserved() {
   return { ...mounted, visible, disconnect, requests };
 }
 
+function focusSection(root: HostNode) {
+  const section = flatten(root).find((node) => node.tag === "section")!;
+  // A plain object in the test renderer becomes reactive in the template ref.
+  const document = { activeElement: vue.reactive(section) as HostNode | null };
+  vi.stubGlobal("document", document);
+  (section.props.onFocus as () => void)();
+  return document;
+}
+
+it.each(["pending", "complete"])(
+  "checks a changed source while the offscreen section keeps focus after a %s read",
+  async (phase) => {
+    const { visible, root, requests, props, facts, commands } =
+      await mountObserved();
+    visible(false);
+    const controls = flatten(root).find((node) => node.tag === "fieldset")!;
+    const document = focusSection(root);
+    expect(requests).toHaveLength(1);
+    if (phase === "complete") {
+      requests[0]!.resolve(facts);
+      await settle();
+      expect(controls.props.disabled).toBe(false);
+    }
+
+    props.sourceVersion++;
+    props.clip = { ...props.clip, id: "next", assetId: "b" };
+    props.asset = { ...props.asset, id: "b", uri: "file:///b.mp4" };
+    props.revision = "r2";
+    await settle();
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).toMatchObject({ clipId: "next", revision: "r2" });
+    if (phase === "pending") {
+      expect(requests[0]!.signal.aborted).toBe(true);
+      requests[0]!.resolve(facts);
+      await settle();
+    }
+    expect(controls.props.disabled).toBe(true);
+    expect(text(root, "sound-hint")).toContain("checking");
+    requests[1]!.resolve({
+      ...facts,
+      clipId: "next",
+      assetId: "b",
+      revision: "r2",
+    });
+    await settle();
+    expect(controls.props.disabled).toBe(false);
+    expect(commands).toEqual([]);
+
+    props.asset.state.locked = true;
+    await settle();
+    expect(requests).toHaveLength(2);
+    expect(controls.props.disabled).toBe(true);
+    props.asset.state.locked = false;
+    await settle();
+    expect(requests).toHaveLength(3);
+    props.sourceVersion++;
+    document.activeElement = null;
+    await settle();
+    expect(requests[2]!.signal.aborted).toBe(true);
+    expect(requests).toHaveLength(3);
+    visible(true);
+    expect(requests).toHaveLength(4);
+  },
+);
+
+it("invalidates the same clip on a source refresh and skips its busy retry after blur", async () => {
+  vi.useFakeTimers();
+  const { visible, root, requests, props, facts } = await mountObserved();
+  visible(false);
+  const document = focusSection(root);
+  props.sourceVersion++;
+  await settle();
+  expect(requests).toHaveLength(2);
+  expect(requests[0]!.signal.aborted).toBe(true);
+  requests[0]!.resolve(facts);
+  await settle();
+  expect(text(root, "sound-hint")).toContain("checking");
+  requests[1]!.reject(new ApiError("Busy", 409, { code: "jobs.busy" }));
+  await settle();
+  expect(vi.getTimerCount()).toBe(1);
+  document.activeElement = null;
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(requests).toHaveLength(2);
+  expect(field(root, "sound-apply").props.disabled).toBe(true);
+});
+
 it("reads one visible sound source per selection and rejects late or mismatched facts", async () => {
   const { visible, requests, root, props, facts, commands } =
     await mountObserved();

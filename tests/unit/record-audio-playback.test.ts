@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { sequenceFrameAt } from "@openfilm/core";
+import { PROJECT_TIMEBASE_PRESETS } from "../../apps/desktop/src/projectTimebase";
 import * as playbackModule from "../../apps/desktop/src/recordAudioPlayback";
 import type { RecordAudioPreviewDescriptor } from "@openfilm/application";
 const descriptor: RecordAudioPreviewDescriptor = {
@@ -260,3 +262,29 @@ describe("bounded Record PCM scheduler", () => {
     expect(times).toHaveLength(count);
   });
 });
+
+it.each(PROJECT_TIMEBASE_PRESETS)(
+  "starts on the first sample inside every $id frame in one hour",
+  ({ timebase }) => {
+    const { rateNumerator, rateDenominator } = timebase;
+    const frames = Math.floor((3600 * rateNumerator) / rateDenominator);
+    let mismatch:
+      { frame: number; sample: number; expected: number } | undefined;
+    for (let frame = 0; frame < frames; frame++) {
+      // The integer product is exact for all supported presets, including
+      // boundaries that fall just above an integer in seconds arithmetic.
+      const expected = Math.ceil(
+        (frame * 48000 * rateDenominator) / rateNumerator,
+      );
+      const sample = playbackModule.recordFrameStartSample(frame, timebase);
+      if (
+        sample !== expected ||
+        sequenceFrameAt(sample / 48000, timebase, "floor") !== frame
+      ) {
+        mismatch = { frame, sample, expected };
+        break;
+      }
+    }
+    expect(mismatch).toBeUndefined();
+  },
+);

@@ -3,6 +3,7 @@
 import { useI18n } from "vue-i18n";
 import {
   createRecordAudioPlayback,
+  recordFrameStartSample,
   type RecordAudioPlayback,
   type RecordAudioPlaybackState,
 } from "../recordAudioPlayback";
@@ -178,6 +179,13 @@ const transport = useRecordTransport({
   continuousSample: () => (pcmEnabled.value ? pcmSample.value : undefined),
 });
 function soundHold() {
+  // A late first tick may finish a short tail before "playing" is observed.
+  // Release the sound hold so the transport can publish its last frame and stop.
+  if (
+    pcmState.value === "ready" &&
+    pcmSample.value === pcmDescriptor.value?.lengthSamples
+  )
+    return false;
   return (
     pcmEnabled.value &&
     transport.playing.value &&
@@ -348,6 +356,27 @@ function resetPcm() {
   pcmState.value = "idle";
   pcmDiagnostic.value = "editor.soundTiming.idle";
 }
+// Undo can refresh the media while retaining the current frame. Align
+// before the transport reads the sound clock on the first tick of Play.
+function alignPcmSample() {
+  if (transport.playing.value && transport.shuttleRate.value === 1) return;
+  // Match the transport's last complete picture, including the remaining
+  // PCM fraction and the exact end. Only an explicit seek restarts that tail.
+  const final = Math.max(
+    0,
+    sequenceFrameAt(props.composition.duration, timebase.value, "floor") - 1,
+  );
+  if (
+    Math.min(
+      final,
+      sequenceFrameAt(pcmSample.value / 48000, timebase.value, "floor"),
+    ) !== transport.frame.value
+  )
+    pcmSample.value = recordFrameStartSample(
+      transport.frame.value,
+      timebase.value,
+    );
+}
 function play() {
   if (!pcmEnabled.value) {
     transport.play();
@@ -361,6 +390,7 @@ function play() {
     transport.pause();
     return;
   }
+  alignPcmSample();
   transport.play();
 }
 function pause() {
@@ -449,6 +479,7 @@ async function captureDecodedFrame(
   }
 }
 function shuttle(direction: -1 | 1) {
+  if (pcmEnabled.value) alignPcmSample();
   transport.shuttle(direction);
 }
 const resolved = shallowRef<ResolvedSequenceFrame>();
@@ -934,7 +965,9 @@ function bind(resource: Resource, element: unknown) {
 }
 function ready(resource: Resource, event: Event) {
   if (!valid(resource, event)) return;
-  resource.pcmSeekTarget = undefined;
+  // An earlier seek's canplay can arrive during a new corrective seek.
+  // Keep the new target so waiting() can check whether it is buffered.
+  if (!media(resource)?.seeking) resource.pcmSeekTarget = undefined;
   resource.ready = true;
   resource.failed = false;
   // Native canplay also follows a seek. Do not turn a satisfied seek into
@@ -1120,8 +1153,9 @@ function positionCommand(command: () => void) {
   } finally {
     explicitSeek = false;
     if (pcmEnabled.value) {
-      pcmSample.value = Math.round(
-        sequenceTimeAt(transport.frame.value, timebase.value) * 48000,
+      pcmSample.value = recordFrameStartSample(
+        transport.frame.value,
+        timebase.value,
       );
       if (transport.playing.value && transport.shuttleRate.value === 1)
         void startPcm(pcmSample.value);
@@ -1203,13 +1237,6 @@ watch(
       cancelPcm();
       return;
     }
-    if (
-      sequenceFrameAt(pcmSample.value / 48000, timebase.value, "floor") !==
-      transport.frame.value
-    )
-      pcmSample.value = Math.round(
-        sequenceTimeAt(transport.frame.value, timebase.value) * 48000,
-      );
     void startPcm(pcmSample.value);
   },
   { flush: "sync" },
