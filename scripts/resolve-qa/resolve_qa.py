@@ -196,14 +196,28 @@ def expectations(document, bundle, root):
     return {"frameRate": rate, "tracks": tracks, "durationFrames": max((track["durationFrames"] for track in tracks), default=0)}
 
 
+def finite_number(value):
+    # Python treats booleans as integers. A failed API call must not verify
+    # a zero count or turn into a valid frame during subtraction.
+    if type(value) not in (int, float):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
 def comparison(name, expected, actual, tolerance=0):
     if actual is None:
         return {"name": name, "status": "unavailable", "expected": expected, "actual": None}
-    if isinstance(expected, (int, float)) and not isinstance(expected, bool):
+    if isinstance(expected, bool):
+        passed = actual is expected
+    elif isinstance(expected, (int, float)):
         try:
-            number = float(actual)
-            passed = math.isfinite(number) and abs(number - expected) <= tolerance
-        except (ValueError, TypeError):
+            # Resolve settings such as timelineFrameRate can be decimal strings.
+            number = float(actual) if isinstance(actual, str) else actual
+            passed = finite_number(number) and finite_number(expected) and abs(number - expected) <= tolerance
+        except (ValueError, OverflowError):
             passed = False
     else:
         passed = actual == expected
@@ -217,7 +231,9 @@ def compare_observation(expected, observed):
     for kind in ["video", "audio"]:
         checks.append(comparison(kind + "TrackCount", sum(track["kind"] == kind for track in expected["tracks"]), observed.get("trackCounts", {}).get(kind)))
     for track in expected["tracks"]:
-        actual = next((item for item in observed.get("tracks", []) if item["kind"] == track["kind"] and item["index"] == track["index"]), None)
+        actual = next((item for item in observed.get("tracks", [])
+                       if item["kind"] == track["kind"] and type(item.get("index")) is int
+                       and item["index"] == track["index"]), None)
         prefix = f'{track["kind"]}{track["index"]}'
         checks.append(comparison(prefix + ".clipCount", len(track["clips"]), len(actual["clips"]) if actual is not None else None))
         for index, clip in enumerate(track["clips"]):
@@ -294,13 +310,25 @@ def require_owned(manager, name):
     return current
 
 
+def frame_number(value, field):
+    if not finite_number(value):
+        raise ValueError(f"Resolve returned an invalid {field}.")
+    return value
+
+
 def observe(project, timeline, modern):
-    start = timeline.GetStartFrame()
-    result = {"name": timeline.GetName(), "frameRate": optional(timeline, "GetSetting", "timelineFrameRate") or optional(project, "GetSetting", "timelineFrameRate"),
-              "startFrame": start, "endFrame": timeline.GetEndFrame(), "tracks": [], "trackCounts": {}}
-    result["durationFrames"] = result["endFrame"] - start
+    start = frame_number(timeline.GetStartFrame(), "timeline start frame")
+    end = frame_number(timeline.GetEndFrame(), "timeline end frame")
+    rate = optional(timeline, "GetSetting", "timelineFrameRate")
+    if rate is None or rate == "":
+        rate = optional(project, "GetSetting", "timelineFrameRate")
+    result = {"name": timeline.GetName(), "frameRate": rate,
+              "startFrame": start, "endFrame": end, "tracks": [], "trackCounts": {}}
+    result["durationFrames"] = frame_number(end - start, "timeline duration")
     for kind in ["video", "audio"]:
         count = timeline.GetTrackCount(kind)
+        if type(count) is not int or not 0 <= count <= sys.maxsize:
+            raise ValueError(f"Resolve returned an invalid {kind} track count.")
         result["trackCounts"][kind] = count
         for index in range(1, count + 1):
             clips = []
@@ -311,7 +339,10 @@ def observe(project, timeline, modern):
                 source = properties.get("File Path")
                 arguments = (True,) if modern else ()
                 item_start = optional(item, "GetStart", *arguments)
-                clips.append({"name": optional(item, "GetName"), "startFrame": item_start - start if item_start is not None else None,
+                if item_start is not None:
+                    absolute = frame_number(item_start, "clip start frame")
+                    item_start = frame_number(absolute - start, "relative clip start")
+                clips.append({"name": optional(item, "GetName"), "startFrame": item_start,
                               "durationFrames": optional(item, "GetDuration", *arguments), "endFrame": optional(item, "GetEnd", *arguments),
                               "sourceStartFrame": optional(item, "GetSourceStartFrame") if modern else None,
                               "sourceEndFrame": optional(item, "GetSourceEndFrame") if modern else None,
@@ -392,9 +423,10 @@ def run(root, prepared, fixture, explicit_api=None):
         require_owned(manager, name)
         project_path = output / (name + ".drp")
         evidence["nativeProjectExported"] = manager.ExportProject(name, str(project_path), False)
-        if evidence["nativeProjectExported"] and project_path.is_file():
+        exported = evidence["nativeProjectExported"] is True and project_path.is_file()
+        if exported:
             evidence["nativeProject"] = {"path": str(project_path), "sha256": digest(project_path)}
-        evidence["nativeProjectArtifact"] = comparison("nativeProjectArtifact", True, bool(evidence["nativeProjectExported"] and project_path.is_file() and project_path.stat().st_size > 0))
+        evidence["nativeProjectArtifact"] = comparison("nativeProjectArtifact", True, exported and project_path.stat().st_size > 0)
         require_owned(manager, name)
         evidence["closedAfterSave"] = manager.CloseProject(project)
         if not evidence["closedAfterSave"]:
