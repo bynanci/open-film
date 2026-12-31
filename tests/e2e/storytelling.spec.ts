@@ -395,6 +395,83 @@ for (const { locale, title, missing } of [
         await expect(reader).toHaveCount(0);
         expect(pictures).toHaveLength(mediaReads);
       }
+      // Reopen the review and follow the exact inspected picture into Edit.
+      // A stale editor response must leave the default position untouched.
+      await page.unroute(endpoint);
+      const expert = locale === "en-US";
+      const stale = locale === "zh-TW";
+      if (expert)
+        await page
+          .getByRole("combobox", { name: "Workspace mode", exact: true })
+          .selectOption("expert");
+      await prepare.click();
+      if (montage)
+        await page
+          .getByRole("combobox", {
+            name: uiText(locale, "storytelling.pick", { title }),
+          })
+          .selectOption("late-shot");
+      await inspect.click();
+      await checkFrame(start + 0.5);
+      await reader
+        .getByRole("button", {
+          name: uiText(locale, "storytelling.frame.last"),
+        })
+        .click();
+      await checkFrame(start + 0.9);
+      await expect(
+        reader.getByText(uiText(locale, "storytelling.frame.leaving")),
+      ).toHaveCount(montage ? 1 : 0);
+      const editorPath = /\/api\/compositions\/cut\/editor$/u;
+      if (stale)
+        await page.route(editorPath, async (route) => {
+          const response = await route.fetch();
+          await route.fulfill({
+            response,
+            json: { ...(await response.json()), revision: "f".repeat(64) },
+          });
+        });
+      const editorReads: string[] = [];
+      page.on("request", (req) => {
+        if (editorPath.test(req.url()) || endpoint.test(req.url()))
+          editorReads.push(req.url());
+      });
+      await reader
+        .getByRole("button", {
+          name: uiText(locale, "storytelling.frame.openInEdit"),
+        })
+        .press("Enter");
+      await expect(reader).toHaveCount(0);
+      await expect(
+        page.locator(montage ? "#clip-late-shot" : "#clip-shot"),
+      ).toHaveAttribute("aria-pressed", "true");
+      if (stale)
+        await expect(
+          page
+            .getByText(uiText(locale, "storytelling.frame.changed"), {
+              exact: true,
+            })
+            .first(),
+        ).toBeVisible();
+      if (expert) {
+        await expect(page.locator(".record-monitor")).toHaveAttribute(
+          "data-frame",
+          "27",
+        );
+      } else {
+        const preview = page.locator(".editor-composition-frame video");
+        await expect
+          .poll(() =>
+            preview.evaluate((player: HTMLVideoElement) =>
+              player.paused && !player.seeking && player.readyState >= 2
+                ? player.currentTime
+                : -1,
+            ),
+          )
+          .toBeCloseTo(stale ? start : start + 0.9, 2);
+      }
+      expect(editorReads).toHaveLength(1);
+      expect(editorReads[0]).toMatch(editorPath);
       expect(downloads).toEqual([
         "storytelling-coverage.json",
         ...(missing ? ["storytelling-checklist.txt"] : []),

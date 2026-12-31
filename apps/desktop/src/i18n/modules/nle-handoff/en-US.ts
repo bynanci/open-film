@@ -9,6 +9,11 @@ export default {
       first: "Start",
       middle: "Middle",
       last: "End",
+      openInEdit: "Find this shot in Edit",
+      leaving:
+        "Opening Edit clears your shot choices. Download coverage first to keep them.",
+      changed:
+        "Could not locate this shot in the saved cut. Check coverage again.",
       loading: "Loading frame…",
       failed:
         "Frame unavailable. Check the media link and preview, then close and reopen this view.",

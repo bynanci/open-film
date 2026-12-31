@@ -16,7 +16,9 @@ import {
   type ProjectSettings,
 } from "@openfilm/core";
 import NleHandoff from "./NleHandoff.vue";
-import StorytellingCoverage from "./StorytellingCoverage.vue";
+import StorytellingCoverage, {
+  type StorytellingShotTarget,
+} from "./StorytellingCoverage.vue";
 import LocalDownload from "./LocalDownload.vue";
 import CaptionExport from "./CaptionExport.vue";
 import { useI18n } from "vue-i18n";
@@ -55,6 +57,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   openBeat: [id: string];
+  openShot: [target: StorytellingShotTarget];
   editNarration: [id: string];
   export: [
     format: string,
@@ -1184,6 +1187,7 @@ onBeforeUnmount(() => {
       :composition="composition"
       :busy="isProfileBusy"
       @open-beat="emit('openBeat', $event)"
+      @open-shot="emit('openShot', $event)"
       @edit-narration="emit('editNarration', $event)"
     />
     <NleHandoff

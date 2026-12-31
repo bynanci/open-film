@@ -97,7 +97,11 @@ interface EditorProxy {
   cancelMicroPreview: () => void;
   activeMicroPreview: core.SceneMicroPreviewProposal | null;
   hasPending: boolean;
-  navigateToTime: (time: number) => Promise<boolean>;
+  navigateToTime: (
+    time: number,
+    clipId?: string,
+    revision?: string,
+  ) => Promise<boolean>;
   navigateToRecordFrame: (frame: number) => Promise<boolean>;
 }
 interface HostApp {
@@ -803,7 +807,8 @@ async function mountTimeline(
     },
     navigateToRecordFrame: (frame: number) =>
       editor.navigateToRecordFrame?.(frame),
-    navigateToTime: (time: number) => editor.navigateToTime(time),
+    navigateToTime: (time: number, clipId?: string, revision?: string) =>
+      editor.navigateToTime(time, clipId, revision),
     assertReadOnly,
   };
 }
@@ -2013,6 +2018,42 @@ describe("Timeline clip render boundary", () => {
     expect(second.seeks).toEqual([1.5]);
     view.assertReadOnly();
   });
+
+  it("locates the reviewed occurrence on Record, clamping the end to its last frame", async () => {
+    const state = fixture(3);
+    state.composition.tracks[0]!.clips[1]!.assetId = "asset-0";
+    const view = await mountTimeline(state, {}, true);
+    const monitor = view.monitorInstances.at(-1)!;
+    expect(await view.navigateToTime(5.5, "instance-1", state.revision)).toBe(
+      true,
+    );
+    expect(monitor.exposed.frame.value).toBe(165);
+    expect(await view.navigateToTime(7.999, "instance-1", state.revision)).toBe(
+      true,
+    );
+    expect(monitor.exposed.frame.value).toBe(239);
+    expect(view.button(1).props["aria-pressed"]).toBe(true);
+    view.assertReadOnly();
+  });
+
+  it.each([false, true])(
+    "rejects a stale shot review without changing selection (expert %s)",
+    async (expert) => {
+      const view = await mountTimeline(fixture(2), {}, expert);
+      expect(await view.navigateToTime(5, "instance-1", "older-cut")).toBe(
+        false,
+      );
+      expect(await view.navigateToTime(5, "missing", "revision-before")).toBe(
+        false,
+      );
+      await settle();
+      expect(view.button(0).props["aria-pressed"]).toBe(true);
+      if (expert)
+        expect(view.monitorInstances.at(-1)!.exposed.frame.value).toBe(0);
+      else expect(sourceVideo(view.root).seeks).toEqual([]);
+      view.assertReadOnly();
+    },
+  );
 
   it("keeps nearest-clip navigation for a visual gap without graphics", async () => {
     const state = fixture(2);

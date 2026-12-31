@@ -3206,11 +3206,24 @@ function configurePlayer(initial = false) {
 async function navigateToTime(
   time: number,
   preferredClipId?: string,
+  expectedRevision?: string,
 ): Promise<boolean> {
   const projectId = props.projectId;
   const compositionId = props.compositionId;
+  const matchesReview = () =>
+    expectedRevision === undefined ||
+    (!!preferredClipId &&
+      props.active &&
+      status.value === "saved" &&
+      !hasPending.value &&
+      state.value?.revision === expectedRevision);
+  if (!matchesReview()) return false;
   if (!Number.isFinite(time) || time < 0 || !(await flush())) return false;
-  if (props.projectId !== projectId || props.compositionId !== compositionId)
+  if (
+    props.projectId !== projectId ||
+    props.compositionId !== compositionId ||
+    !matchesReview()
+  )
     return false;
   const composition = state.value?.composition;
   if (!composition) return false;
@@ -3261,10 +3274,32 @@ async function navigateToTime(
   inspector.value = "clip";
   selectedBeatId.value = clip.beatId ?? "";
   selectedClipId.value = clip.id;
+  if (props.expertMode) activeTarget.value = "record";
   requestSourceSeek(sourceTimeAtEdit);
   await nextTick();
-  if (props.projectId !== projectId || props.compositionId !== compositionId)
+  if (
+    props.projectId !== projectId ||
+    props.compositionId !== compositionId ||
+    selectedClipId.value !== clip.id ||
+    !matchesReview()
+  )
     return false;
+  if (props.expertMode) {
+    // Record rounds each clip's start independently. Round the local offset
+    // on the same clock and keep very short shots inside their half-open range.
+    const clock = projectTimebase.value;
+    const { startFrame, endFrame } = resolveClipFrameRange(clip, clock);
+    if (startFrame > lastRecordFrame.value || endFrame <= startFrame)
+      return false;
+    sourceTime.value = sourceTimeAtEdit;
+    return navigateToRecordFrame(
+      Math.min(
+        endFrame - 1,
+        lastRecordFrame.value,
+        startFrame + sequenceFrameAt(localTime, clock, "nearest"),
+      ),
+    );
+  }
   if (photoPresentationActive.value) photoPlayer.value?.seekTo(localTime);
   sourcePlayer.value?.pause();
   if (!sourcePlayer.value) sourceTime.value = sourceTimeAtEdit;

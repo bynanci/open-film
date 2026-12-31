@@ -12,7 +12,10 @@ const props = defineProps<{
   sourceIn: number;
   sourceOut: number;
   title: string;
+  busy: boolean;
+  hasChoices: boolean;
 }>();
+const emit = defineEmits<{ openInEdit: [sourceTime: number] }>();
 const { t } = useI18n();
 const video = ref<HTMLVideoElement>();
 const positions = [
@@ -83,6 +86,16 @@ function choose(position: (typeof positions)[number]) {
   selected.value = position;
   seek();
 }
+function openInEdit() {
+  if (
+    props.busy ||
+    status.value !== "ready" ||
+    !video.value ||
+    video.value.seeking
+  )
+    return;
+  emit("openInEdit", target.value);
+}
 onMounted(waitForFrame);
 function release() {
   clearTimeout(timer);
@@ -145,6 +158,15 @@ onBeforeUnmount(release);
       <p aria-live="polite">
         {{ t("storytelling.frame.note", { time: shotTime(target) }) }}
       </p>
+      <p v-if="hasChoices">{{ t("storytelling.frame.leaving") }}</p>
+      <button
+        type="button"
+        data-testid="storytelling-open-shot"
+        :disabled="busy || status !== 'ready'"
+        @click="openInEdit"
+      >
+        {{ t("storytelling.frame.openInEdit") }}
+      </button>
     </template>
   </div>
 </template>
@@ -197,6 +219,12 @@ button {
   background: var(--of-surface-2);
   color: var(--of-text-primary);
   font: inherit;
+}
+button:not(:disabled) {
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.65;
 }
 button[aria-pressed="true"] {
   color: var(--of-accent-ink);
