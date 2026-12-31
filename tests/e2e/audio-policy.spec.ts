@@ -555,6 +555,126 @@ test("verifies decoded handles only when sound timing is reached, including by k
   ]);
 });
 
+test("rechecks offscreen sound as keyboard focus stays on the section", async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const initial = (await (
+    await request.get(`${api}/compositions/cut/editor`)
+  ).json()) as TimelineEditorState;
+  const reads: [string, string | null][] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (request.method() === "GET" && url.pathname.endsWith("/audio-handles"))
+      reads.push([
+        url.pathname.split("/").at(-2)!,
+        url.searchParams.get("baseRevision"),
+      ]);
+  });
+  await navigate(page, "edit");
+  const sound = page.locator(".editor-sound-timing");
+  const start = page.getByTestId("sound-start-ms");
+  await page.locator("#clip-s").click();
+  await expect(sound).not.toBeInViewport();
+  await expect(start).toBeDisabled();
+  expect(reads).toEqual([]);
+
+  // Hold delivery only after the local service has decoded the real source.
+  // A late success can then reach the component even after its signal aborted.
+  const gate = await page.evaluateHandle(async () => {
+    const path = "/src/api.ts";
+    const { api: client }: typeof import("../../apps/desktop/src/api") =
+      await import(/* @vite-ignore */ path);
+    const read = client.audioHandles;
+    const replies: Array<{
+      release: () => void;
+      signal: AbortSignal | undefined;
+    }> = [];
+    client.audioHandles = async (...args) => {
+      const facts = await read(...args);
+      await new Promise<void>((release) => {
+        replies.push({ release, signal: args[3] });
+      });
+      return facts;
+    };
+    return {
+      replies,
+      restore() {
+        client.audioHandles = read;
+        for (const reply of replies) reply.release();
+      },
+    };
+  });
+  const queued = () => gate.evaluate(({ replies }) => replies.length);
+  try {
+    await sound.evaluate((section) =>
+      (section as HTMLElement).focus({ preventScroll: true }),
+    );
+    await expect.poll(queued).toBe(1);
+    // A DOM click changes clip and asset together without moving focus.
+    const primary = page.locator("#clip-p");
+    await primary.evaluate((button) => (button as HTMLButtonElement).click());
+    await expect(primary).toHaveAttribute("aria-pressed", "true");
+    await expect(sound).toBeFocused();
+    await expect(sound).not.toBeInViewport();
+    await expect.poll(queued).toBe(2);
+
+    const aborted = await gate.evaluate(({ replies }) => {
+      const previous = replies.shift()!;
+      previous.release();
+      return previous.signal?.aborted;
+    });
+    expect(aborted).toBe(true);
+    await expect(sound).toHaveAttribute("aria-busy", "true");
+    await expect(start).toBeDisabled();
+    await gate.evaluate(({ replies }) => replies.shift()!.release());
+    await expect(start).toBeEnabled();
+  } finally {
+    await gate.evaluate((gate) => gate.restore());
+    await gate.dispose();
+  }
+  const selected = [
+    ["s", initial.revision],
+    ["p", initial.revision],
+  ];
+  expect(reads).toEqual(selected);
+
+  const saved = (action: "edit" | "undo") =>
+    page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname === `/api/compositions/cut/${action}`,
+    );
+  const lockSaved = saved("edit");
+  await page
+    .getByRole("button", { name: "Lock clip", exact: true })
+    .evaluate((button) => (button as HTMLButtonElement).click());
+  expect((await lockSaved).ok()).toBe(true);
+  await expect(page.getByTestId("editor-save-state")).toHaveText("Saved");
+  await expect(sound).toBeFocused();
+  await expect(start).toBeDisabled();
+  expect(reads).toEqual(selected);
+
+  const undo = saved("undo");
+  await page.keyboard.press("Control+z");
+  const response = await undo;
+  expect(response.ok()).toBe(true);
+  const restored = (await response.json()) as TimelineEditorState;
+  expect(restored.composition).toEqual(initial.composition);
+  await expect(sound).toBeFocused();
+  await expect(sound).not.toBeInViewport();
+  await expect(start).toBeEnabled();
+  expect(reads).toEqual([...selected, ["p", restored.revision]]);
+
+  // An ordinary pointer click moves focus away and defers the offscreen check.
+  await page.locator("#clip-s").click();
+  await expect(sound).not.toBeFocused();
+  await expect(sound).not.toBeInViewport();
+  await expect(start).toBeDisabled();
+  expect(reads).toEqual([...selected, ["p", restored.revision]]);
+});
+
 test("explicit mapped-envelope reset uses durable editing, Undo/Redo and reopen", async ({
   page,
   request,
