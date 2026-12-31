@@ -311,8 +311,12 @@ test("a quick return from Story honors the edit request even if the review code 
   expect(pageErrors).toEqual([]);
 });
 
-for (const arrival of ["before", "during"]) {
-  test(`a receipt written ${arrival} review loading blocks Edit until acceptance is confirmed`, async ({
+for (const arrival of ["before", "during", "saving"]) {
+  const timing =
+    arrival === "saving"
+      ? "during the title save"
+      : `${arrival} review loading`;
+  test(`a receipt written ${timing} blocks Edit until acceptance is confirmed`, async ({
     page,
     request,
   }) => {
@@ -323,6 +327,13 @@ for (const arrival of ["before", "during"]) {
     page.on("pageerror", (event) => pageErrors.push(event.message));
     await page.goto("/");
     await libraryReady(page);
+    const other = arrival === "saving" ? await page.context().newPage() : null;
+    if (other) {
+      other.on("pageerror", (event) => pageErrors.push(event.message));
+      await other.goto("/");
+      await libraryReady(other);
+      await page.bringToFront();
+    }
     await navigate(page, "edit");
     await expect(page.getByTestId("editor-save-state")).toHaveText("Saved");
     const key = `openfilm:script-review-accept:${project.id}`;
@@ -334,11 +345,16 @@ for (const arrival of ["before", "during"]) {
       receipt: { baseRevision: "pending", requestId: "unconfirmed-receipt" },
     });
     const saveReceipt = () =>
-      page.evaluate(({ key, value }) => localStorage.setItem(key, value), {
-        key,
-        value,
-      });
+      (other ?? page).evaluate(
+        ({ key, value }) => localStorage.setItem(key, value),
+        {
+          key,
+          value,
+        },
+      );
     if (arrival === "before") await saveReceipt();
+    const title = "Saved while the review loads";
+    const expectedReads = other ? 2 : 1;
     const release = await holdScriptReview(page);
     try {
       await navigate(page, "story");
@@ -348,15 +364,28 @@ for (const arrival of ["before", "during"]) {
       const narration = page.getByTestId("beat-script-narration");
       if (arrival === "before") {
         await expect(narration).toBeDisabled();
+      } else if (other) {
+        await page.locator(".beat-fields input").first().fill(title);
+        await page.route("**/api/stories/shared-story-id", async (route) => {
+          // Another window writes a receipt after the first recovery
+          // check. Allow the original request to reach the real service.
+          if (route.request().method() === "PATCH") await saveReceipt();
+          await route.continue();
+        });
       } else {
         await expect(narration).toBeEnabled();
         await saveReceipt();
       }
       await navigate(page, "edit");
+      if (other) {
+        await expect.poll(() => reads.length).toBe(expectedReads);
+        expect((await readEditor(request)).story.beats[0]?.title).toBe(title);
+      }
       await expect(page.locator(".workspace-story")).toBeVisible();
-      expect(reads).toHaveLength(1);
+      expect(reads).toHaveLength(expectedReads);
     } finally {
       release();
+      await other?.close();
     }
     await expect(page.getByTestId("script-review-pending")).toBeAttached();
     await navigate(page, "edit");
@@ -366,7 +395,7 @@ for (const arrival of ["before", "during"]) {
     expect(await page.evaluate((key) => localStorage.getItem(key), key)).toBe(
       value,
     );
-    expect(reads).toHaveLength(1);
+    expect(reads).toHaveLength(expectedReads);
     expect(pageErrors).toEqual([]);
   });
 }

@@ -1263,6 +1263,9 @@ async function changeTab(next: Tab) {
   const refresh = tab.value === "edit" ? tabNavigation.refresh : undefined;
   const current = () =>
     request === tabNavigation.serial &&
+    // Another window can leave a receipt while we save a title or stop a
+    // preview. During lazy loading, storage changes aren't reactive here.
+    !hasPendingScriptReview() &&
     (!refresh ||
       (tab.value === "edit" &&
         editorFlushReady.value &&
