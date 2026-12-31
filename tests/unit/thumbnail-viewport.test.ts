@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { execFileSync } from "node:child_process";
 import { afterEach, expect, it, vi } from "vitest";
 import * as thumbnails from "../../apps/desktop/src/thumbnail-viewport";
 import {
@@ -11,6 +12,16 @@ import {
 const { whenThumbnailNear } = thumbnails;
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("releases the first library, story and timeline targets while observers stay alive", () => {
+  // Isolate the three first registrations from component and test-runner refs.
+  const output = execFileSync(
+    process.execPath,
+    ["tests/fixtures/thumbnail-retention.mjs"],
+    { encoding: "utf8", stdio: "pipe", timeout: 10_000 },
+  );
+  expect(JSON.parse(output)).toEqual({ mounted: 3, remaining: 0 });
+});
 
 it("serves thumbnails in webviews without an intersection observer", () => {
   vi.stubGlobal("IntersectionObserver", undefined);
