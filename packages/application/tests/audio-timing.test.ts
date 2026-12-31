@@ -1,3 +1,5 @@
+import { writeFileSync } from "node:fs";
+import * as fs from "node:fs/promises";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,16 +8,19 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { OpenFilmApplication, TimelineEditor } from "../src/index.js";
 import { automaticTimelineEdit } from "../src/editor-internal.js";
 import { hashFile } from "@openfilm/media";
+vi.mock("node:fs/promises", async (original) => ({
+  ...(await original<typeof import("node:fs/promises")>()),
+}));
 const clean: (() => unknown | Promise<unknown>)[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();
   for (const f of clean.splice(0).reverse()) await f();
 });
-async function fixture() {
+async function fixture(seconds = 2) {
   const root = await mkdtemp(join(tmpdir(), "openfilm-audio-timing-"));
   clean.push(() => rm(root, { recursive: true, force: true }));
   const source = join(root, "tone.wav"),
-    pcm = Buffer.alloc(48000 * 2 * 2),
+    pcm = Buffer.alloc(48000 * seconds * 2),
     header = Buffer.alloc(44);
   header.write("RIFF");
   header.writeUInt32LE(36 + pcm.length, 4);
@@ -82,6 +87,142 @@ const timing = {
   sourceInSample: 0,
   sourceOutSample: 48000,
 };
+describe("decoded sound handle reads", () => {
+  it.each([1, 2])(
+    "keeps the owner until cancellation closes source read %i and handles short reads on retry",
+    async (cancelPass) => {
+      const { app, editor, source } = await fixture(25);
+      const { revision } = editor.get("c");
+      const other = new TimelineEditor(app);
+      const controller = new AbortController();
+      const open = fs.open;
+      const passes: { bytes: number; closed: boolean }[] = [];
+      vi.spyOn(fs, "open").mockImplementation(async (...args) => {
+        const file = await open(...args);
+        // Leave the 16-byte input signature check and unrelated files alone.
+        if (args[0] !== source || typeof args[1] !== "number") return file;
+        const progress = { bytes: 0, closed: false };
+        const pass = passes.push(progress);
+        const close = file.close.bind(file);
+        vi.spyOn(file, "close").mockImplementation(async () => {
+          await close();
+          progress.closed = true;
+        });
+        const read = file.read.bind(file);
+        vi.spyOn(file, "read").mockImplementation(async (buffer) => {
+          if (!Buffer.isBuffer(buffer))
+            throw new Error("Expected a source buffer");
+          const result = await read(
+            buffer,
+            0,
+            Math.min(65531, buffer.length),
+            null,
+          );
+          progress.bytes += result.bytesRead;
+          if (pass === cancelPass && !controller.signal.aborted) {
+            controller.abort();
+            await expect(
+              other.audioHandles("c", "a", revision),
+            ).rejects.toMatchObject({
+              code: "jobs.busy",
+              status: 409,
+            });
+          }
+          return result;
+        });
+        return file;
+      });
+      await expect(
+        editor.audioHandles("c", "a", revision, controller.signal),
+      ).rejects.toMatchObject({ name: "AbortError" });
+      expect(passes).toHaveLength(cancelPass);
+      expect(passes.at(-1)).toEqual({ bytes: 65531, closed: true });
+
+      // The decoded source spans several buffers and differs from the catalog estimate.
+      await expect(other.audioHandles("c", "a", revision)).resolves.toEqual({
+        version: 1,
+        clipId: "a",
+        assetId: "a",
+        revision,
+        sourceHash: await hashFile(source),
+        sampleRate: 48000,
+        lengthSamples: 25 * 48000,
+      });
+      const complete = { bytes: (await fs.stat(source)).size, closed: true };
+      expect(passes.slice(cancelPass)).toEqual([complete, complete]);
+    },
+  );
+
+  it.each([1, 2])(
+    "rejects a different opened file before reading pass %i even if all bytes match",
+    async (replacePass) => {
+      const { editor, source } = await fixture();
+      const { revision } = editor.get("c");
+      const replacement = source + ".copy";
+      await fs.copyFile(source, replacement);
+      const open = fs.open;
+      let pass = 0;
+      let closed = false;
+      const touched = vi.fn();
+      vi.spyOn(fs, "open").mockImplementation(async (...args) => {
+        if (
+          args[0] !== source ||
+          typeof args[1] !== "number" ||
+          ++pass !== replacePass
+        )
+          return open(...args);
+        const file = await open(replacement, args[1]);
+        const close = file.close.bind(file);
+        vi.spyOn(file, "close").mockImplementation(async () => {
+          await close();
+          closed = true;
+        });
+        vi.spyOn(file, "read").mockImplementation(async () => {
+          touched();
+          throw new Error("Wrong source read");
+        });
+        return file;
+      });
+      await expect(editor.audioHandles("c", "a", revision)).rejects.toThrow(
+        /source changed/i,
+      );
+      expect(closed).toBe(true);
+      expect(touched).not.toHaveBeenCalled();
+    },
+  );
+
+  it("rejects a catalog edit made during verification", async () => {
+    const { app, editor } = await fixture();
+    const { revision } = editor.get("c");
+    const pending = editor.audioHandles("c", "a", revision);
+    const asset = app.catalog.getAsset("a")!;
+    asset.metadata["test.transient"] = true;
+    app.catalog.upsertAsset(asset);
+    await expect(pending).rejects.toMatchObject({ status: 409 });
+    expect(editor.get("c").revision).not.toBe(revision);
+  });
+
+  it("still checks the bytes after the final revision read, even for a same-size change", async () => {
+    const { editor, source, file } = await fixture();
+    const { revision } = editor.get("c");
+    const disk = await readFile(file);
+    const replacement = await readFile(source);
+    replacement[replacement.length - 1] = 1;
+    const read = editor.get.bind(editor);
+    let reads = 0;
+    vi.spyOn(editor, "get").mockImplementation((id) => {
+      const result = read(id);
+      if (++reads === 2) writeFileSync(source, replacement);
+      return result;
+    });
+    await expect(editor.audioHandles("c", "a", revision)).rejects.toThrow(
+      /source bytes changed/i,
+    );
+    expect(await readFile(file)).toEqual(disk);
+    expect(editor.get("c").revision).toBe(revision);
+  });
+});
+
 describe("audio timing transactions", () => {
   it("promotes atomically, retries once, undoes/redoes one batch and reopens exact objects", async () => {
     const { app, editor, file } = await fixture(),
