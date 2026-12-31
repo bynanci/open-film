@@ -56,6 +56,8 @@ export default {
       missingStream:
         "検証済みの音声ストリームがありません。ソースを検査または再リンクしてください。",
       checking: "デコード後のソース余白を検証中…",
+      sourceBusy: "別の音声を確認中です。しばらくしてから再試行してください。",
+      retryCheck: "ソース音声を再確認",
       sourceUnavailable:
         "ソース音声の余白を検証できませんでした。検査または再リンクして再試行してください。",
       invalidRange:
