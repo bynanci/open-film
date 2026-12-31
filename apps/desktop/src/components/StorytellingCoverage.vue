@@ -40,8 +40,14 @@ const props = defineProps<{
   busy: boolean;
   autoReview?: boolean;
 }>();
+export type StorytellingShotTarget = {
+  clipId: string;
+  time: number;
+  revision: string;
+};
 const emit = defineEmits<{
   openBeat: [beatId: string];
+  openShot: [target: StorytellingShotTarget];
   editNarration: [beatId: string];
 }>();
 const { t } = useI18n();
@@ -71,6 +77,8 @@ const shotList = ref<HTMLOListElement>();
 type Inspection = { kind: "frames"; beatId: string; clipId: string };
 const frame = shallowRef<{
   beatId: string;
+  clipId: string;
+  timelineStart: number;
   assetId: string;
   sourceIn: number;
   sourceOut: number;
@@ -103,6 +111,8 @@ function inspectFrame(next: ReturnType<typeof inspect>, target: Inspection) {
     if (!clip) continue;
     frame.value = {
       beatId: target.beatId,
+      clipId: shot.clipId,
+      timelineStart: shot.timelineStart,
       assetId: clip.assetId,
       sourceIn: shot.sourceIn,
       sourceOut: shot.sourceOut,
@@ -110,6 +120,27 @@ function inspectFrame(next: ReturnType<typeof inspect>, target: Inspection) {
     return true;
   }
   return false;
+}
+function openShot(sourceTime: number) {
+  const shot = frame.value;
+  const saved = review.value?.snapshot;
+  if (
+    !shot ||
+    !saved ||
+    props.busy ||
+    operation ||
+    !Number.isFinite(sourceTime) ||
+    sourceTime < shot.sourceIn ||
+    sourceTime >= shot.sourceOut
+  )
+    return;
+  // Coverage admits only normal-speed shots. Carry the exact occurrence
+  // through the editor's own saved-cut check, even for a reused source.
+  emit("openShot", {
+    clipId: shot.clipId,
+    time: shot.timelineStart + (sourceTime - shot.sourceIn),
+    revision: saved.revision,
+  });
 }
 watch(
   () => props.busy,
@@ -463,6 +494,9 @@ async function run(
             :source-in="frame.sourceIn"
             :source-out="frame.sourceOut"
             :title="row.title"
+            :busy="busy || loading"
+            :has-choices="review.choices.size > 0"
+            @open-in-edit="openShot"
           />
         </li>
       </ol>

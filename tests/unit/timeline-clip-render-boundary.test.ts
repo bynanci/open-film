@@ -60,6 +60,12 @@ interface HostNode {
   parent: HostNode | null;
   style: Record<string, unknown>;
   currentTime: number;
+  readyState: number;
+  seeks?: number[];
+  volume?: number;
+  playbackRate?: number;
+  poster?: string;
+  onloadedmetadata?: ((event: { currentTarget: HostNode }) => void) | null;
   paused: boolean;
   clientWidth: number;
   clientHeight: number;
@@ -91,7 +97,11 @@ interface EditorProxy {
   cancelMicroPreview: () => void;
   activeMicroPreview: core.SceneMicroPreviewProposal | null;
   hasPending: boolean;
-  navigateToTime: (time: number) => Promise<boolean>;
+  navigateToTime: (
+    time: number,
+    clipId?: string,
+    revision?: string,
+  ) => Promise<boolean>;
   navigateToRecordFrame: (frame: number) => Promise<boolean>;
 }
 interface HostApp {
@@ -113,6 +123,7 @@ const compiler = desktopRequire("@vue/compiler-sfc") as {
 };
 
 function node(tag: string, text = ""): HostNode {
+  let time = 0;
   return {
     tag,
     tagName: tag.toUpperCase(),
@@ -121,7 +132,15 @@ function node(tag: string, text = ""): HostNode {
     children: [],
     parent: null,
     style: {},
-    currentTime: 0,
+    readyState: 0,
+    seeks: tag === "video" || tag === "audio" ? [] : undefined,
+    get currentTime() {
+      return time;
+    },
+    set currentTime(value: number) {
+      this.seeks?.push(value);
+      time = value;
+    },
     paused: true,
     clientWidth: 800,
     clientHeight: 450,
@@ -138,7 +157,8 @@ function node(tag: string, text = ""): HostNode {
     },
     load() {
       this.paused = true;
-      this.currentTime = 0;
+      this.readyState = 0;
+      time = 0;
     },
     removeAttribute(name) {
       delete this.props[name];
@@ -323,6 +343,7 @@ async function mountTimeline(
     },
   );
   vi.stubGlobal("Document", class {});
+  vi.stubGlobal("HTMLImageElement", class {});
   vi.stubGlobal("ShadowRoot", class {});
   vi.stubGlobal(
     "requestAnimationFrame",
@@ -433,6 +454,7 @@ async function mountTimeline(
   };
   const benchmarkInvoke = vi.fn();
   const benchmarkFrame = vi.fn();
+  const photoSeek = vi.fn();
   const dependencies: Record<string, unknown> = {
     vue,
     "../thumbnail-viewport": { observeTimelineThumbnail, whenThumbnailNear },
@@ -541,7 +563,16 @@ async function mountTimeline(
     },
     "./PhotoPresentationPreview.vue": {
       __esModule: true,
-      default: { render: () => null },
+      default: {
+        setup(_props: unknown, context: { expose: (value: object) => void }) {
+          context.expose({ seekTo: photoSeek, pause: vi.fn() });
+          return () => null;
+        },
+      },
+    },
+    "./NativeCaptionPreview.vue": {
+      __esModule: true,
+      default: { render: () => vue.h("native-caption") },
     },
     "./PhotoPresentationInspector.vue": {
       __esModule: true,
@@ -736,6 +767,7 @@ async function mountTimeline(
     click,
     reload,
     monitorInstances,
+    photoSeek,
     sourceInstances,
     sourceRequest,
     sourceData,
@@ -786,7 +818,8 @@ async function mountTimeline(
     },
     navigateToRecordFrame: (frame: number) =>
       editor.navigateToRecordFrame?.(frame),
-    navigateToTime: (time: number) => editor.navigateToTime(time),
+    navigateToTime: (time: number, clipId?: string, revision?: string) =>
+      editor.navigateToTime(time, clipId, revision),
     assertReadOnly,
   };
 }
@@ -1843,6 +1876,237 @@ describe("Timeline clip render boundary", () => {
       expect(view.button(1).props["aria-pressed"]).toBe(false);
       expect(text(view.root)).not.toContain("cutDesk.issues.decode-failed");
       expect(view.api.edit).not.toHaveBeenCalled();
+    },
+  );
+
+  function sourceVideo(root: HostNode) {
+    return flatten(root).find((item) => item.tag === "video")!;
+  }
+  async function loadMetadata(player: HostNode) {
+    player.readyState = 3;
+    player.onloadedmetadata!({ currentTarget: player });
+    await settle();
+  }
+
+  it("defers source positioning until metadata and keeps a nonzero jump across media replacement", async () => {
+    const state = fixture(2);
+    const clip = state.composition.tracks[0]!.clips[1]!;
+    clip.sourceIn = 3;
+    clip.sourceOut = 11;
+    clip.transform = { speed: 2, volume: 0.8 };
+    clip.audioAutomation = { version: 1, role: "dialogue", fadeIn: 2 };
+    const view = await mountTimeline(state);
+    const first = sourceVideo(view.root);
+    await loadMetadata(first);
+    expect(await view.navigateToTime(5.5)).toBe(true);
+    await settle();
+    const second = sourceVideo(view.root);
+    expect(second).not.toBe(first);
+    expect(first.onloadedmetadata).toBeNull();
+    expect(second.seeks).toEqual([]);
+    await loadMetadata(second);
+    expect(second.seeks).toEqual([6]);
+    expect(second.currentTime).toBe(6);
+    expect(second.playbackRate).toBe(2);
+    expect(second.volume).toBeCloseTo(0.6);
+    view.assertReadOnly();
+  });
+
+  it("does not seek again when a decoded video already shows the requested frame", async () => {
+    const view = await mountTimeline(fixture(1));
+    const player = sourceVideo(view.root);
+    await loadMetadata(player);
+    expect(player.seeks).toEqual([]);
+    await view.navigateToTime(1);
+    await view.navigateToTime(1);
+    expect(player.seeks).toEqual([1]);
+    view.assertReadOnly();
+  });
+
+  it("replaces the poster once and ignores a retired metadata callback", async () => {
+    const view = await mountTimeline(fixture(2));
+    const first = sourceVideo(view.root);
+    const stale = first.onloadedmetadata!;
+    await view.click(1);
+    const next = sourceVideo(view.root);
+    next.poster = "thumbnail";
+    await loadMetadata(next);
+    expect(next.seeks).toEqual([0]);
+    await view.navigateToTime(5);
+    stale({ currentTarget: first });
+    await settle();
+    expect(next.seeks).toEqual([0, 1]);
+    view.assertReadOnly();
+  });
+
+  it("coalesces a scrub and frame steps before the metadata event is delivered", async () => {
+    const state = fixture(1);
+    state.composition.tracks[0]!.clips[0]!.look = {
+      version: 1,
+      preset: "soft-film",
+      strength: 1,
+    };
+    const view = await mountTimeline(state);
+    const player = sourceVideo(view.root);
+    await view.navigateToTime(1.25);
+    player.readyState = 1;
+    const controls = flatten(view.root);
+    const seek = controls.find((item) => hasClass(item, "editor-source-seek"))!;
+    const step = controls.find((item) =>
+      String(item.props["aria-label"]).includes("editor.monitor.nextFrame"),
+    )!;
+    (seek.props.onInput as (event: object) => void)({ target: { value: "2" } });
+    (step.props.onClick as () => void)();
+    (step.props.onClick as () => void)();
+    await settle();
+    expect(player.seeks).toEqual([]);
+    await loadMetadata(player);
+    expect(player.seeks).toEqual([62 / 30]);
+    view.assertReadOnly();
+  });
+
+  it("uses the latest jump on shared media and forgets it when the source is replaced", async () => {
+    const state = fixture(2);
+    state.composition.tracks[0]!.clips[1]!.assetId = "asset-0";
+    const view = await mountTimeline(state);
+    const first = sourceVideo(view.root);
+    await view.navigateToTime(5.5);
+    await view.navigateToTime(6);
+    await settle();
+    expect(sourceVideo(view.root)).toBe(first);
+    await loadMetadata(first);
+    expect(first.seeks).toEqual([2]);
+    await view.navigateToTime(1.25);
+    await settle();
+    expect(first.seeks).toEqual([2, 1.25]);
+    view.props.sourceVersion++;
+    await settle();
+    const second = sourceVideo(view.root);
+    await view.navigateToTime(2.5);
+    view.props.sourceVersion++;
+    await settle();
+    const third = sourceVideo(view.root);
+    expect(third).not.toBe(second);
+    await loadMetadata(third);
+    expect(third.currentTime).toBe(0);
+    view.assertReadOnly();
+  });
+
+  function captionFixture() {
+    const state = fixture(2);
+    state.composition.captionTracks = [
+      {
+        version: 1,
+        id: "captions",
+        name: "Captions",
+        style: { version: 1, role: "subtitle" },
+        cues: [
+          {
+            version: 1,
+            id: "cue",
+            startMs: 5500,
+            endMs: 6000,
+            text: "Our second clip",
+            source: { kind: "manual" },
+            manualRevision: 0,
+          },
+        ],
+      },
+    ];
+    return state;
+  }
+
+  it.each([false, true])(
+    "locates a caption on a plain still image (already selected %s)",
+    async (alreadySelected) => {
+      const state = captionFixture();
+      state.assets[1]!.mediaType = "image";
+      const view = await mountTimeline(state);
+      if (alreadySelected) await view.click(1);
+      const cue = flatten(view.root).find(
+        (item) => item.props["data-testid"] === "caption-cue",
+      )!;
+      (cue.props.onDblclick as () => void)();
+      await settle();
+      expect(view.button(1).props["aria-pressed"]).toBe(true);
+      expect(
+        flatten(view.root).find((item) => item.tag === "native-caption")?.props
+          .frame,
+      ).toBe(165);
+      view.assertReadOnly();
+    },
+  );
+
+  it("positions the photo presentation when locating its caption or navigating to a shot", async () => {
+    const state = captionFixture();
+    state.assets[1]!.mediaType = "image";
+    state.composition.tracks[0]!.clips[1]!.layout = {
+      version: 1,
+      preset: "contain",
+    };
+    const view = await mountTimeline(state);
+    const cue = flatten(view.root).find(
+      (item) => item.props["data-testid"] === "caption-cue",
+    )!;
+    (cue.props.onDblclick as () => void)();
+    await settle();
+    expect(view.photoSeek.mock.calls).toEqual([[1.5]]);
+    expect(await view.navigateToTime(6.5)).toBe(true);
+    expect(view.photoSeek.mock.calls).toEqual([[1.5], [2.5]]);
+    view.assertReadOnly();
+  });
+
+  it("locates a caption on the new source without seeking the outgoing one", async () => {
+    const view = await mountTimeline(captionFixture());
+    const first = sourceVideo(view.root);
+    await loadMetadata(first);
+    const before = [...first.seeks!];
+    const cue = flatten(view.root).find(
+      (item) => item.props["data-testid"] === "caption-cue",
+    )!;
+    (cue.props.onDblclick as () => void)();
+    expect(first.seeks).toEqual(before);
+    await settle();
+    const second = sourceVideo(view.root);
+    expect(second).not.toBe(first);
+    await loadMetadata(second);
+    expect(second.seeks).toEqual([1.5]);
+    view.assertReadOnly();
+  });
+
+  it("locates the reviewed occurrence on Record, clamping the end to its last frame", async () => {
+    const state = fixture(3);
+    state.composition.tracks[0]!.clips[1]!.assetId = "asset-0";
+    const view = await mountTimeline(state, {}, true);
+    const monitor = view.monitorInstances.at(-1)!;
+    expect(await view.navigateToTime(5.5, "instance-1", state.revision)).toBe(
+      true,
+    );
+    expect(monitor.exposed.frame.value).toBe(165);
+    expect(await view.navigateToTime(7.999, "instance-1", state.revision)).toBe(
+      true,
+    );
+    expect(monitor.exposed.frame.value).toBe(239);
+    expect(view.button(1).props["aria-pressed"]).toBe(true);
+    view.assertReadOnly();
+  });
+
+  it.each([false, true])(
+    "rejects a stale shot review without changing selection (expert %s)",
+    async (expert) => {
+      const view = await mountTimeline(fixture(2), {}, expert);
+      expect(await view.navigateToTime(5, "instance-1", "older-cut")).toBe(
+        false,
+      );
+      expect(await view.navigateToTime(5, "missing", "revision-before")).toBe(
+        false,
+      );
+      await settle();
+      expect(view.button(0).props["aria-pressed"]).toBe(true);
+      if (expert)
+        expect(view.monitorInstances.at(-1)!.exposed.frame.value).toBe(0);
+      else expect(sourceVideo(view.root).seeks).toEqual([]);
+      view.assertReadOnly();
     },
   );
 

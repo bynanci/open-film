@@ -888,6 +888,7 @@ async function openTimelineTarget(target: {
   beatId?: string;
   clipId?: string;
   time?: number;
+  revision?: string;
 }) {
   const serial = ++timelineNavigation;
   const generation = projectGeneration.value;
@@ -931,11 +932,21 @@ async function openTimelineTarget(target: {
       );
       if (clip) break;
     }
-    if (!clip) return;
+    if (!clip) {
+      if (target.revision)
+        error.value = { uiKey: "storytelling.frame.changed" };
+      return;
+    }
   }
   const time = target.time ?? clip?.timelineStart;
-  if (time !== undefined)
-    await timelineEditor.value?.navigateToTime(time, clip?.id);
+  if (time === undefined) return;
+  const located = await timelineEditor.value?.navigateToTime(
+    time,
+    clip?.id,
+    target.revision,
+  );
+  if (target.revision && !located && current())
+    error.value = { uiKey: "storytelling.frame.changed" };
 }
 async function handleNavigateTimeline(beatId: string) {
   if (activeComposition.value) await openTimelineTarget({ beatId });
@@ -5409,6 +5420,7 @@ onUnmounted(() => {
                 "
                 auto-review
                 @open-beat="openCoverageBeat"
+                @open-shot="openTimelineTarget"
                 @edit-narration="openCoverageBeat($event, true)"
               />
             </details>
@@ -5975,6 +5987,7 @@ onUnmounted(() => {
               :quality="outputQuality"
               :caption-track-id="outputCaptionTrackId"
               @open-beat="openCoverageBeat"
+              @open-shot="openTimelineTarget"
               @edit-narration="openCoverageBeat($event, true)"
               @look="changeOutputLook"
               @quality="changeOutputQuality"

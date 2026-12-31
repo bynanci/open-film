@@ -584,6 +584,40 @@ test("late stale title response gates release when an assertion fails", async ({
   await expect.poll(() => staleResponseSettled).toBe(true);
 });
 
+for (const presentation of [false, true]) {
+  test(`locating a caption on a selected ${presentation ? "photo presentation" : "still image"} displays its raster without editing`, async ({
+    page,
+    request,
+  }) => {
+    const { projectId } = await createFilm(
+      request,
+      undefined,
+      false,
+      presentation,
+    );
+    await openEditor(page);
+    const before = await state(request);
+    const image = page.getByTestId("native-caption-preview");
+    await expect(image).toHaveCount(0);
+    const [raster] = await Promise.all([
+      page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return (
+          url.pathname ===
+            `/api/compositions/${compositionId}/caption/captions/cue-a.png` &&
+          url.searchParams.get("projectId") === projectId &&
+          url.searchParams.get("revision") === before.revision
+        );
+      }),
+      page.getByTestId("caption-cue").first().dblclick(),
+    ]);
+    expect(raster.status()).toBe(200);
+    await expect(image).toHaveAttribute("data-cue-id", "cue-a");
+    await expect(image).toHaveJSProperty("naturalWidth", 640);
+    expect(await state(request)).toEqual(before);
+  });
+}
+
 test("Record caption boundaries and selection match the existing MP4 selector", async ({
   page,
   request,
