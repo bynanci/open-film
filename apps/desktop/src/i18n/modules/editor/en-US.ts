@@ -52,6 +52,8 @@ export default {
       locked: "Unlock this clip and its source before changing sound timing.",
       missingStream: "No verified audio stream. Inspect or relink this source.",
       checking: "Checking decoded source handles…",
+      sourceBusy: "Another audio check is still running. Try again shortly.",
+      retryCheck: "Check source audio again",
       sourceUnavailable:
         "Source audio handles could not be verified. Inspect or relink the source and retry.",
       invalidRange:

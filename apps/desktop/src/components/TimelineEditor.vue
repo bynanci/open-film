@@ -7044,7 +7044,7 @@ onBeforeUnmount(() => {
               <PrimaryColorInspector
                 :composition="state.composition"
                 :clip="selectedClip"
-                :assets="state.assets"
+                :asset-map="assetMap"
                 :project-id="projectId"
                 :revision="state.revision"
                 :clip-eligible="lookEligible"

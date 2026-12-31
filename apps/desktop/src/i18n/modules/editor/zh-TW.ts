@@ -45,6 +45,8 @@ export default {
       locked: "請先解除片段與來源鎖定，再調整聲音時序。",
       missingStream: "沒有已驗證的音軌。請檢查或重新連結來源。",
       checking: "正在驗證解碼後的來源聲音餘量…",
+      sourceBusy: "另一項聲音檢查還沒結束，請稍後再試。",
+      retryCheck: "重新檢查來源聲音",
       sourceUnavailable: "無法驗證來源聲音餘量。請檢查或重新連結來源後重試。",
       invalidRange:
         "請輸入 −60000 至 60000 的整數毫秒，且須在來源與影片範圍內。既有淡化及閃避區段也必須容納。",

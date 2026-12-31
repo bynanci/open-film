@@ -18,6 +18,7 @@ import {
 } from "@openfilm/core";
 import { hashFile, inspectMedia, runProcess } from "@openfilm/media";
 import { FFmpegRenderer } from "@openfilm/render";
+import { initialLocale, navigate } from "./ui-helpers.js";
 import { decodePolicyAudio, toneSource } from "../fixtures/audio-policy.js";
 
 const api = "http://127.0.0.1:4310/api";
@@ -158,6 +159,7 @@ test.beforeEach(async ({ request, page }) => {
       await request.post(`${api}/project/open`, { data: { path: directory } })
     ).ok(),
   ).toBe(true);
+  await initialLocale(page);
   await page.goto("/");
 });
 test.afterEach(async ({ page, request }) => {
@@ -506,6 +508,51 @@ test("production Record owns sound across pause, seek, interrupted preparation, 
     ),
     contentType: "application/json",
   });
+});
+
+test("verifies decoded handles only when sound timing is reached, including by keyboard", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const reads: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith("/audio-handles")) reads.push(path);
+  });
+  await navigate(page, "edit");
+  const sound = page.locator(".editor-sound-timing");
+  const start = page.getByTestId("sound-start-ms");
+  for (const id of ["s", "p", "s"]) {
+    const target = page.locator(`#clip-${id}`);
+    await target.click();
+    await expect(target).toHaveAttribute("aria-pressed", "true");
+    await expect(sound).not.toBeInViewport();
+    await expect(start).toBeDisabled();
+  }
+  expect(reads).toEqual([]);
+  // A keyboard user can reach the section before the observer sees it.
+  await expect(sound).toHaveAttribute("tabindex", "0");
+  await sound.evaluate((element) =>
+    (element as HTMLElement).focus({ preventScroll: true }),
+  );
+  await expect(start).toBeEnabled();
+  await expect(sound).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(start).toBeFocused();
+  await expect(start).toBeInViewport();
+  await start.fill("-1");
+  await expect(page.getByTestId("sound-apply")).toBeEnabled();
+  expect(reads).toEqual(["/api/compositions/cut/clips/s/audio-handles"]);
+
+  // With the panel still visible, one new clip and asset need just one read.
+  await page.locator("#clip-p").click();
+  await expect(start).toHaveValue("0");
+  await expect(start).toBeEnabled();
+  await expect(page.getByTestId("sound-apply")).toBeDisabled();
+  expect(reads).toEqual([
+    "/api/compositions/cut/clips/s/audio-handles",
+    "/api/compositions/cut/clips/p/audio-handles",
+  ]);
 });
 
 test("explicit mapped-envelope reset uses durable editing, Undo/Redo and reopen", async ({

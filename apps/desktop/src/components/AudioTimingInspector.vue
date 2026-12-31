@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import {
   audioTimingFromHandles,
@@ -12,7 +12,7 @@ import {
 } from "@openfilm/core";
 import type { AudioHandleFacts } from "@openfilm/application";
 import type { TimelineCommand } from "@openfilm/solver";
-import { api } from "../api";
+import { api, ApiError } from "../api";
 import { formatNumber } from "../i18n";
 const props = defineProps<{
   projectId: string;
@@ -33,20 +33,30 @@ const { t } = useI18n(),
   error = ref(false),
   facts = ref<AudioHandleFacts>(),
   checking = ref(false),
-  unavailable = ref(false);
-let generation = 0,
-  disposed = false,
+  checkError = ref<"sourceBusy" | "sourceUnavailable">();
+const generation = ref(0);
+let disposed = false,
   controller: AbortController | undefined;
 const locked = computed(
   () => !!props.clip.locked || !!props.asset.state.locked,
 );
 const mapped = computed(() => props.clip.audioAutomation?.version === 2);
+const hasSound = computed(() => hasAudioStream(props.asset));
+const canCheck = computed(
+  () =>
+    props.active &&
+    !locked.value &&
+    !mapped.value &&
+    props.clip.assetId === props.asset.id &&
+    hasSound.value,
+);
 const owner = computed(() =>
   JSON.stringify([
     props.projectId,
     props.compositionId,
     props.revision,
     props.clip.id,
+    props.clip.assetId,
     props.clip.audioTiming,
     props.clip.audioAutomation,
     props.asset.id,
@@ -54,60 +64,140 @@ const owner = computed(() =>
     props.asset.contentHash,
     locked.value,
     props.active,
+    canCheck.value,
     props.sourceVersion ?? 0,
   ]),
 );
+// Verifying handles hashes and decodes the full source. An offscreen
+// inspector still reports the saved range without starting that work.
+const section = ref<HTMLElement>();
+const canObserve = typeof IntersectionObserver === "function";
+let visible = !canObserve;
+let observer: IntersectionObserver | undefined;
+onMounted(() => {
+  if (!canObserve || !section.value) return;
+  observer = new IntersectionObserver((entries) => {
+    visible = entries.at(-1)?.isIntersecting ?? false;
+    if (visible) void checkHandles();
+  });
+  observer.observe(section.value);
+});
 watch(
   owner,
   () => {
-    const stamp = ++generation;
+    generation.value++;
     controller?.abort();
-    controller = new AbortController();
+    controller = undefined;
     facts.value = undefined;
     pending.value = false;
     error.value = false;
-    unavailable.value = false;
+    checkError.value = undefined;
     checking.value = false;
     startMs.value = 0;
     endMs.value = 0;
-    if (
-      disposed ||
-      !props.active ||
-      locked.value ||
-      mapped.value ||
-      !hasAudioStream(props.asset)
-    )
-      return;
-    checking.value = true;
-    const signal = controller.signal;
-    void api
-      .audioHandles(props.compositionId, props.clip.id, props.revision, signal)
-      .then((value) => {
-        if (disposed || signal.aborted || stamp !== generation) return;
-        if (
-          value.version !== 1 ||
-          value.clipId !== props.clip.id ||
-          value.assetId !== props.asset.id ||
-          value.revision !== props.revision ||
-          value.sampleRate !== 48000 ||
-          !Number.isSafeInteger(value.lengthSamples) ||
-          value.lengthSamples <= 0 ||
-          (props.asset.contentHash &&
-            value.sourceHash !== props.asset.contentHash)
-        )
-          throw new Error("Stale sound handle facts.");
-        facts.value = value;
-      })
-      .catch(() => {
-        if (!disposed && !signal.aborted && stamp === generation)
-          unavailable.value = true;
-      })
-      .finally(() => {
-        if (stamp === generation) checking.value = false;
-      });
   },
-  { immediate: true, flush: "sync" },
+  // Invalidate immediately, even if a lock or source changes back this tick.
+  { flush: "sync" },
 );
+// Vue sets clip, asset and revision props separately. Check the final pair once.
+watch(
+  generation,
+  () => {
+    if (visible) void checkHandles();
+  },
+  { immediate: true },
+);
+function isBusyCheck(cause: unknown) {
+  return (
+    cause instanceof ApiError &&
+    cause.status === 409 &&
+    cause.code === "jobs.busy"
+  );
+}
+function waitForCancelledDecode(signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, 350);
+    signal.addEventListener("abort", finish, { once: true });
+    if (signal.aborted) finish();
+  });
+}
+async function checkHandles(retryBusy = true) {
+  if (
+    disposed ||
+    !canCheck.value ||
+    checking.value ||
+    facts.value ||
+    checkError.value
+  )
+    return;
+  const stamp = generation.value;
+  controller = new AbortController();
+  checking.value = true;
+  const signal = controller.signal;
+  const current = () =>
+    !disposed && !signal.aborted && stamp === generation.value;
+  const needed = () =>
+    current() &&
+    canCheck.value &&
+    (visible || section.value === globalThis.document?.activeElement);
+  const read = () =>
+    api.audioHandles(
+      props.compositionId,
+      props.clip.id,
+      props.revision,
+      signal,
+    );
+  try {
+    const value = await read().catch(async (cause: unknown) => {
+      // A cancelled decode can still own the server slot. Allow one retry
+      // for the current visible or keyboard-focused inspector only.
+      if (!retryBusy || !isBusyCheck(cause) || !needed()) throw cause;
+      await waitForCancelledDecode(signal);
+      if (!needed()) throw cause;
+      return read();
+    });
+    if (!current()) return;
+    if (
+      value.version !== 1 ||
+      value.clipId !== props.clip.id ||
+      value.assetId !== props.asset.id ||
+      value.revision !== props.revision ||
+      value.sampleRate !== 48000 ||
+      !Number.isSafeInteger(value.lengthSamples) ||
+      value.lengthSamples <= 0 ||
+      (props.asset.contentHash && value.sourceHash !== props.asset.contentHash)
+    )
+      throw new Error("Stale sound handle facts.");
+    facts.value = value;
+  } catch (cause) {
+    if (!current()) return;
+    checkError.value = isBusyCheck(cause) ? "sourceBusy" : "sourceUnavailable";
+  } finally {
+    if (stamp === generation.value) {
+      controller = undefined;
+      checking.value = false;
+    }
+  }
+}
+function retryCheck() {
+  if (
+    disposed ||
+    props.busy ||
+    pending.value ||
+    !canCheck.value ||
+    checkError.value !== "sourceBusy"
+  )
+    return;
+  // Keep keyboard focus in the section when the Retry button disappears.
+  section.value?.focus({ preventScroll: true });
+  checkError.value = undefined;
+  void checkHandles(false);
+}
 const verifiedAsset = computed(() =>
   facts.value
     ? {
@@ -166,21 +256,15 @@ const remainder = computed(() => ({
   start: (sound.value?.startSample ?? 0) % 48,
   end: (sound.value?.endSample ?? 0) % 48,
 }));
-const hint = computed(() =>
-  locked.value
-    ? "locked"
-    : mapped.value
-      ? "mappedAutomation"
-      : !hasAudioStream(props.asset)
-        ? "missingStream"
-        : checking.value
-          ? "checking"
-          : unavailable.value
-            ? "sourceUnavailable"
-            : !candidate.value
-              ? "invalidRange"
-              : "clockHint",
-);
+const hint = computed(() => {
+  if (locked.value) return "locked";
+  if (mapped.value) return "mappedAutomation";
+  if (!hasSound.value) return "missingStream";
+  if (checking.value) return "checking";
+  if (checkError.value) return checkError.value;
+  if (!facts.value) return undefined;
+  return candidate.value ? "clockHint" : "invalidRange";
+});
 const disabled = computed(
   () =>
     props.busy ||
@@ -240,35 +324,41 @@ async function resetAutomation() {
   });
 }
 async function commitChange(command: TimelineCommand) {
-  const stamp = generation;
+  const stamp = generation.value;
   pending.value = true;
   error.value = false;
   try {
     const accepted = await props.commit(command);
-    if (!disposed && stamp === generation) {
+    if (!disposed && stamp === generation.value) {
       if (accepted) {
         startMs.value = 0;
         endMs.value = 0;
       } else error.value = true;
     }
   } catch {
-    if (!disposed && stamp === generation) error.value = true;
+    if (!disposed && stamp === generation.value) error.value = true;
   } finally {
-    if (stamp === generation) pending.value = false;
+    if (stamp === generation.value) pending.value = false;
   }
 }
 onBeforeUnmount(() => {
   disposed = true;
-  generation++;
+  observer?.disconnect();
+  generation.value++;
   controller?.abort();
 });
 defineExpose({ hasPending: pending });
 </script>
 <template>
+  <!-- Disabled inputs cannot receive Tab. Keep the section reachable until
+       verification finishes, including before the first visibility callback. -->
   <section
+    ref="section"
     class="editor-sound-timing"
+    :tabindex="canCheck && !facts && !checkError ? 0 : -1"
     :aria-label="t('editor.soundTiming.title')"
     :aria-busy="pending || checking"
+    @focus="checkHandles()"
   >
     <h4>{{ t("editor.soundTiming.title") }}</h4>
     <p data-testid="sound-state">
@@ -350,9 +440,19 @@ defineExpose({ hasPending: pending });
         {{ t("editor.soundTiming.reset") }}
       </button>
     </fieldset>
-    <p class="editor-note" data-testid="sound-hint">
+    <p v-if="hint" class="editor-note" data-testid="sound-hint">
       {{ t(`editor.soundTiming.${hint}`) }}
     </p>
+    <button
+      v-if="checkError === 'sourceBusy'"
+      type="button"
+      class="editor-button"
+      data-testid="sound-retry-check"
+      :disabled="busy || pending || !canCheck"
+      @click="retryCheck"
+    >
+      {{ t("editor.soundTiming.retryCheck") }}
+    </button>
     <template v-if="mapped">
       <p class="editor-note">{{ t("editor.sound.mappedAutomation") }}</p>
       <button
