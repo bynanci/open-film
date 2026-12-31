@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createRequire } from "node:module";
@@ -136,6 +136,7 @@ describe("Phase M9A: Story Graph & Perspectives UI Integration", () => {
   });
 
   describe("StoryboardView Component", () => {
+    const owner = { projectId: "storyboard-project", sourceVersion: 7 };
     const dependencies = {
       "vue-i18n": {
         useI18n: () => ({
@@ -154,7 +155,7 @@ describe("Phase M9A: Story Graph & Perspectives UI Integration", () => {
         formatNumber: (n: number) => String(n),
       },
       "../api": {
-        sourceUrl: (id: string) => `/api/source/${id}`,
+        sourceUrl: vi.fn((id: string) => `/api/source/${id}`),
         thumbnailUrl: (id: string) => `/api/thumb/${id}`,
       },
       "./Icon.vue": {
@@ -169,6 +170,7 @@ describe("Phase M9A: Story Graph & Perspectives UI Integration", () => {
         dependencies,
       );
       const props = vue.reactive({
+        ...owner,
         story: dummyStory,
         composition: dummyComposition,
         assets: dummyAssets,
@@ -211,6 +213,7 @@ describe("Phase M9A: Story Graph & Perspectives UI Integration", () => {
       );
       const selectedBeats: string[] = [];
       const props = vue.reactive({
+        ...owner,
         story: dummyStory,
         composition: dummyComposition,
         assets: dummyAssets,
@@ -253,6 +256,7 @@ describe("Phase M9A: Story Graph & Perspectives UI Integration", () => {
         dependencies,
       );
       const props = vue.reactive({
+        ...owner,
         story: dummyStory,
         composition: dummyComposition,
         assets: dummyAssets,
@@ -281,6 +285,7 @@ describe("Phase M9A: Story Graph & Perspectives UI Integration", () => {
         dependencies,
       );
       const props = vue.reactive({
+        ...owner,
         story: dummyStory,
         composition: dummyComposition,
         assets: dummyAssets,
@@ -307,6 +312,11 @@ describe("Phase M9A: Story Graph & Perspectives UI Integration", () => {
         );
         expect(fullSizeImage).toBeDefined();
         expect(fullSizeImage!.props.crossorigin).toBe("anonymous");
+        expect(dependencies["../api"].sourceUrl).toHaveBeenCalledWith(
+          "asset-2",
+          owner.sourceVersion,
+          owner.projectId,
+        );
       } finally {
         mounted.unmount();
       }
