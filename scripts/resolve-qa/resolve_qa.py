@@ -303,6 +303,15 @@ def optional(obj, method, *args):
         return None
 
 
+def action_result(value):
+    """Preserve an API reply without letting a native object break the evidence file."""
+    try:
+        json.dumps(value, allow_nan=False, ensure_ascii=False).encode("utf-8")
+    except (TypeError, ValueError, OverflowError, RecursionError):
+        return {"invalidResponseType": type(value).__name__}
+    return value
+
+
 def require_owned(manager, name):
     current = manager.GetCurrentProject()
     if current is None or current.GetName() != name:
@@ -400,9 +409,9 @@ def run(root, prepared, fixture, explicit_api=None):
             raise RuntimeError("Resolve could not create a separate QA project. No existing project was opened.")
         require_owned(manager, name)
         fps = "29.97" if abs(expected["frameRate"] - 30000 / 1001) < 0.0001 else str(expected["frameRate"])
-        evidence["setFrameRate"] = project.SetSetting("timelineFrameRate", fps)
-        if not evidence["setFrameRate"]:
-            raise RuntimeError("Resolve rejected the project frame rate; set up the fixture manually instead.")
+        evidence["setFrameRate"] = action_result(project.SetSetting("timelineFrameRate", fps))
+        if evidence["setFrameRate"] is not True:
+            raise RuntimeError("Resolve did not confirm the project frame rate. No timeline was imported.")
         evidence["importMethod"] = "MediaPool.ImportTimelineFromFile"
         timeline = project.GetMediaPool().ImportTimelineFromFile(str(path), {"timelineName": name, "importSourceClips": True, "sourceClipsPath": str(pathlib.Path(root) / "media files")})
         if timeline is None:
@@ -416,21 +425,21 @@ def run(root, prepared, fixture, explicit_api=None):
         evidence["checksBeforeSave"] = compare_observation(expected, evidence["beforeSave"])
         write_json(evidence_path, evidence)
         require_owned(manager, name)
-        evidence["saved"] = manager.SaveProject()
+        evidence["saved"] = action_result(manager.SaveProject())
         write_json(evidence_path, evidence)
-        if not evidence["saved"]:
-            raise RuntimeError("Saving the new QA project failed. It was left open; nothing was closed.")
+        if evidence["saved"] is not True:
+            raise RuntimeError("Saving the new QA project was not confirmed. The runner did not export or close it.")
         require_owned(manager, name)
         project_path = output / (name + ".drp")
-        evidence["nativeProjectExported"] = manager.ExportProject(name, str(project_path), False)
+        evidence["nativeProjectExported"] = action_result(manager.ExportProject(name, str(project_path), False))
         exported = evidence["nativeProjectExported"] is True and project_path.is_file()
         if exported:
             evidence["nativeProject"] = {"path": str(project_path), "sha256": digest(project_path)}
         evidence["nativeProjectArtifact"] = comparison("nativeProjectArtifact", True, exported and project_path.stat().st_size > 0)
         require_owned(manager, name)
-        evidence["closedAfterSave"] = manager.CloseProject(project)
-        if not evidence["closedAfterSave"]:
-            raise RuntimeError("The saved QA project could not be closed; reopen verification has not run.")
+        evidence["closedAfterSave"] = action_result(manager.CloseProject(project))
+        if evidence["closedAfterSave"] is not True:
+            raise RuntimeError("Resolve did not confirm the saved QA project was closed. Reopen verification has not run.")
         if manager.GetCurrentProject() is not None:
             raise RuntimeError("Another project became active. Stopped without replacing it.")
         reopened = manager.LoadProject(name)
