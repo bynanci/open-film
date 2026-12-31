@@ -16,7 +16,7 @@ import PrimaryColorReviewPanel from "./PrimaryColorReviewPanel.vue";
 const props = defineProps<{
   composition: Composition;
   clip: Clip;
-  assets: readonly MediaAsset[];
+  assetMap: ReadonlyMap<string, MediaAsset>;
   projectId: string;
   revision: string;
   clipEligible: boolean;
@@ -87,25 +87,27 @@ function send(correction: PrimaryColorCorrection | null) {
 function commit() {
   if (valid.value) send(validatePrimaryColorCorrection(draft.value));
 }
-const references = computed(() =>
-  props.composition.tracks.flatMap((track) =>
-    ["video", "overlay"].includes(track.type)
-      ? track.clips
-          .filter(
-            (clip) =>
-              clip.id !== props.clip.id && clip.layout?.preset !== "diptych",
-          )
-          .flatMap((clip) => {
-            const asset = props.assets.find((a) => a.id === clip.assetId);
-            return asset &&
-              ["image", "video"].includes(asset.mediaType) &&
-              !asset.state.rejected
-              ? [{ id: clip.id, name: asset.name }]
-              : [];
-          })
-      : [],
-  ),
-);
+const references = computed(() => {
+  const choices: { id: string; name: string }[] = [];
+  for (const track of props.composition.tracks) {
+    if (track.type !== "video" && track.type !== "overlay") continue;
+    for (const clip of track.clips) {
+      if (clip.id === props.clip.id || clip.layout?.preset === "diptych")
+        continue;
+      const asset = props.assetMap.get(clip.assetId);
+      if (
+        !asset ||
+        (asset.mediaType !== "image" && asset.mediaType !== "video") ||
+        asset.state.rejected
+      )
+        continue;
+      choices.push({ id: clip.id, name: asset.name });
+      // While closed, the button only needs to know if a reference exists.
+      if (!showReview.value) return choices;
+    }
+  }
+  return choices;
+});
 </script>
 <template>
   <section

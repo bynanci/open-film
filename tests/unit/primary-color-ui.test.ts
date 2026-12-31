@@ -47,7 +47,7 @@ it("keeps numeric edits local until explicit Apply and rejects invalid gain", as
       tracks: [{ id: "v", type: "video", clips: [clip] }],
     },
     clip,
-    assets: [],
+    assetMap: new Map(),
     projectId: "p",
     revision: "r",
     clipEligible: true,
@@ -92,6 +92,107 @@ it("keeps numeric edits local until explicit Apply and rejects invalid gain", as
     mounted.unmount();
   }
 });
+
+function inspectorWithReview() {
+  const panel = loadComponent(
+    "apps/desktop/src/components/PrimaryColorReviewPanel.vue",
+    {
+      "@openfilm/core": core,
+      "vue-i18n": i18n,
+      "../api": {
+        api: { discardPrimaryColorReview: async () => ({ ok: true }) },
+        primaryColorReviewMediaUrl: () => "",
+      },
+    },
+  );
+  return loadComponent(
+    "apps/desktop/src/components/PrimaryColorInspector.vue",
+    {
+      "@openfilm/core": core,
+      "vue-i18n": i18n,
+      "./PrimaryColorReviewPanel.vue": panel,
+    },
+  );
+}
+
+it("checks only the first eligible color reference until review opens", async () => {
+  const clips: core.Clip[] = Array.from({ length: 500 }, (_, i) => ({
+    id: `clip-${i}`,
+    assetId: `source-${i}`,
+    timelineStart: i,
+    timelineDuration: 1,
+  }));
+  clips[4]!.layout = {
+    version: 1,
+    preset: "diptych",
+    secondary: { assetId: "source-5" },
+  };
+  const assetMap = new Map(
+    clips.map(({ assetId }) => [
+      assetId,
+      { id: assetId, name: assetId, mediaType: "image", state: {} },
+    ]),
+  );
+  const lookup = vi.spyOn(assetMap, "get");
+  const props = vue.shallowReactive({
+    composition: {
+      id: "f",
+      storyId: "s",
+      duration: 500,
+      tracks: [
+        {
+          id: "sound",
+          type: "audio",
+          clips: [{ ...clips[2], id: "narration" }],
+        },
+        { id: "v", type: "video", clips: clips.slice(0, 499) },
+        { id: "o", type: "overlay", clips: [clips[499]] },
+      ],
+    },
+    clip: clips[0],
+    assetMap,
+    projectId: "p",
+    revision: "r",
+    clipEligible: true,
+  });
+  const component = inspectorWithReview();
+  const { root, unmount } = mountComponent(component, props);
+  const review = () =>
+    flatten(root).find(
+      (n) => n.tag === "button" && n.props["aria-expanded"] !== undefined,
+    )!;
+  try {
+    expect(lookup.mock.calls).toEqual([["source-1"]]);
+    lookup.mockClear();
+    props.clip = clips[1];
+    await vue.nextTick();
+    expect(lookup.mock.calls).toEqual([["source-0"]]);
+    (review().props.onClick as () => void)();
+    await vue.nextTick();
+    const choices = flatten(root)
+      .filter((n) => n.tag === "option" && n.text.startsWith("source-"))
+      .map((n) => [n.props.value, n.text]);
+    expect(choices).toEqual(
+      clips
+        .filter((clip) => clip !== clips[1] && clip !== clips[4])
+        .map((clip) => [clip.id, clip.assetId]),
+    );
+    props.clip = clips[0];
+    props.assetMap = new Map([
+      ["source-0", assetMap.get("source-0")!],
+      ["source-2", { ...assetMap.get("source-2")!, state: { rejected: true } }],
+      ["source-3", { ...assetMap.get("source-3")!, mediaType: "audio" }],
+      ["source-4", assetMap.get("source-4")!],
+    ]);
+    await vue.nextTick();
+    expect(review().props["aria-expanded"]).toBe(false);
+    expect(review().props.disabled).toBe(true);
+  } finally {
+    lookup.mockRestore();
+    unmount();
+  }
+});
+
 it("aborts and discards late measured evidence after revision changes", async () => {
   let finish!: (v: unknown) => void, signal!: AbortSignal;
   const component = loadComponent(
@@ -146,25 +247,7 @@ it("aborts and discards late measured evidence after revision changes", async ()
 });
 
 it("retains the review panel when optimistic Apply replaces the same clip and Composition", async () => {
-  const panel = loadComponent(
-    "apps/desktop/src/components/PrimaryColorReviewPanel.vue",
-    {
-      "@openfilm/core": core,
-      "vue-i18n": i18n,
-      "../api": {
-        api: { discardPrimaryColorReview: async () => ({ ok: true }) },
-        primaryColorReviewMediaUrl: () => "",
-      },
-    },
-  );
-  const component = loadComponent(
-    "apps/desktop/src/components/PrimaryColorInspector.vue",
-    {
-      "@openfilm/core": core,
-      "vue-i18n": i18n,
-      "./PrimaryColorReviewPanel.vue": panel,
-    },
-  );
+  const component = inspectorWithReview();
   const clip = { id: "c", assetId: "a", timelineStart: 0, timelineDuration: 1 };
   const props = vue.reactive({
     composition: {
@@ -188,10 +271,10 @@ it("retains the review panel when optimistic Apply replaces the same clip and Co
       ],
     },
     clip,
-    assets: [
-      { id: "a", name: "A", mediaType: "image", state: {} },
-      { id: "b", name: "B", mediaType: "image", state: {} },
-    ],
+    assetMap: new Map([
+      ["a", { id: "a", name: "A", mediaType: "image", state: {} }],
+      ["b", { id: "b", name: "B", mediaType: "image", state: {} }],
+    ]),
     projectId: "p",
     revision: "r",
     clipEligible: true,
