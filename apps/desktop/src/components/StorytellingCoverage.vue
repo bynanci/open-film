@@ -3,6 +3,7 @@
 import {
   computed,
   defineAsyncComponent,
+  nextTick,
   onBeforeUnmount,
   onMounted,
   ref,
@@ -74,6 +75,30 @@ const coverageUnits = computed(() => {
   );
 });
 const shotList = ref<HTMLOListElement>();
+type ReadingPicture = {
+  beatId: string;
+  text: string;
+  trigger: HTMLButtonElement;
+};
+const readingPicture = shallowRef<ReadingPicture>();
+async function compareLine(target: ReadingPicture) {
+  const current = review.value;
+  if (!current || props.busy || operation) return;
+  const index = current.coverage.rows.findIndex(
+    (row) => row.beatId === target.beatId,
+  );
+  if (index < 0) return;
+  readingPicture.value = target;
+  await nextTick();
+  if (readingPicture.value === target) focusRow(index);
+}
+async function backToReading() {
+  const target = readingPicture.value;
+  if (!target || props.busy || operation) return;
+  readingPicture.value = undefined;
+  await nextTick();
+  if (target.trigger.isConnected) target.trigger.focus();
+}
 type Inspection = { kind: "frames"; beatId: string; clipId: string };
 const frame = shallowRef<{
   beatId: string;
@@ -145,7 +170,10 @@ function openShot(sourceTime: number) {
 watch(
   () => props.busy,
   (busy) => {
-    if (busy) frame.value = undefined;
+    if (busy) {
+      frame.value = undefined;
+      readingPicture.value = undefined;
+    }
   },
   { flush: "sync" },
 );
@@ -160,8 +188,10 @@ function nextGap() {
   if (!rows || !shotList.value) return;
   const gap = rows.findIndex((row, i) => i > lastGap && row.reason);
   lastGap = gap < 0 ? rows.findIndex((row) => row.reason) : gap;
-  if (lastGap < 0) return;
-  const item = shotList.value.children.item(lastGap);
+  if (lastGap >= 0) focusRow(lastGap);
+}
+function focusRow(index: number) {
+  const item = shotList.value?.children.item(index);
   if (item instanceof HTMLElement) {
     item.focus({ preventScroll: true });
     item.scrollIntoView({ block: "nearest" });
@@ -188,6 +218,7 @@ function checklist({ rows, document }: ReturnType<typeof inspect>["coverage"]) {
 }
 
 function invalidate() {
+  readingPicture.value = undefined;
   frame.value = undefined;
   operation?.abort();
   operation = undefined;
@@ -288,6 +319,7 @@ async function run(
   loading.value = true;
   error.value = undefined;
   if (!recheck) {
+    readingPicture.value = undefined;
     frame.value = undefined;
     review.value = undefined;
     lastGap = -1;
@@ -387,6 +419,17 @@ async function run(
           })
         }}
       </strong>
+      <p
+        v-if="review.coverage.durationGap"
+        data-testid="storytelling-duration-gap"
+      >
+        {{
+          t(
+            `storytelling.duration.${review.coverage.durationGap.kind}`,
+            review.coverage.durationGap,
+          )
+        }}
+      </p>
       <div v-if="review.coverage.unresolved" class="actions">
         <button
           type="button"
@@ -414,7 +457,7 @@ async function run(
         <li
           v-for="row in review.coverage.rows"
           :key="row.beatId"
-          :tabindex="row.reason ? -1 : undefined"
+          tabindex="-1"
           :data-testid="row.reason ? 'storytelling-unresolved' : undefined"
         >
           <div class="beat">
@@ -432,6 +475,20 @@ async function run(
             </button>
           </div>
           <p v-if="row.intent" class="intent" dir="auto">{{ row.intent }}</p>
+          <div v-if="readingPicture?.beatId === row.beatId" class="comparison">
+            <p data-testid="storytelling-line" class="words" dir="auto">
+              {{ readingPicture.text }}
+            </p>
+            <button
+              type="button"
+              class="go"
+              data-testid="storytelling-back-to-reading"
+              :disabled="busy || loading"
+              @click="backToReading"
+            >
+              {{ t("storytelling.voice.back") }}
+            </button>
+          </div>
           <p v-if="row.reason">{{ t(`storytelling.gap.${row.reason}`) }}</p>
           <select
             v-if="row.reason === 'choose' || review.choices.has(row.beatId)"
@@ -460,6 +517,21 @@ async function run(
           <p v-else-if="row.selectedClipId && row.choices[0]" class="range">
             {{ choiceLabel(row.choices[0], 0) }}
           </p>
+          <button
+            v-if="row.replayOf !== undefined"
+            type="button"
+            class="go replay"
+            data-testid="storytelling-replay"
+            :disabled="busy || loading"
+            @click="focusRow(row.replayOf)"
+          >
+            {{
+              t("storytelling.replay", {
+                index: row.replayOf + 1,
+                title: review.coverage.rows[row.replayOf]!.title,
+              })
+            }}
+          </button>
           <button
             v-if="row.selectedClipId"
             type="button"
@@ -534,6 +606,8 @@ async function run(
       :composition="review.snapshot.composition"
       :busy="busy || loading"
       @download="run(true, $event)"
+      @compare-line="compareLine"
+      @leave-picture="readingPicture = undefined"
       @edit-narration="emit('editNarration', $event)"
     />
   </section>
@@ -574,8 +648,19 @@ ol {
   justify-content: space-between;
 }
 .beat strong,
+.words,
 .intent {
   white-space: pre-wrap;
+}
+.comparison {
+  border-inline-start: 3px solid var(--of-accent);
+  padding-inline-start: var(--of-space-3);
+  margin-block: var(--of-space-2);
+}
+.replay {
+  display: block;
+  max-width: 100%;
+  text-align: start;
 }
 button,
 select {

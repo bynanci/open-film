@@ -25,6 +25,8 @@ export interface StorytellingReviewRow {
     sourceOut: number;
   }[];
   selectedClipId?: string;
+  /** Zero-based position in this review. Replays can be intentional. */
+  replayOf?: number;
 }
 
 type Seconds = { numerator: string; denominator: string };
@@ -107,6 +109,41 @@ function rational({ n, d }: Fraction): Seconds | undefined {
   d /= a;
   if (n > MAX_U64 || d > MAX_U64) return;
   return { numerator: String(n), denominator: String(d) };
+}
+
+// Keep saved decimal times exact. A rounded display must not turn an
+// overrun into an apparent match, especially on short social cuts.
+function displaySeconds(value: Fraction): string | undefined {
+  const reduced = rational(value);
+  if (!reduced) return;
+  if ((value.n * 1000n) % value.d)
+    return `${reduced.numerator}/${reduced.denominator}`;
+  const ms = (value.n * 1000n) / value.d;
+  const fraction = String(ms % 1000n)
+    .padStart(3, "0")
+    .replace(/0+$/u, "");
+  return String(ms / 1000n) + (fraction ? "." + fraction : "");
+}
+
+function compareDuration(cut: Fraction | undefined, targetSeconds?: number) {
+  const target =
+    targetSeconds === undefined ? undefined : seconds(targetSeconds);
+  if (!cut?.n || !target?.n) return;
+  const delta = cut.n * target.d - target.n * cut.d;
+  if (delta === 0n) return;
+  const duration = displaySeconds(cut);
+  const goal = displaySeconds(target);
+  const difference = displaySeconds({
+    n: delta < 0n ? -delta : delta,
+    d: cut.d * target.d,
+  });
+  if (!duration || !goal || !difference) return;
+  return {
+    kind: delta < 0n ? "under" : "over",
+    cut: duration,
+    target: goal,
+    difference,
+  } as const;
 }
 
 function sourceWindow(clip: Clip, asset: VideoSource, total: Fraction) {
@@ -267,6 +304,7 @@ export function reviewStorytellingCoverage(
     mappings: [],
   };
   const aliases = new Map<string, AssetRef>();
+  const firstUse = new Map<string, number>();
   const total = seconds(composition.duration);
   const encoder = new TextEncoder();
   const tooLarge = () =>
@@ -372,6 +410,12 @@ export function reviewStorytellingCoverage(
         duration: range.duration,
       });
     }
+    // Match only a chosen shot in this document, using its local alias,
+    // revision and both reduced endpoints. Keep the first narrative use.
+    const key = JSON.stringify([asset_ref, range.start, range.end]);
+    const earlier = firstUse.get(key);
+    if (earlier === undefined) firstUse.set(key, index);
+    else row.replayOf = earlier;
     document.mappings.push({
       unit_ref,
       status: "mapped",
@@ -382,5 +426,11 @@ export function reviewStorytellingCoverage(
   }
   if (encoder.encode(JSON.stringify(document)).length > MAX_BYTES)
     throw tooLarge();
-  return { document, mapped, unresolved: story.beats.length - mapped, rows };
+  return {
+    document,
+    mapped,
+    unresolved: story.beats.length - mapped,
+    rows,
+    durationGap: compareDuration(total, story.targetDuration),
+  };
 }
