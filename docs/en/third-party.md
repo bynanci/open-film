@@ -37,7 +37,7 @@ and is covered by this repository's license.
 
 ## Atomic directory publication
 
-Koffi is pinned to `3.5.1` in the root/application dependencies and lockfile.
+Koffi is pinned to `3.6.0` in the root/application dependencies and lockfile.
 Its lifecycle script is explicitly disabled; the integrity-pinned optional
 package for the target platform supplies the native addon. Unsupported platforms,
 missing symbols/addons and filesystems without the required no-replace operation
@@ -45,8 +45,8 @@ fail closed. OpenFilm exposes only fixed operating-system rename functions;
 projects cannot choose FFI libraries, symbols, declarations or JavaScript.
 
 The reviewed npm tarball is
-`https://registry.npmjs.org/koffi/-/koffi-3.5.1.tgz`, with integrity
-`sha512-pCmXjnf0KQWd0b6mUwQiN0Rgf5DBqKiCDHa/zxNDFuQIOTg42GZPSXNohER/kvwZNFKxLXmFZz4Frv74VsYOkg==`.
+`https://registry.npmjs.org/koffi/-/koffi-3.6.0.tgz`, with integrity
+`sha512-/XMdQTtOu0mpgdad0eqonOwQu5kQQHWvI3xJVdZWdFyMyMnW/GbkFNwJvnG+ClIOBeUUTv6kclONv5HmiJbEwg==`.
 Its MIT notice credits Niels Martignène (2026). The bundled `node-addon-api`
 notice credits the Node.js API collaborators (2017), and `node-api-headers`
 credits Node.js (2021); both also use MIT. Runtime staging retains all three

@@ -8,4 +8,5 @@ allowBuilds:
   koffi: false
 verifyDepsBeforeRun: false
 overrides:
-  minimatch: 11.0.28
+  "@isaacs/nonrecursive-glob-match": 1.1.14
+  minimatch: 11.0.31
