@@ -17,6 +17,10 @@ const props = defineProps<{
   busy: boolean;
 }>();
 const emit = defineEmits<{
+  compareLine: [
+    target: { beatId: string; text: string; trigger: HTMLButtonElement },
+  ];
+  leavePicture: [];
   editNarration: [beatId: string];
   download: [file: NarrationDownload];
 }>();
@@ -82,6 +86,7 @@ function revisit() {
 let version = 0;
 
 function stop() {
+  emit("leavePicture");
   started.value = undefined;
   currentTime.value = undefined;
 }
@@ -136,6 +141,7 @@ function move(step: number) {
 function timeRead() {
   if (!line.value || props.busy) return;
   if (started.value === undefined) {
+    emit("leavePicture");
     currentTime.value = undefined;
     started.value = performance.now();
   } else {
@@ -144,6 +150,22 @@ function timeRead() {
     else currentTime.value = duration;
     started.value = undefined;
   }
+}
+function compareLine(event: Event) {
+  const current = line.value;
+  if (
+    !current ||
+    props.busy ||
+    started.value !== undefined ||
+    !props.coverageUnits.has(current.beatId) ||
+    !(event.currentTarget instanceof HTMLButtonElement)
+  )
+    return;
+  emit("compareLine", {
+    beatId: current.beatId,
+    text: current.text,
+    trigger: event.currentTarget,
+  });
 }
 function editLine() {
   if (!line.value || props.busy || started.value !== undefined) return;
@@ -297,14 +319,25 @@ function save(kind: NarrationDownload["kind"]) {
           </button>
         </div>
       </div>
-      <button
-        type="button"
-        data-testid="reading-edit"
-        :disabled="busy || started !== undefined"
-        @click="editLine"
-      >
-        {{ t("storytelling.voice.edit") }}
-      </button>
+      <div class="controls">
+        <button
+          v-if="coverageUnits.has(line.beatId)"
+          type="button"
+          data-testid="reading-picture"
+          :disabled="busy || started !== undefined"
+          @click="compareLine"
+        >
+          {{ t("storytelling.voice.picture") }}
+        </button>
+        <button
+          type="button"
+          data-testid="reading-edit"
+          :disabled="busy || started !== undefined"
+          @click="editLine"
+        >
+          {{ t("storytelling.voice.edit") }}
+        </button>
+      </div>
       <p class="meta">{{ t("storytelling.voice.privacy") }}</p>
       <div class="controls">
         <button

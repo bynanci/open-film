@@ -16,6 +16,12 @@ If “The train arrives” has two angles, select one and choose **Check shot**.
 
 OpenFilm loads one local preview at a time, paused and muted. The view omits timeline effects. Changing the selection or closing the panel releases the preview. If a frame is unavailable, check the media link and preview, then hide the shot and reopen it. This check leaves the cut unchanged and adds no images to the download.
 
+### Check the running time and repeated shots
+
+For a 15-second story, a saved cut of 13 seconds leaves 2 seconds to spare. The panel compares the full cut with the story target. Choosing a different representative shot leaves that duration unchanged.
+
+If the last beat uses the same asset, revision and exact source in and out points as the opening beat, follow its link to the first use in story order. You can keep an intentional replay. It adds nothing to the pickup list. Both the timing difference and replay links stay in the panel.
+
 ### Take a shot list on location
 
 Choose **Next unresolved beat** to move through missing shots, selections and clips that need adjustment. The list wraps to the first unresolved beat. Choosing a representative shot removes that beat from the checklist.
@@ -42,6 +48,8 @@ Write narration in the beat editor and save the cut. In the coverage panel choos
 
 **Picture and script numbers can differ.** If the second shot is a silent station clock, the next spoken line can be `unit-2` in the script and `unit-3` on the picture list. Rehearsal shows both identifiers when they differ. Use the picture number for pickups and the script number for its matching cue sheet. This comparison stays on screen.
 
+After stopping the timer, choose **Compare this line with its shot** to see the words with the corresponding beat, even when the shot is missing. **Back to the read-through** returns to the same line and keeps the measured time. Changing lines, starting another read or closing rehearsal clears the comparison.
+
 For several lines, select **Keep times for each line until I close rehearsal**. Only the last completed read for each line counts. Choose **Next line over time** to revisit a line that ran long. Lines without a picture estimate never count as overruns. Clearing the checkbox, closing rehearsal or changing the saved cut clears all read times.
 
 For example, a three-second read against a two-second shot runs one second over. Shorten the line or adjust the edit yourself. Rehearsal estimates picture windows from contiguous clips on the primary video track only. If that track is hidden, the window stays unknown even if another track provides a representative shot. A missing, disjoint or overlapping window stays unknown. You can still time the line.
@@ -65,7 +73,7 @@ From the OpenFilm repository root, substitute your project path. The CLI uses th
 pnpm --silent cli storytelling coverage --project film.openfilm > storytelling-coverage.json
 ```
 
-For a report, build the optional [Storytelling CLI at the pinned revision](https://github.com/bynanci/storytelling/tree/2966e57d09d8c4704e63fe0d13c444166bae9f4f) (MIT). Run this in that checkout with Rust 1.89.0 installed.
+For a report, build the optional [Storytelling CLI at the pinned revision](https://github.com/bynanci/storytelling/tree/a88f5ad90095132bcbc2a97512a7ca4282227ad2) (MIT). Run this in that checkout with Rust 1.89.0 installed.
 
 ```sh
 cargo +1.89.0 build --release --locked -p storytelling-cli
@@ -85,7 +93,7 @@ pnpm --silent cli storytelling coverage --project film.openfilm \
   --storytelling-sha256 "$STORYTELLING_SHA256"
 ```
 
-To brief another editor, build the [read-only handoff example](https://github.com/bynanci/storytelling/tree/2966e57d09d8c4704e63fe0d13c444166bae9f4f/examples/consumer-sdk-v1) from the same Storytelling checkout. Put the coverage file and extracted script together. Run the following command to see missing shots and spoken units. The two sections are checked independently and use separate numbering. A silent beat, for instance, can still have a picture.
+To brief another editor, build the [read-only handoff example](https://github.com/bynanci/storytelling/tree/a88f5ad90095132bcbc2a97512a7ca4282227ad2/examples/consumer-sdk-v1) from the same Storytelling checkout. Put the coverage file and extracted script together. Run the following command to see missing shots and spoken units. The two sections are checked independently and use separate numbering. A silent beat, for instance, can still have a picture.
 
 Build the example at the root of the Storytelling repository, add `examples/consumer-sdk-v1/target/release` to `PATH`, then switch to the folder with the two JSON files.
 
@@ -98,5 +106,7 @@ storytelling-handoff --coverage storytelling-coverage.json --narrative storytell
 ```
 
 ## Read the report
+
+Put `--share` before `--coverage` to omit handwritten notes. Check asset IDs and revision names before forwarding the report. If a beat lacks footage, check the shot selection in the saved cut before scheduling a pickup.
 
 **Read `ready_for_planning` and `diagnostics` even on exit 0.** A valid document can return `false` with `video_coverage.unresolved_required`. Review the corresponding beats and export again after edits. A `true` result covers the declared mappings only. Storytelling never opens the footage to check its contents, edits the timeline or renders a film.

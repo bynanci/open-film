@@ -49,6 +49,133 @@ function fixture() {
 }
 
 describe("Storytelling N-10 video coverage", () => {
+  it("links each selected replay to its first use without adding a gap or changing the handoff document", () => {
+    const { story, clip, composition, asset } = fixture();
+    story.beats.push(
+      { id: "short", title: "Cutaway" },
+      { id: "third", title: "Return" },
+    );
+    const clips = composition.tracks[0]!.clips;
+    const first = story.beats[0]!.id;
+    const second = story.beats[1]!.id;
+    clips.push(
+      {
+        ...clip,
+        beatId: second,
+        id: "replay",
+        timelineStart: 0,
+        sourceOut: 0.3,
+      },
+      { ...clip, beatId: "third", id: "return", timelineStart: 1.5 },
+    );
+    const review = reviewStorytellingCoverage(story, composition, [asset]);
+    expect(review.rows.map((row) => row.replayOf)).toEqual([
+      undefined,
+      0,
+      undefined,
+      0,
+    ]);
+    expect(review.rows.map((row) => row.beatId)).toEqual([
+      first,
+      second,
+      "short",
+      "third",
+    ]);
+    expect(
+      review.rows.filter((row) => row.reason).map((row) => row.reason),
+    ).toEqual(["missing"]);
+    expect(review).toMatchObject({ mapped: 3, unresolved: 1 });
+    expect(review.document.mappings.map((m) => m.status)).toEqual([
+      "mapped",
+      "mapped",
+      "unresolved",
+      "mapped",
+    ]);
+    expect(JSON.stringify(review.document)).not.toMatch(/replayOf|private/u);
+  });
+
+  it("ignores partial overlaps, equal rounded times and a different asset, then follows an explicit choice", () => {
+    const { story, clip, composition, asset } = fixture();
+    const clips = composition.tracks[0]!.clips;
+    const beatId = story.beats[1]!.id;
+    const other = { ...asset, id: "other" };
+    clips.push(
+      { ...clip, beatId, id: "same", timelineStart: 0 },
+      { ...clip, beatId, id: "overlap", timelineStart: 0.25, sourceIn: 0.2 },
+      {
+        ...clip,
+        beatId,
+        id: "shorter",
+        timelineStart: 0.5,
+        timelineDuration: 0.19999,
+      },
+      {
+        ...clip,
+        beatId,
+        id: "different",
+        timelineStart: 0.75,
+        assetId: other.id,
+      },
+    );
+    const review = (choice?: string) =>
+      reviewStorytellingCoverage(
+        story,
+        composition,
+        [asset, other],
+        choice ? new Map([[beatId, choice]]) : undefined,
+      );
+    expect(review().rows[1]?.reason).toBe("choose");
+    expect(review("same").rows[1]?.replayOf).toBe(0);
+    for (const option of [undefined, "overlap", "shorter", "different"]) {
+      expect(review(option).rows[1]?.replayOf).toBeUndefined();
+    }
+    expect(review().unresolved).toBe(1);
+  });
+
+  it.each([
+    [13, 14.5, "under", "1.5"],
+    [15.001, 15, "over", "0.001"],
+    [1.75, 1.5, "over", "0.25"],
+    [2.3, 2.1, "over", "0.2"],
+    [2, 2.0001, "under", "1/10000"],
+  ] as const)(
+    "compares saved seconds %s with target %s without rounding away a difference",
+    (cut, target, kind, difference) => {
+      const { story, composition, asset } = fixture();
+      composition.duration = cut;
+      story.targetDuration = target;
+      const result = reviewStorytellingCoverage(story, composition, [asset]);
+      expect(result.durationGap).toMatchObject({
+        kind,
+        difference,
+        cut: String(cut),
+        target: target === 2.0001 ? "20001/10000" : String(target),
+      });
+      expect(result.unresolved).toBe(1);
+      const delivered = buildStorytellingCoverage(story, composition, [asset]);
+      expect(delivered).toEqual({
+        document: result.document,
+        mapped: 1,
+        unresolved: 1,
+      });
+      delete story.targetDuration;
+      expect(buildStorytellingCoverage(story, composition, [asset])).toEqual(
+        delivered,
+      );
+    },
+  );
+
+  it("leaves matching, missing and unsupported duration targets alone", () => {
+    const { story, composition, asset } = fixture();
+    const review = () =>
+      reviewStorytellingCoverage(story, composition, [asset]).durationGap;
+    expect(review()).toBeUndefined();
+    for (const target of [0, -1, 2, Number.NaN, Infinity, Number.MIN_VALUE]) {
+      story.targetDuration = target;
+      expect(review()).toBeUndefined();
+    }
+  });
+
   it.each([
     "Contact MAILTO:private@example.org",
     "Attachment DaTa:,private",

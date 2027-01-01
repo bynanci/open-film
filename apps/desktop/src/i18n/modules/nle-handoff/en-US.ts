@@ -19,7 +19,14 @@ export default {
         "Frame unavailable. Check the media link and preview, then close and reopen this view.",
       note: "Source time {time}. This framing check omits timeline effects.",
     },
+    duration: {
+      under: "The cut is {cut} s, {difference} s under the {target} s target.",
+      over: "The cut is {cut} s, {difference} s over the {target} s target.",
+    },
+    replay: "Same shot as beat {index}, “{title}”. Go to first use",
     voice: {
+      picture: "Compare this line with its shot",
+      back: "Back to the read-through",
       edit: "Edit this line in the outline",
       show: "Rehearse narration and get a cue sheet",
       hide: "Close rehearsal",

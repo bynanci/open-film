@@ -20,6 +20,12 @@ OpenFilm 一次只載入一個鏡頭的本機預覽，停在指定時間，保�
 
 進入「剪輯」會清除本次檢查的代表鏡頭選擇。若要保留對應結果，請先下載涵蓋範圍 JSON。
 
+### 確認片長與重播鏡頭
+
+假設目標是 15 秒，已儲存的剪輯只有 13 秒，面板會顯示還差 2 秒。這裡比較整條剪輯與故事的目標片長，換代表鏡頭不會改變數字。
+
+如果片頭與片尾使用同一份素材、同一版本，而且來源起訖時間完全相同，片尾會出現連結，按一下就能回到故事中首次使用的段落。刻意重播可以保留。這個提示不影響待補拍清單，片長差距和重播提示都只顯示在面板上。
+
 ### 帶著清單回去補拍
 
 按「下一個待處理段落」依序查看缺少的畫面、尚未選定的代表鏡頭與需要調整的片段。到最後一項後會回到第一項。選好代表鏡頭後，這一段就會從待辦清單移除。
@@ -46,6 +52,8 @@ OpenFilm 一次只載入一個鏡頭的本機預覽，停在指定時間，保�
 
 **畫面和旁白的編號可能不同。** 例如第 2 段是無旁白的月台時鐘，第 3 段才有人說話。試讀第 2 句時會看到「旁白稿 `unit-2` 對應畫面清單 `unit-3`」。用畫面編號找補拍清單，用旁白稿編號核對同次下載的提示單。這項對照只在目前畫面顯示。
 
+停止計時後，按「對照這段旁白與畫面」直接跳到該段落。畫面清單會在該列顯示旁白原文，即使還缺鏡頭也能核對。按「回到試讀」即可返回同一句並保留用時。切換旁白、重新計時或收起試讀都會隱藏對照文字。
+
 有多段旁白時，勾選「保留各段用時，直到關閉試讀」即可分段排練。每段只保留最近一次完成的用時。按「下一段超時旁白」可跳到需要縮短的段落，時間待確認的段落不計入超時。取消勾選、關閉試讀或換一版剪輯時，所有用時都會清除。
 
 例如，鏡頭長 2 秒，旁白讀了 3 秒，會顯示超出 1 秒。你可以自行縮短旁白或調整剪輯。試讀只採用主要影片軌上的連續片段。即使其他軌有代表鏡頭，主要影片軌隱藏時仍會顯示時間待確認。沒有對應畫面、片段不連續或互相重疊時，時間會標示為待確認，仍可試讀。
@@ -69,7 +77,7 @@ storytelling render-cue-sheet storytelling-script.json storytelling-cues.json
 pnpm --silent cli storytelling coverage --project film.openfilm > storytelling-coverage.json
 ```
 
-若需要報告，可另行建置 [Storytelling CLI 指定版本](https://github.com/bynanci/storytelling/tree/2966e57d09d8c4704e63fe0d13c444166bae9f4f)（MIT 授權）。安裝 Rust 1.89.0 後，在該版本的 Storytelling 儲存庫根目錄執行以下指令。
+若需要報告，可另行建置 [Storytelling CLI 指定版本](https://github.com/bynanci/storytelling/tree/a88f5ad90095132bcbc2a97512a7ca4282227ad2)（MIT 授權）。安裝 Rust 1.89.0 後，在該版本的 Storytelling 儲存庫根目錄執行以下指令。
 
 ```sh
 cargo +1.89.0 build --release --locked -p storytelling-cli
@@ -89,7 +97,7 @@ pnpm --silent cli storytelling coverage --project film.openfilm \
   --storytelling-sha256 "$STORYTELLING_SHA256"
 ```
 
-若要交給另一位剪輯師，可在同一版 Storytelling 原始碼中建置[唯讀交接工具](https://github.com/bynanci/storytelling/blob/2966e57d09d8c4704e63fe0d13c444166bae9f4f/examples/consumer-sdk-v1/HANDOFF.zh-TW.md)。將涵蓋範圍與解壓縮的旁白稿放在一起，從下列指令查看缺少的鏡頭和旁白來源。兩份文件會分開檢查，清單的編號各自獨立。例如沒有旁白的段落仍可有畫面。
+若要交給另一位剪輯師，可在同一版 Storytelling 原始碼中建置[唯讀交接工具](https://github.com/bynanci/storytelling/blob/a88f5ad90095132bcbc2a97512a7ca4282227ad2/examples/consumer-sdk-v1/HANDOFF.zh-TW.md)。將涵蓋範圍與解壓縮的旁白稿放在一起，從下列指令查看缺少的鏡頭和旁白來源。兩份文件會分開檢查，清單的編號各自獨立。例如沒有旁白的段落仍可有畫面。
 
 請先在 Storytelling 儲存庫根目錄建置工具，將 `examples/consumer-sdk-v1/target/release` 加入 `PATH`，再切換至下載目錄。
 
@@ -102,5 +110,7 @@ storytelling-handoff --zh-tw --coverage storytelling-coverage.json --narrative s
 ```
 
 ## 判讀報告
+
+要傳給別人時，請在 `--zh-tw` 後、`--coverage` 前加上 `--share` 隱藏手寫備註。轉交前仍要檢查報告中的素材編號和版本名稱。若某個段落缺少鏡頭，請先回到已儲存的剪輯，確認是否已選好代表鏡頭，再決定是否補拍。
 
 **即使結束碼為 0，也要查看 `ready_for_planning` 和 `diagnostics`。** 有效文件仍可能回傳 `false`，並列出 `video_coverage.unresolved_required`。請檢查對應的段落，修改後再匯出。`true` 僅表示文件宣告的對應關係通過檢查。Storytelling 不會開啟素材核對畫面內容、修改時間軸或算繪影片。

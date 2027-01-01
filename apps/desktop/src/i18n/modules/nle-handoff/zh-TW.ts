@@ -17,7 +17,14 @@ export default {
       failed: "無法讀取畫面。請先確認素材已連結且預覽可用，再收起並重新查看。",
       note: "來源時間 {time}。僅供取景核對，未套用剪輯效果。",
     },
+    duration: {
+      under: "目前剪輯長 {cut} 秒，比目標 {target} 秒短 {difference} 秒。",
+      over: "目前剪輯長 {cut} 秒，比目標 {target} 秒長 {difference} 秒。",
+    },
+    replay: "與第 {index} 段「{title}」重複使用同一段畫面，查看首次使用處",
     voice: {
+      picture: "對照這段旁白與畫面",
+      back: "回到試讀",
       edit: "回到大綱修改這段旁白",
       show: "試讀旁白與下載錄音提示單",
       hide: "收起試讀",

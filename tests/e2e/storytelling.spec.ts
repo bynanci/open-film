@@ -34,6 +34,7 @@ for (const { locale, title, missing } of [
         app.project.stories.push({
           id: "story",
           title: "The journey",
+          targetDuration: 1.5,
           beats: [
             { id: "arrival", title },
             ...(missing ? [{ id: "reply", title: "The missing reply" }] : []),
@@ -162,6 +163,19 @@ for (const { locale, title, missing } of [
       ]);
       expect(JSON.stringify(state)).not.toContain(fixture.root);
       expect(reads).toEqual(["/api/compositions/cut/editor?view=storytelling"]);
+      await expect(page.getByTestId("storytelling-duration-gap")).toHaveText(
+        uiText(
+          locale,
+          montage
+            ? "storytelling.duration.over"
+            : "storytelling.duration.under",
+          {
+            cut: montage ? "2" : "1",
+            target: "1.5",
+            difference: "0.5",
+          },
+        ),
+      );
       await expect(page.getByTestId("storytelling-summary")).toHaveText(
         uiText(locale, "storytelling.summary", {
           mapped: 1,
@@ -521,7 +535,7 @@ test("rehearses saved lines privately and downloads a matching Storytelling scri
       app.project.timelines.push({
         id: "voice-cut",
         storyId: "voice-story",
-        duration: 2,
+        duration: 4,
         tracks: [
           {
             id: "main",
@@ -534,6 +548,15 @@ test("rehearses saved lines privately and downloads a matching Storytelling scri
                 sourceIn: 0,
                 sourceOut: 2,
                 timelineStart: 0,
+                timelineDuration: 2,
+              },
+              {
+                id: "intentional-replay",
+                beatId: "pause",
+                assetId: video.id,
+                sourceIn: 0,
+                sourceOut: 2,
+                timelineStart: 2,
                 timelineDuration: 2,
               },
             ],
@@ -555,6 +578,16 @@ test("rehearses saved lines privately and downloads a matching Storytelling scri
     await page.getByTestId("storytelling-prepare").click();
     const reading = (name: string) => page.getByTestId("reading-" + name);
     await expect(reading("text")).toHaveCount(0);
+    const shots = page.getByTestId("storytelling-shots").locator("li");
+    await expect(page.getByTestId("storytelling-duration-gap")).toHaveCount(0);
+    await expect(page.getByTestId("storytelling-unresolved")).toHaveCount(1);
+    await expect(shots.nth(1).getByTestId("storytelling-replay")).toContainText(
+      "月台",
+    );
+    await shots.nth(1).getByTestId("storytelling-replay").press("Enter");
+    await expect(shots.first()).toBeFocused();
+    await page.getByTestId("storytelling-next-gap").click();
+    await expect(shots.last()).toBeFocused();
     await reading("toggle").click();
     await expect(reading("text")).toHaveText(lines[0]!);
     await expect(reading("budget")).toHaveText(
@@ -563,10 +596,16 @@ test("rehearses saved lines privately and downloads a matching Storytelling scri
         duration: "00:02",
       }),
     );
+    const comparison = page.getByTestId("storytelling-line");
+    await reading("picture").click();
+    await expect(shots.first()).toBeFocused();
+    await expect(comparison).toHaveText(lines[0]!);
     await reading("time").click();
+    await expect(comparison).toHaveCount(0);
     await expect(reading("script")).toBeDisabled();
     await expect(reading("recording")).toBeDisabled();
     await expect(reading("edit")).toBeDisabled();
+    await expect(reading("picture")).toBeDisabled();
     await reading("time").click();
     await expect(reading("result")).toContainText("試讀用時");
     await reading("next").click();
@@ -590,6 +629,19 @@ test("rehearses saved lines privately and downloads a matching Storytelling scri
     await expect(reading("remember")).toBeDisabled();
     await reading("time").click();
     const measured = await reading("result").innerText();
+    await reading("picture").press("Enter");
+    await expect(shots.last()).toBeFocused();
+    await expect(shots.last().getByTestId("storytelling-line")).toHaveText(
+      lines[1]!,
+    );
+    await expect(shots.nth(1).getByTestId("storytelling-line")).toHaveCount(0);
+    await shots
+      .last()
+      .getByTestId("storytelling-back-to-reading")
+      .press("Enter");
+    await expect(reading("picture")).toBeFocused();
+    await expect(page.getByTestId("storytelling-line")).toHaveCount(0);
+    await expect(reading("result")).toHaveText(measured);
     await expect(reading("progress")).toHaveText(
       uiText(locale, "storytelling.voice.progress", {
         done: 1,
@@ -597,7 +649,10 @@ test("rehearses saved lines privately and downloads a matching Storytelling scri
         over: 0,
       }),
     );
+    await reading("picture").click();
+    await expect(comparison).toHaveText(lines[1]!);
     await reading("prev").click();
+    await expect(comparison).toHaveCount(0);
     await expect(reading("result")).toHaveText(
       uiText(locale, "storytelling.voice.untimed"),
     );
@@ -705,6 +760,8 @@ test("rehearses saved lines privately and downloads a matching Storytelling scri
         await reading("toggle").click();
         await expect(reading("text")).toHaveText(lines[0]!);
       }
+      await reading("picture").click();
+      await expect(comparison).toHaveText(lines[0]!);
       await page.route(
         /\/api\/compositions\/voice-cut\/editor\?view=storytelling$/u,
         async (route) => {
@@ -720,6 +777,7 @@ test("rehearses saved lines privately and downloads a matching Storytelling scri
         uiText(locale, "storytelling.stale"),
       );
       await expect(reading("cues")).toHaveCount(0);
+      await expect(comparison).toHaveCount(0);
     }
     expect(downloads).toHaveLength(4);
     expect(await readFile(join(fixture.project, "project.json"))).toEqual(
