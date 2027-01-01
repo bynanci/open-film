@@ -1,8 +1,8 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   applySilenceCutProposal,
   buildAudioMixPlan,
@@ -15,6 +15,7 @@ import {
   type Clip,
   type CoverageAudioBindingV1,
 } from "@openfilm/core";
+import * as mediaModule from "@openfilm/media";
 import { hashFile, inspectCanonicalAudio, runProcess } from "@openfilm/media";
 import { applyTimelineCommand } from "@openfilm/solver";
 import { audioTempoFilters } from "../src/audio-filters.js";
@@ -129,6 +130,72 @@ async function wav(
 }
 
 describe("shared audio graph", () => {
+  it.each([44100, 48000])(
+    "preserves the last samples when the first mixed input ends and timestamps disappear at %i Hz",
+    async (rate) => {
+      const dir = await root();
+      const source = await toneSource(dir, "clock", 440, 1, rate);
+      const cut = (clips: Clip[]): Composition => ({
+        id: "cut",
+        storyId: "s",
+        duration: 1,
+        tracks: [{ id: "audio", type: "audio", clips }],
+      });
+      const reference = await wav(
+        join(dir, "whole.wav"),
+        cut([clip("whole", source.id, 0, 1)]),
+        [source],
+      );
+      expect(Math.abs(reference.samples.at(-2)!)).toBeGreaterThan(0.05);
+
+      // Some FFmpeg schedules lose the mix PTS when input 0 reaches EOF.
+      // Reproduce that boundary without dropping or changing any samples.
+      const run = mediaModule.runProcess;
+      let injected = false;
+      const process = vi
+        .spyOn(mediaModule, "runProcess")
+        .mockImplementation(async (command, args, options) => {
+          const index = args.findIndex(
+            (arg) =>
+              arg === "-/filter_complex" || arg === "-filter_complex_script",
+          );
+          if (command !== "ffmpeg" || index < 0)
+            return run(command, args, options);
+          const graph = await readFile(args[index + 1]!, "utf8");
+          const altered = graph.replace(
+            /amix=inputs=2:[^,]+,/,
+            `$&asetpts='if(gte(N,${rate / 4}),NAN,PTS)',`,
+          );
+          expect(altered).not.toBe(graph);
+          const path = join(dir, "missing-clock.txt");
+          await writeFile(path, altered);
+          const adjusted = [...args];
+          adjusted[index + 1] = path;
+          injected = true;
+          return run(command, adjusted, options);
+        });
+      try {
+        const actual = await wav(
+          join(dir, "split.wav"),
+          cut([
+            clip("start", source.id, 0, 0.25),
+            {
+              ...clip("rest", source.id, 0.25, 0.75),
+              sourceIn: 0.25,
+              sourceOut: 1,
+            },
+          ]),
+          [source],
+        );
+        expect(injected).toBe(true);
+        expect(actual.samples).toHaveLength(48000 * 2);
+        expect(actual.sha256).toBe(reference.sha256);
+      } finally {
+        process.mockRestore();
+      }
+    },
+  );
+
   it("omits unity tempo at graph precision and retains real stretch factors", () => {
     expect(audioTempoFilters(1)).toEqual([]);
     expect(audioTempoFilters(1 + Number.EPSILON)).toEqual([]);
