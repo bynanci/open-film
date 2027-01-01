@@ -196,7 +196,7 @@ export interface RenderOptions {
   snapshot?: RenderSnapshot;
 }
 /** Increment when rendered bytes change for the same inputs and toolchain. */
-export const RENDERER_VERSION = "1.0.2";
+export const RENDERER_VERSION = "1.0.3";
 export const RENDER_CAPTION_CUE_LIMIT = 5_000;
 const defaults: RenderSettings = { width: 1280, height: 720, frameRate: 30 };
 const number = (value: number): string => String(Number(value.toFixed(8)));
@@ -1651,9 +1651,10 @@ export class FFmpegRenderer {
       }
       if (!videoOnly && audioLabels.length)
         filters.push(
-          // Flush and compensate lookahead before the fixed-duration trim so
-          // source/record sample positions and the final samples are retained.
-          `${audioLabels.map((label) => `[${label}]`).join("")}amix=inputs=${audioLabels.length}:duration=longest:normalize=0,alimiter=limit=0.95:latency=1,apad,atrim=duration=${number(composition.duration)}[aout]`,
+          // amix can lose timestamps when its first input ends. Its time base
+          // is one sample. Restore the mixed clock before the limiter flushes
+          // its lookahead so the final trim retains the last samples.
+          `${audioLabels.map((label) => `[${label}]`).join("")}amix=inputs=${audioLabels.length}:duration=longest:normalize=0,asetpts=N,alimiter=limit=0.95:latency=1,apad,atrim=duration=${number(composition.duration)}[aout]`,
         );
       else if (!videoOnly)
         filters.push(
