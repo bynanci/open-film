@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   mkdtemp,
   readFile,
@@ -166,6 +167,52 @@ async function fixture() {
 }
 
 describe("durable timeline editor", () => {
+  it("keeps existing revisions across repeated and changing metadata fields", async () => {
+    const { app, editor } = await fixture();
+    const asset = app.catalog.getAsset("video")!;
+    function revision(rows: object[]) {
+      app.catalog.upsertAsset({ ...asset, metadata: { rows } });
+      const current = editor.get("timeline");
+      // An independent reference performs the original sort for every object.
+      const assets = current.assets.map((source) => {
+        const metadata = { ...source.metadata };
+        delete metadata["openfilm.reference"];
+        const editing: Record<string, unknown> = { ...source, metadata };
+        for (const key of ["name", "uri", "thumbnailUri", "proxyUri"])
+          delete editing[key];
+        return editing;
+      });
+      const json = JSON.stringify(
+        { composition: current.composition, story: current.story, assets },
+        (_, value: unknown) =>
+          value !== null && typeof value === "object" && !Array.isArray(value)
+            ? Object.fromEntries(
+                Object.entries(value).sort(([a], [b]) => a.localeCompare(b)),
+              )
+            : value,
+      );
+      expect(current.revision).toBe(
+        createHash("sha256").update(json).digest("hex"),
+      );
+      return current.revision;
+    }
+    const repeated = [
+      { shot: 1, title: "A", take: 1 },
+      { shot: 2, title: "B", take: 2 },
+      { shot: 3, take: 3, title: "C" },
+      { shot: 4, take: 1, scene: "D" },
+      { shot: 5, "\u00e9": 1, "e\u0301": 2 },
+      { shot: 6, "e\u0301": 3, "\u00e9": 4 },
+      { "10": "ten", "2": "two", "a\u0000b": true },
+    ];
+    const read = (note: string) =>
+      revision([...repeated, { shot: 7, ["__proto__"]: { note } }]);
+    const first = read("first");
+    expect(read("changed")).not.toBe(first);
+    expect(read("first")).toBe(first);
+    expect(revision(repeated)).not.toBe(first);
+  });
+
   it("hydrates the exact editing pool in bulk and preserves revision order", async () => {
     const { app, editor } = await fixture();
     const originalStory = app.project.stories[0]!;
@@ -1206,6 +1253,37 @@ describe("durable timeline editor", () => {
     });
     expect(saved.composition.tracks[0]!.clips[1]!.assetId).toBe("outside");
     expect(saved.assets.some((asset) => asset.id === "outside")).toBe(true);
+  });
+
+  it("isolates a multilingual story and exact clip values on both sides of an edit", async () => {
+    const { app, editor } = await fixture();
+    app.project.timelines[0]!.tracks[0]!.clips[0]!.transform = { x: -0 };
+    const initial = editor.get("timeline");
+    const first = await editor.edit("timeline", {
+      baseRevision: initial.revision,
+      commands: [
+        {
+          type: "beat",
+          beatId: "beat",
+          patch: { intent: "雨後の橋\n轉身 🎬" },
+        },
+        { type: "volume", clipId: "video-clip", volume: 1 / 3 },
+      ],
+    });
+    const expected = structuredClone(first);
+    first.story.beats[0]!.intent = "uncommitted";
+    first.composition.tracks[0]!.clips[0]!.transform!.volume = 1;
+    const undone = await editor.undo("timeline", first.revision);
+    expect(undone).toStrictEqual({ ...initial, canRedo: true });
+    expect(undone.composition.tracks[0]!.clips[0]!.transform?.x).toBe(-0);
+    expect(Object.hasOwn(undone.story.beats[0]!, "intent")).toBe(false);
+    undone.story.beats[0]!.intent = "scratch";
+    const redone = await editor.redo("timeline", undone.revision);
+    expect(redone).toStrictEqual(expected);
+    expect(await editor.undo("timeline", redone.revision)).toStrictEqual({
+      ...initial,
+      canRedo: true,
+    });
   });
 
   it("bounds undo history to the latest 100 edits", async () => {

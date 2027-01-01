@@ -10,6 +10,7 @@ import { promotePinnedProject } from "./user-overrides.js";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { deserialize, serialize } from "node:v8";
 import {
   ApplicationError,
   resolveProjectTimebase,
@@ -175,10 +176,20 @@ export function silenceApplyFingerprint(
     .digest("hex");
 }
 
+// Only this session creates and consumes these snapshots. Never persist
+// V8 data or deserialize a buffer supplied by a project or client.
+function historyDocument({ composition, story }: EditorDocument): Uint8Array {
+  return serialize({ composition, story });
+}
+
+function restoredDocument(bytes: Uint8Array): EditorDocument {
+  return deserialize(bytes) as EditorDocument;
+}
+
 interface History {
   revision: string;
-  undo: EditorDocument[];
-  redo: EditorDocument[];
+  undo: Uint8Array[];
+  redo: Uint8Array[];
 }
 
 type RecordValue = Record<string, unknown>;
@@ -837,14 +848,42 @@ function editInput(value: unknown): TimelineEditInput {
 }
 
 function digest(value: unknown): string {
+  // Many clips and assets have identical fields. Reuse the sorted order
+  // only within this read, and only when the full original order matches.
+  // Keep the old stable ordering even for keys that collate as equal.
+  const recent = new Map<string, { keys: string[]; order: string[] }>();
+  function fieldOrder(entry: object): string[] {
+    const keys = Object.keys(entry);
+    if (keys.length < 2) return keys;
+    const first = keys[0]!;
+    const previous = recent.get(first);
+    if (
+      previous?.keys.length === keys.length &&
+      keys.every((key, index) => key === previous.keys[index])
+    )
+      return previous.order;
+    const order = [...keys].sort((a, b) => a.localeCompare(b));
+    if (keys.length <= 64 && recent.size < 64)
+      recent.set(first, { keys, order });
+    return order;
+  }
   const canonical = (entry: unknown): unknown => {
     if (Array.isArray(entry)) return entry.map(canonical);
-    if (entry !== null && typeof entry === "object")
-      return Object.fromEntries(
-        Object.entries(entry)
-          .sort(([left], [right]) => left.localeCompare(right))
-          .map(([key, item]) => [key, canonical(item)]),
-      );
+    if (entry !== null && typeof entry === "object") {
+      const fields = entry as Record<string, unknown>;
+      const result: Record<string, unknown> = {};
+      for (const key of fieldOrder(entry)) {
+        const child = canonical(fields[key]);
+        // Project metadata may include an own, enumerable "__proto__".
+        if (key === "__proto__")
+          Object.defineProperty(result, key, {
+            value: child,
+            enumerable: true,
+          });
+        else result[key] = child;
+      }
+      return result;
+    }
     return entry;
   };
   return createHash("sha256")
@@ -1685,7 +1724,9 @@ export class TimelineEditor {
         before,
         next,
         {
-          undo: [...history.undo, document(before)].slice(-HISTORY_LIMIT),
+          undo: [...history.undo, historyDocument(before)].slice(
+            -HISTORY_LIMIT,
+          ),
           redo: [],
         },
         {
@@ -2012,7 +2053,9 @@ export class TimelineEditor {
         before,
         review.document,
         {
-          undo: [...history.undo, document(before)].slice(-HISTORY_LIMIT),
+          undo: [...history.undo, historyDocument(before)].slice(
+            -HISTORY_LIMIT,
+          ),
           redo: [],
         },
         undefined,
@@ -2555,7 +2598,9 @@ export class TimelineEditor {
         before,
         next,
         {
-          undo: [...history.undo, document(before)].slice(-HISTORY_LIMIT),
+          undo: [...history.undo, historyDocument(before)].slice(
+            -HISTORY_LIMIT,
+          ),
           redo: [],
         },
         undefined,
@@ -2668,10 +2713,10 @@ export class TimelineEditor {
       const next = history[direction].at(-1);
       if (!next) throw new TimelineEditorError(`Nothing to ${direction}`, 409);
       const opposite = direction === "undo" ? "redo" : "undo";
-      return this.persist(compositionId, before, next, {
+      return this.persist(compositionId, before, restoredDocument(next), {
         ...history,
         [direction]: history[direction].slice(0, -1),
-        [opposite]: [...history[opposite], document(before)].slice(
+        [opposite]: [...history[opposite], historyDocument(before)].slice(
           -HISTORY_LIMIT,
         ),
       });
