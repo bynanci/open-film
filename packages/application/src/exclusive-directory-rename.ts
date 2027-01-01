@@ -163,7 +163,7 @@ async function loadRenamer(): Promise<ExclusiveDirectoryRenamer> {
     // Lazy import: a native launcher must verify its complete runtime inventory
     // before this addon is loaded. Project data cannot select a library/symbol.
     const { default: koffi } = await import("koffi");
-    if (koffi.version !== "3.5.1")
+    if (koffi.version !== "3.6.0")
       throw new Error("Unexpected Koffi native version");
     if (platform === "win32") {
       const library = koffi.load("kernel32.dll");

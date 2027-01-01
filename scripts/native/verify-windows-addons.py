@@ -20,14 +20,14 @@ spec = importlib.util.spec_from_file_location("linkage", HERE / "inspect-linkage
 linkage = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(linkage)
 
-# Extracted from the pnpm-lock SRI-verified, prebuilt 3.5.1 / 2.6.2 archives.
+# Extracted from the pnpm-lock SRI-verified, prebuilt 3.6.0 / 2.6.2 archives.
 PINS = {
     "x64": {
-        "koffi": "196305a93e64abcdbf4eec855df93546903c2dc31c511e076e609c9ceb7856e1",
+        "koffi": "9b218f4be2565231164c16f4d9b06d36f55b70ba05d4cbffad9e1c17226f7142",
         "@resvg/resvg-js": "a762c7c3d34a0083e50e44a88b6bb95bbc156386ae473e6eb7231c27cb23c04d",
     },
     "arm64": {
-        "koffi": "1b1a753f2764d724e9fda0df1aa02849854a4be61f5bca8d0cf86653ce26ad30",
+        "koffi": "b7d2266b7b53a7d6ca17070d99230ccd2a2bab0941402cdbb1d430c98aaf97a7",
         "@resvg/resvg-js": "d11881fd12f25a81761fd46f59fdf56d34693673f40caca2145cf66d16ac85ae",
     },
 }
@@ -93,7 +93,7 @@ def verify_image(data, arch, digest):
 
 def addon_spec(owner, arch):
     if owner == "koffi":
-        return f"@koromix/koffi-win32-{arch}", "3.5.1", f"win32_{arch}/koffi.node"
+        return f"@koromix/koffi-win32-{arch}", "3.6.0", f"win32_{arch}/koffi.node"
     return f"@resvg/resvg-js-win32-{arch}-msvc", "2.6.2", f"resvgjs.win32-{arch}-msvc.node"
 
 

@@ -38,7 +38,7 @@ FFmpeg, FFprobe, a CJK font, fontkit, resvg, Koffi and their runtime dependencie
 loads/rasterizes CJK text with the bundled font. Identifiers and checks do not
 replace a distribution license review or a FFmpeg source-offer obligation.
 
-Koffi `3.5.1` and its exact host native addon are part of the verified inventory.
+Koffi `3.6.0` and its exact host native addon are part of the verified inventory.
 Its npm lifecycle script remains disabled (`allowBuilds.koffi: false`); frozen
 installation uses the pinned prebuilt package. Staging requires the host addon
 actually selected by the loader, retains the core and two Node API MIT notices,
@@ -146,7 +146,7 @@ Run `/HEADERS` and `/DEPENDENTS` separately so that section headers do
 not interrupt dependency lists. The output retains both observations. It grants no installer
 or distribution approval.
 
-Koffi 3.5.1 uses a delayed `NODE.EXE` import for Node-API. The linkage
+Koffi 3.6.0 uses a delayed `NODE.EXE` import for Node-API. The linkage
 inspection accepts it only for the architecture-specific Koffi addon and
 the unique, hash-verified `bin/node.exe` host. A system allowlist or another
 copy of Node cannot satisfy that import. The Windows ARM64 resvg 2.6.2
@@ -168,7 +168,7 @@ configuration with the highest required version. Apply this file after
 runtime that needs macOS 15.0 raises the requirement for that candidate.
 Intel builds compute their own minimum using their own runtime.
 
-The inspected Koffi 3.5.1 addons require macOS 11.0. The resvg-js 2.6.2
+The inspected Koffi 3.6.0 addons require macOS 11.0. The resvg-js 2.6.2
 addons declare 10.13 on Intel and 11.0 on Apple Silicon. The ARM64 Homebrew
 FFmpeg 9.1_1 Sequoia bottle declares 15.0 in ffmpeg, ffprobe and seven
 libraries. The new Tahoe CI bottle requires 26.0 for ffmpeg and ffprobe.
